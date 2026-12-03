@@ -1048,6 +1048,7 @@ function lintReach(add) {
   const declared = Object.fromEntries(declaredDomains(view));
   const inShared = d => isMap(shared.domains) && Object.hasOwn(shared.domains, d);
   const modes = joinList(PROPOSAL_MODES, 'or');
+  if (merged.rules !== undefined && typeof merged.rules !== 'boolean') add('error', fileOf('rules'), `rules is ${JSON.stringify(merged.rules)}; it must be true or false`);
   const topMode = merged.proposals;
   if (topMode !== undefined && !PROPOSAL_MODES.includes(topMode)) add('error', fileOf('proposals'), `proposals is ${JSON.stringify(topMode)}; it must be ${modes}`);
   for (const [d, x] of Object.entries(declared)) {

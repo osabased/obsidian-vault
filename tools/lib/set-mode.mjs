@@ -11,11 +11,17 @@ import { refuse, line } from './input.mjs';
 import { useCall } from './calls.mjs';
 import { makeOffer, offerText, consentOf } from './offers.mjs';
 
-const FIELD_NAMES = new Set(['mode', 'domain']);
+const FIELD_NAMES = new Set(['mode', 'domain', 'rules']);
 
 function fields(p) {
   const unknown = Object.keys(p).find(k => !FIELD_NAMES.has(k));
   if (unknown) refuse(`${unknown} isn't a field proposals.mjs takes. The \`proposals\` tool's schema lists the fields.`);
+  if (Object.hasOwn(p, 'rules')) {
+    if (Object.keys(p).length > 1) refuse('rules goes alone: it turns rules on or off for the whole vault.');
+    const rules = line(p, 'rules');
+    if (!['on', 'off'].includes(rules)) refuse('rules must be on or off.');
+    return { rules };
+  }
   const mode = line(p, 'mode');
   if (!PROPOSAL_MODES.includes(mode)) refuse(`mode must be ${joinList(PROPOSAL_MODES, 'or')}.`);
   const named = line(p, 'domain', false).normalize('NFC');
@@ -28,12 +34,13 @@ function fields(p) {
 
 // The mode is the user's own, so it goes in the untracked vault.local.json, which wins over the vault.config.json the repo
 // ships.
-function write({ mode, domain }) {
+function write({ mode, domain, rules }) {
   const file = vaultPath(LOCAL_CONFIG);
   // Another run may have changed the domains since the checks.
   reloadConfig();
   if (domain && !Object.hasOwn(config().domains, domain)) refuse(`the vault has no domain ${domain} to set.`);
-  const text = setIn(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '{}\n', domain ? ['domains', domain, 'proposals'] : ['proposals'], mode);
+  const [keys, value] = rules ? [['rules'], rules === 'on'] : [domain ? ['domains', domain, 'proposals'] : ['proposals'], mode];
+  const text = setIn(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '{}\n', keys, value);
   if (text === null) refuse("vault.local.json holds no JSON object, or a key on the way to the mode isn't one. /lint names the problem; it is the user's to fix.");
   writeText(file, text);
 }
@@ -43,6 +50,20 @@ const MEANS = {
   ask: 'agents offer each rule and write it once you agree',
   off: 'agents propose a rule only when you ask for one',
 };
+
+const RULES_MEANS = {
+  on: 'agents deliver and propose rules, as the proposals mode says',
+  off: 'no rule reaches a session or is proposed, and agents write pages only',
+};
+
+function rulesReply({ rules }) {
+  return [
+    `Set rules to ${rules} in vault.local.json. It applies from the next session.`,
+    'End your reply with this line as it is:',
+    '',
+    `**Rules** ${rules}: ${RULES_MEANS[rules]}. To change it, ask again or edit ${toPosix(vaultPath(LOCAL_CONFIG))}.`,
+  ].join('\n');
+}
 
 function reply({ mode, domain }, entry) {
   const own = domain ? [] : Object.entries(config().domains)
@@ -73,18 +94,18 @@ export function setMode(sid, p, { call = null, kept = null } = {}) {
     refuse("proposals changes the mode only from the vault's `proposals` tool, once the user allows it at the prompt.");
   }
   const f = fields(p);
-  const what = `${f.mode}${f.domain ? ` for ${f.domain}` : ''}`;
-  const offer = [`**Set proposals?** ${what}: ${MEANS[f.mode]}.`];
+  const what = f.rules ?? `${f.mode}${f.domain ? ` for ${f.domain}` : ''}`;
+  const offer = [f.rules ? `**Set rules?** ${f.rules}: ${RULES_MEANS[f.rules]}.` : `**Set proposals?** ${what}: ${MEANS[f.mode]}.`];
   if (kept) {
     if (offerText(offer, kept.code) !== kept.text) refuse("the vault changed since the offer, so it isn't what the user agreed to. Propose it again.");
   } else if (!prompted) {
     if (!typedFor(entry)) refuse("the vault has no transcript for this session, so it can't check the user agreed. Ask the user to set proposals in vault.local.json.");
-    return makeOffer({ kind: 'mode', sid, entry, key: `mode:${f.domain || 'global'}`, fields: p, lines: offer }).reply;
+    return makeOffer({ kind: 'mode', sid, entry, key: f.rules ? 'rules' : `mode:${f.domain || 'global'}`, fields: p, lines: offer }).reply;
   }
   withLock(statePath('config.lock'), () => {
     write(f);
-    appendLog([`set proposals to ${what} · session ${shortName(sid, entry.agent)}`]);
+    appendLog([`set ${f.rules ? 'rules' : 'proposals'} to ${what} · session ${shortName(sid, entry.agent)}`]);
   });
   reloadConfig();
-  return reply(f, entry);
+  return f.rules ? rulesReply(f) : reply(f, entry);
 }

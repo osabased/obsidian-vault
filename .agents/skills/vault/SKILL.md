@@ -1,7 +1,7 @@
 ---
 name: vault
-description: "Set when agents propose rules to the vault: corrections, ask or off, for every project or one domain, and show what the vault does in this session. Use when the user runs /vault, asks you to stop, start or ask before keeping rules, or asks what the vault has shown this session."
-argument-hint: "[status|corrections|ask|off] [domain]"
+description: "Turn the vault's rules on or off, set when agents propose them (corrections, ask or off, for every project or one domain), and show what the vault does in this session. Use when the user runs /vault, asks to turn rules on or off, asks you to stop, start or ask before keeping rules, or asks what the vault has shown this session."
+argument-hint: "[status|rules on|rules off|corrections|ask|off] [domain]"
 ---
 
 # Vault
@@ -13,6 +13,8 @@ The `proposals` setting in the vault's untracked `vault.local.json`, over the de
 - `off`: an agent proposes a rule only when the user asks it to keep one.
 
 A domain may set its own `proposals`, which wins over the top-level one for that domain's rules. Rules to `global` take the top-level one. Sessions in the vault folder, such as `/ingest` and `/lint`, offer each rule as in `ask` whatever the mode, since they go through each one with the user.
+
+Rules are opt-in per vault, and off until the user turns them on. While off, no rule reaches a session or is proposed, and the mode has no effect. For `/vault rules on` or `/vault rules off`, or when the user asks to turn rules on or off, call the vault's `proposals` tool with `rules` set to `on` or `off` and nothing else, then do what it returns and end your reply with the line it prints.
 
 For `/vault status`, or when the user asks what the vault does in this session, call the vault's `status` tool. Show the user the lines it returns and stop there.
 

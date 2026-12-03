@@ -14,7 +14,7 @@ An Obsidian vault that an agent keeps, after Andrej Karpathy's [LLM wiki](https:
 - **Ingest.** `/ingest` a file or URL. It becomes a source page, every page it touches is updated, and what you say about it becomes rules.
 - **Query.** Agents read `index.md` or search the vault before deciding something it settles, and file a useful answer back as a page.
 - **Lint.** `/lint` checks the whole wiki: contradictions, stale pages, sources that changed since they were saved, and gaps worth a search.
-- **Rules.** Hooks deliver rules to Claude Code and Codex sessions: `global`'s everywhere, a domain's in the projects it covers. Correct the agent and it proposes a new one.
+- **Rules**, opt-in. A vault starts with rules off and holds pages only. `/obsidian-vault:vault rules on` turns them on: hooks then deliver rules to Claude Code and Codex sessions, `global`'s everywhere and a domain's in the projects it covers, and when you correct the agent it proposes a new one.
 
 Each session's start tells the agent to look things up in the vault and to keep your corrections there, so nothing needs adding to your own `CLAUDE.md`.
 
@@ -50,7 +50,7 @@ It pulls the vault, then updates the plugin, so its hooks and the tools they run
 ## Daily use
 
 1. **Work as usual.** Each session starts with a status line, such as `vault: roblox · 12 rules (2 always) · 3 pages · proposals: ask`: the domains the folder is in, the rules and pages that can reach the session, and when agents propose rules.
-2. **Correct the agent.** By default it offers each correction as a rule at Claude Code's permission prompt for the vault's `keep` tool: Allow once keeps it, Deny drops it. `/obsidian-vault:vault` changes when it proposes.
+2. **Correct the agent.** With rules on, by default it offers each correction as a rule at Claude Code's permission prompt for the vault's `keep` tool: Allow once keeps it, Deny drops it. `/obsidian-vault:vault` changes when it proposes.
 3. **Distill a session.** When a session taught something worth keeping, type `/obsidian-vault:distill` in it: it writes pages at once, and proposes rules as it would for a correction.
 4. **Read and edit in Obsidian.** Open this folder, not the one above it, as the Obsidian vault. Edit or delete any note; a saved note applies after a minute. Agents in any project write pages without asking; add `open: false` to a page's frontmatter to make them ask first. Nothing commits your notes: the vault reads them from this folder.
 5. **Ingest and lint here.** Open Claude Code in this folder for `/ingest` and `/lint`; the session start reminds you when lint is due.

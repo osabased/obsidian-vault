@@ -1,6 +1,6 @@
 import {
   vaultPath, writeSettled, appendJsonl, appendLog, inboxFile, proposalRows, pickRows, statePath, withLock, today, localDay, toPosix, guarded,
-  shortHash, isVaultOnly, sessionReach, cwdOf, proposalMode, inVaultFolder, newId, readPlain, restore, queueRows, config, rewriteText, moveFile,
+  shortHash, isVaultOnly, rulesOn, RULES_OFF, sessionReach, cwdOf, proposalMode, inVaultFolder, newId, readPlain, restore, queueRows, config, rewriteText, moveFile,
 } from './vault.mjs';
 import {
   KEY_RE, BASES, RULE_KINDS, PAGE_WHERE, wrongBasis, parseNote, noteErrors, ruleText, ruleTextParts, sentence, loadNotes, readNote, liveRules, isLive, mentions, isUrl, validDay, byKey, normTopic, vaultFile, joinList,
@@ -857,6 +857,7 @@ export function proposeRule(sid, p, { kept = null, queueAs = null, mainWorktree 
   // Offers and queue entries made before propose asked for a kind were taste rules.
   if ((kept || queued) && kind === 'rule' && !Object.hasOwn(p, 'kind')) p = { ...p, kind: 'taste' };
   if (kind === 'page') return proposePage(sid, session, p, opts);
+  if (!rulesOn()) refuse(RULES_OFF);
   if (kind !== 'rule') return changeRule(sid, session, p, opts);
   // checked_with comes from the lockfile, so only a stored offer or queue entry gives it.
   const unknown = Object.keys(p).find(k => !FIELDS.has(k) && !(k === 'checked_with' && (kept || queued)));

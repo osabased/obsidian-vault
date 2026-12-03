@@ -1,4 +1,4 @@
-import { proposalMode, domainsByMode } from './vault.mjs';
+import { proposalMode, domainsByMode, rulesOn } from './vault.mjs';
 import { joinList } from './rules.mjs';
 
 // What a session is told about proposing and recording, by the start hook and by the domain tool once it starts a domain.
@@ -56,6 +56,11 @@ export function proposeNote(domains, vaultFolder = false) {
   ].join(' ');
 }
 
+// What a session hears instead of proposeNote while the vault has rules off.
+export function pagesNote() {
+  return `Vault: rules are off in this vault. ${pagesLine()}`;
+}
+
 export function pickNote() {
   return [
     "Vault: when the user picks between options you showed them, or comments on one piece of work, record it with the vault's `pick` tool.",
@@ -74,6 +79,16 @@ const GLOBAL = {
 // A session whose folder no domain reaches can keep a preference in global, or in a domain the user agrees to start. A
 // folder the user keeps quiet, such as a scratch folder, is no project to start a domain for.
 export function uncoveredNote({ quiet = false } = {}) {
+  if (!rulesOn()) {
+    return [
+      'Vault: this project is in no domain, and rules are off in this vault.',
+      pagesLine('on a page under wiki/global/'),
+      ...(quiet ? [] : [
+        "If pages about projects like this one would not fit global, suggest a domain to the user in your reply: a name, a title, and a file here that marks the project's kind.",
+        "Once they agree, call the vault's `domain` tool.",
+      ]),
+    ].join(' ');
+  }
   return [
     'Vault: this project is in no domain.',
     GLOBAL[proposalMode('global')],

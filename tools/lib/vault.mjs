@@ -89,7 +89,7 @@ export function config() {
     const extractors = Array.isArray(c.extractors) ? c.extractors : [];
     // The agents whose tool names lint checks, in the order a script looks for its own session, each a folder in tools/adapters/.
     const agents = Array.isArray(c.agents) ? c.agents : ['claude-code'];
-    loaded = { domains, extractors, agents, proposals: c.proposals, quiet: strings(mine.quiet).filter(g => validGlob(g)), ...Object.fromEntries(Object.entries(DEFAULTS).map(([k, d]) => [k, { ...d, ...c[k] }])) };
+    loaded = { domains, extractors, agents, rules: c.rules === true, proposals: c.proposals, quiet: strings(mine.quiet).filter(g => validGlob(g)), ...Object.fromEntries(Object.entries(DEFAULTS).map(([k, d]) => [k, { ...d, ...c[k] }])) };
     // Lint reports these; until the user fixes one, its default keeps the sweep off live sessions and the page cap on.
     for (const [k, f, whole] of POSITIVE) if (!aboveZero(loaded[k][f], whole)) loaded[k][f] = DEFAULTS[k][f];
     if (loaded.knowledge.movedOn !== 'major') loaded.knowledge.movedOn = DEFAULTS.knowledge.movedOn;
@@ -263,6 +263,10 @@ export function isQuiet(cwd) {
 // read from missing paths, so it doesn't change with the folders a machine has.
 export const isVaultOnly = d => d !== 'global' && config().domains[d]?.vaultOnly === true;
 export const everywhereDomains = () => Object.keys(config().domains).filter(d => config().domains[d].everywhere === true && !isVaultOnly(d));
+
+// Rules are opt-in per vault: until "rules": true, no rule is delivered or proposed and the vault holds pages only.
+export const rulesOn = () => config().rules;
+export const RULES_OFF = 'Rules are off in this vault, so write what is worth keeping on a page instead. The user turns rules on with /vault rules on.';
 
 export const PROPOSAL_MODES = ['corrections', 'ask', 'off'];
 // A value lint reports counts as the one it would fall back to, so a typo keeps the user's say over each rule.

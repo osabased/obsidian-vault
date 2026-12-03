@@ -3,7 +3,7 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import { parse, yamlQuote } from './frontmatter.mjs';
 import { validGlob, overlapping, entryParts, globListProblems } from './glob.mjs';
-import { config, vaultPath, shortHash, toPosix, today, inside, plural, isVaultOnly, memo, readJson, statePath, logError, isMap } from './vault.mjs';
+import { config, vaultPath, shortHash, toPosix, today, inside, plural, isVaultOnly, memo, readJson, statePath, logError, isMap, rulesOn } from './vault.mjs';
 import { cachedNotes, cleanFromGit, noteStats } from './cache.mjs';
 import { SEMVER, SCHEMES, fitOf, checkedFit, movedOnFrom, projectVersions, rootOutside, osvPackage, compareFor, comparable, compareSemver } from './versions.mjs';
 import { checkDeadline } from './deadline.mjs';
@@ -361,7 +361,7 @@ export function undelivered(n) {
 
 // A retired field that isn't a day is an error, which undelivered names, not a retirement.
 export const isRetired = n => Boolean(n.superseded_by || validDay(n.retired));
-export const isLive = n => n.type === 'rule' && !isRetired(n) && !undelivered(n);
+export const isLive = n => n.type === 'rule' && rulesOn() && !isRetired(n) && !undelivered(n);
 
 // How the rule a key names ended: its note is gone or retired. A note there but not delivered, such as one half-typed in
 // Obsidian, may still come back, so it hasn't ended.
@@ -1070,7 +1070,7 @@ function indexLine(n, refs, sources, link) {
   }
   const why = isRetired(n) ? null : undelivered(n);
   const ended = [...(validDay(n.retired) ? [`retired on ${n.retired}`] : []), ...(n.superseded_by ? [`superseded by ${link(n.superseded_by)}`] : [])];
-  const gone = ended.length ? ` · ${ended.join(' · ')}` : why ? ` · not delivered: ${why}` : '';
+  const gone = ended.length ? ` · ${ended.join(' · ')}` : why ? ` · not delivered: ${why}` : rulesOn() ? '' : ' · not delivered: rules are off';
   const kind = n.kind === 'knowledge' ? ` · knowledge as of ${n.as_of ?? '(no date)'}` : '';
   const from = [...(refs.get(n.key) ?? [])].sort(cmp);
   return `- ${link(n.key)}${gone}${kind} · Do: ${clip(n.do || '(missing)', 100)}${from.length ? ` · from ${from.map(link).join(', ')}` : ''}`;

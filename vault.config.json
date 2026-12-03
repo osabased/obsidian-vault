@@ -1,4 +1,5 @@
 {
+  "rules": false,
   "domains": {},
   "delivery": {
     "maxRulesPerEdit": 3,

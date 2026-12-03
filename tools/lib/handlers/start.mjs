@@ -1,4 +1,4 @@
-import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, plural, clock, daysBetween, skipIfLocked } from '../vault.mjs';
+import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, plural, clock, daysBetween, skipIfLocked, rulesOn } from '../vault.mjs';
 import { statusLine } from '../status.mjs';
 import { alwaysContext, alwaysIn, fitContext, indexNote, scopeTopics, loadNotesAsync, settledNotes, deliveryFor, readDerived, clip, undelivered, knownDomain, joinList, isRetired } from '../rules.mjs';
 import { build } from '../build.mjs';
@@ -6,7 +6,7 @@ import { remaining } from '../deadline.mjs';
 import { changedSinceBuild, noteTimes, refStats } from '../cache.mjs';
 import { knowledgeDays } from '../sources.mjs';
 import { touchSession, clearMarkers, markAlways, markShown, tidy, errorsSinceLint, sinceLint } from '../sessions.mjs';
-import { proposeNote, pickNote, uncoveredNote } from '../instructions.mjs';
+import { proposeNote, pickNote, uncoveredNote, pagesNote } from '../instructions.mjs';
 import { routesFor, viewOf } from '../reach.mjs';
 import { heldOffers } from '../offers.mjs';
 import { sweep } from '../queue.mjs';
@@ -103,7 +103,7 @@ export async function start(event, agent) {
     // Another session sweeping or keeping holds the locks only briefly, and the next session start sweeps what this one leaves.
     guarded('sweep', () => skipIfLocked(() => sweep(event.session, { waitMs: Math.min(2000, remaining()) })));
     if (doms.length) {
-      propose = proposeNote(doms, vaultFolder);
+      propose = rulesOn() ? proposeNote(doms, vaultFolder) : vaultFolder ? '' : pagesNote();
       pick = pickNote();
     } else if (!vaultFolder) uncovered = uncoveredNote({ quiet: isQuiet(event.cwd) });
   }

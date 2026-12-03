@@ -135,11 +135,11 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
   back.setDate(back.getDate() - 30);
   const asOf = localDay(back);
   const shapes = presets.map(name => PRESETS[name](v, { newProject, asOf, sources }));
-  // Most tests propose without the user's approval, so the fixture writes rules at once; proposals.test.mjs sets the
-  // other modes, and drops the key to test the default.
+  // Most tests propose without the user's approval, so the fixture turns rules on and writes them at once;
+  // proposals.test.mjs sets the other modes, and drops the keys to test the defaults.
   v.write('vault.config.json', `${JSON.stringify({
     domains: merged([{ [domain]: { title: 'Glim', topics, markers: [marker] } }, ...shapes.map(s => s.domains ?? {}), domains]),
-    ...merged([{ proposals: 'corrections' }, ...shapes.map(s => s.config ?? {}), config]),
+    ...merged([{ rules: true, proposals: 'corrections' }, ...shapes.map(s => s.config ?? {}), config]),
   }, null, 2)}\n`);
   v.write('vault.local.json', `${JSON.stringify({ domains: merged([...shapes.map(s => s.local ?? {}), local]), quiet }, null, 2)}\n`);
   return v;

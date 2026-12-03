@@ -4,7 +4,7 @@ The details the README leaves out: the status line, domains, the plugin's parts,
 
 ## The status line
 
-Each new or resumed session starts with one line, such as `vault: roblox · 12 rules (2 always) · 3 pages · proposals: ask`: the domains the folder is in, the rules and pages that can reach the session, and when agents propose rules. Then it names what waits for you, such as `queue 3 (1 unattended)` for review-queue entries that `/lint` walks you through, `2 rules past their version here` for rules whose library this project has moved past, or `no version readers set` when rules name a library but no domain says how to read its version. `vault: no domain here` means only `global` reaches it.
+Each new or resumed session starts with one line, such as `vault: roblox · 12 rules (2 always) · 3 pages · proposals: ask`: the domains the folder is in, the rules and pages that can reach the session, and when agents propose rules. While rules are off, it shows `rules off` in place of the rule count and mode. Then it names what waits for you, such as `queue 3 (1 unattended)` for review-queue entries that `/lint` walks you through, `2 rules past their version here` for rules whose library this project has moved past, or `no version readers set` when rules name a library but no domain says how to read its version. `vault: no domain here` means only `global` reaches it.
 
 `/obsidian-vault:vault status` prints the start line again, then the rules and pages the vault has shown the session since it started or was last compacted.
 

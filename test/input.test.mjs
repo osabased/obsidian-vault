@@ -169,6 +169,7 @@ test('keep and proposals print their fields as pinned, and no script asks for ap
     '             off: the agent proposes a rule only when the user asks for one',
     '  domain     optional, a domain to give a mode of its own; without it, or with global, the mode for global and',
     '             every domain without one of its own',
+    '  rules      instead of mode: on or off for the whole vault; off (default) keeps pages only',
     '',
     'A session in the vault folder offers as in ask whatever the mode, and without the off gate, since /ingest and /lint go',
     'through each change with the user.',

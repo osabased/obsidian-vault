@@ -1,4 +1,4 @@
-import { domainsByMode, inVaultFolder, plural, guarded, queueRows } from './vault.mjs';
+import { domainsByMode, inVaultFolder, plural, guarded, queueRows, rulesOn } from './vault.mjs';
 import { proposeDomains } from './sessions.mjs';
 import { joinList, namesPackage, hasRequires, pastVersions } from './rules.mjs';
 import { openEntries, retirementsAsked } from './queue.mjs';
@@ -47,5 +47,6 @@ export function statusLine({ reach, reached, rules, pages, ctx }, entry) {
   const proposals = modes.size === 1 ? [...modes.keys()][0] : [...modes].map(([mode, ds]) => `${joinList(ds, 'and')} ${mode}`).join(', ');
   const rows = guarded('queue rows', queueRows, []);
   const waiting = [guarded('queue count', () => queueCount(rows)), guarded('version count', () => versionCount(reached, ctx, rows))];
-  return [`vault: ${where}`, counted, paged, `proposals: ${proposals}`, ...waiting].filter(Boolean).join(' · ');
+  const ruled = rulesOn() ? [counted, paged, `proposals: ${proposals}`] : [paged, 'rules off'];
+  return [`vault: ${where}`, ...ruled, ...waiting].filter(Boolean).join(' · ');
 }
