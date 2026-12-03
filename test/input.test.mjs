@@ -4,7 +4,7 @@ import { makeVault, sessionId } from './fixture.mjs';
 
 // The scripts that read their fields as JSON on stdin say why the input was refused before the usage, since an agent
 // whose shell mangled a backslash otherwise sees only the usage and guesses.
-const SCRIPTS = ['propose.mjs', 'pick.mjs', 'proposals.mjs', 'domain.mjs', 'keep.mjs'];
+const SCRIPTS = ['propose.mjs', 'pick.mjs', 'autonomy.mjs', 'domain.mjs', 'keep.mjs'];
 
 function started(t) {
   const v = makeVault(t);
@@ -143,9 +143,9 @@ test('schemaArg reads --schema and an optional variant and nothing else', async 
 
 // The help is what a shell run reads, and the schema what the vault's tools hand a client; both come from one fields
 // list, so a field named in one is named in the other.
-const TOOLS = ['propose.mjs', 'proposals.mjs', 'domain.mjs', 'keep.mjs'];
+const TOOLS = ['propose.mjs', 'autonomy.mjs', 'domain.mjs', 'keep.mjs'];
 
-test('keep and proposals print their fields as pinned, and no script asks for approved', t => {
+test('keep and autonomy print their fields as pinned, and no script asks for approved', t => {
   const v = makeVault(t);
   const help = script => {
     const r = v.run(script, ['--help']);
@@ -156,26 +156,31 @@ test('keep and proposals print their fields as pinned, and no script asks for ap
     'usage: node tools/keep.mjs [session-id] [call-id] < keep.json',
     '',
     'keep.json is an object with these fields:',
-    '  id       the id of the offer, like o-1a2b3c4d, as propose, domain or proposals returned it',
+    '  id       the id of the offer, like o-1a2b3c4d, as propose, domain or autonomy returned it',
     "  offer    the offer's lines, exactly as they were returned",
     '',
   ].join('\n'));
-  assert.equal(help('proposals.mjs'), [
-    'usage: node tools/proposals.mjs [session-id] [call-id] < mode.json',
+  assert.equal(help('autonomy.mjs'), [
+    'usage: node tools/autonomy.mjs [session-id] [call-id] < autonomy.json',
     '',
-    'Sets when agents propose rules, in vault.local.json. mode.json is an object with these fields:',
-    '  mode       corrections: propose writes a rule as soon as the agent proposes it',
-    '             ask: the agent offers each rule, and keep writes it once the user agrees',
-    '             off: the agent proposes a rule only when the user asks for one',
-    '  domain     optional, a domain to give a mode of its own; without it, or with global, the mode for global and',
-    '             every domain without one of its own',
-    '  rules      instead of mode: on or off for the whole vault; off (default) keeps pages only',
+    'Sets what agents capture on their own and what asks the user first, in vault.local.json. autonomy.json is an',
+    'object with these fields:',
+    '  capture    auto: agents write what they capture at once, but for what askFirst lists',
+    '             manual: sessions outside the vault folder capture nothing, so the vault grows only through /ingest',
+    '  askFirst   the capabilities an agent offers, and keep writes once the user agrees: any of',
+    '             rules, rule-changes, pages, domains, upkeep',
+    '  mode       instead of capture and askFirst: corrections is capture auto; ask also asks first for rules, rule-changes',
+    '             and domains; off is capture manual',
+    '  domain     optional, a domain to give a setting of its own; without it, or with global, the setting for global',
+    '             and every domain without one of its own',
+    '  rules      alone: on or off for the whole vault; off (default) keeps pages only',
     '',
-    'A session in the vault folder offers as in ask whatever the mode, and without the off gate, since /ingest and /lint go',
-    'through each change with the user.',
+    'askFirst given alone keeps the capture the level had, and capture alone its askFirst. A session in the vault folder',
+    'follows the setting, but under capture manual it offers each change rather than refuse it, since /ingest and /lint',
+    'go through each change with the user there.',
     '',
   ].join('\n'));
-  assert.match(help('propose.mjs'), /\n {2}asked {8}the user's words asking you to keep the rule, as they typed them in their latest message\. Needed outside\n {15}the vault folder when proposals is off for the domain\.\n/);
+  assert.match(help('propose.mjs'), /\n {2}asked {8}the user's words asking for a change they took back with undo, as they typed them in their latest message\.\n {15}Needed only to propose that change again\.\n/);
   for (const script of TOOLS) assert.doesNotMatch(help(script), /approved/, script);
 });
 

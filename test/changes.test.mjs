@@ -1,0 +1,250 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { makeVault, sessionId, userTurn, assistantTurn, offerOf, keepAllowed, editVault, denied, pageNote, ruleNote } from './fixture.mjs';
+
+// What agents change on their own is journaled in raw/changes/, listed in changes.md until the user marks it seen, and
+// undone by id.
+const typed = said => said.flatMap(s => [userTurn(s), assistantTurn('Noted.')]);
+
+function started(v, said, cwd = v.project) {
+  const sid = sessionId();
+  v.startSession(sid, { cwd, transcript: v.transcript(sid, typed(said)) });
+  return sid;
+}
+
+const QUOTE = 'call them by their screen';
+const rule = (o = {}) => ({
+  domain: 'glim', slug: 'tidy-names', topic: 'code', basis: 'stated', quote: QUOTE,
+  do: 'Name widgets after their screen.', not: 'Leave widget names bare.', keywords: ['widgetz'], ...o,
+});
+const RULE = 'wiki/glim/rules/tidy-names.md';
+
+const rows = v => {
+  const dir = v.at('raw', 'changes');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).flatMap(f => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)));
+};
+const changes = v => rows(v).filter(r => !r.undoes);
+const undo = (v, input) => v.run('undo.mjs', ['--json', sessionId()], { input });
+
+test('a rule written at once is journaled, undo deletes it, and the same words can\'t propose it again', t => {
+  const v = makeVault(t);
+  const sid = started(v, [QUOTE]);
+  const out = v.propose(sid, rule());
+  assert.equal(out.code, 0, out.stderr);
+  const [c] = changes(v);
+  assert.ok(c, 'no change row');
+  assert.match(c.id, /^c-[0-9a-f]{8}$/);
+  assert.equal(c.kind, 'rule');
+  assert.equal(c.key, 'glim/tidy-names');
+  assert.deepEqual(c.files.map(f => [f.rel, f.before]), [[RULE, null]]);
+  assert.equal(c.files[0].after, v.read(RULE).replace(/\r\n/g, '\n'));
+
+  const u = undo(v, { id: c.id });
+  assert.equal(u.code, 0, u.stderr);
+  assert.ok(!v.exists(RULE), 'the rule is still there');
+  assert.ok(rows(v).some(r => r.undoes === c.id), 'no undo row');
+  assert.match(undo(v, { id: c.id }).stderr, /already undone/);
+
+  const again = v.propose(sid, rule());
+  assert.notEqual(again.code, 0);
+  assert.match(again.stderr, /undid/);
+});
+
+test('a rule the user kept through an offer is not journaled', t => {
+  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const sid = started(v, [QUOTE]);
+  const offer = offerOf(v.propose(sid, rule()).stdout);
+  assert.ok(offer);
+  const kept = keepAllowed(v, sid, offer.id, offer.text);
+  assert.equal(kept.code, 0, kept.stderr);
+  assert.ok(v.exists(RULE));
+  assert.deepEqual(changes(v), []);
+});
+
+test('an auto reword is journaled, undo puts the old text back, and refuses once the note changed since', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thingz'] }));
+  const old = v.read('wiki/glim/rules/the-thing.md');
+  const sid = started(v, [QUOTE]);
+  const out = v.propose(sid, { change: 'reword', key: 'glim/the-thing', do: 'Do the thing twice.', basis: 'stated', quote: QUOTE });
+  assert.equal(out.code, 0, out.stderr);
+  assert.match(v.read('wiki/glim/rules/the-thing.md'), /Do the thing twice\./);
+  const c = changes(v).find(r => r.kind === 'reword');
+  assert.ok(c, JSON.stringify(rows(v)));
+
+  const u = undo(v, { id: c.id });
+  assert.equal(u.code, 0, u.stderr);
+  assert.equal(v.read('wiki/glim/rules/the-thing.md').replace(/\r\n/g, '\n'), old.replace(/\r\n/g, '\n'));
+
+  const sid2 = started(v, [QUOTE, 'do it thrice']);
+  assert.equal(v.propose(sid2, { change: 'reword', key: 'glim/the-thing', do: 'Do the thing thrice.', basis: 'stated', quote: 'do it thrice' }).code, 0);
+  const c2 = changes(v).find(r => r.kind === 'reword' && r.id !== c.id);
+  v.write('wiki/glim/rules/the-thing.md', `${v.read('wiki/glim/rules/the-thing.md')}\nA hand edit.\n`);
+  const refused = undo(v, { id: c2.id });
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /changed since/);
+});
+
+test('a page a project session writes through the edit hook is journaled, and undo restores it', t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/topics/code.md';
+  const was = pageNote();
+  v.write(rel, was);
+  const sid = started(v, []);
+  const now = pageNote({ body: ['Body.', '', 'More we learned.'] });
+  assert.equal(denied(editVault(v, sid, rel, 'Write', { content: now }, v.project)), null);
+  v.write(rel, now);
+  const c = changes(v).find(r => r.kind === 'page');
+  assert.ok(c, JSON.stringify(rows(v)));
+  assert.equal(c.key, 'glim/code');
+  assert.equal(undo(v, { id: c.id }).code, 0);
+  assert.equal(v.read(rel), was);
+});
+
+test('an undone rule comes back from the same words once the user\'s latest message asks for it', t => {
+  const v = makeVault(t);
+  const sid = started(v, [QUOTE]);
+  assert.equal(v.propose(sid, rule()).code, 0);
+  assert.equal(undo(v, { id: changes(v)[0].id }).code, 0);
+  const asking = started(v, [QUOTE, 'put the tidy names rule back']);
+  // The words back a note that is gone, which refuses once, as for one the user deleted.
+  assert.match(v.propose(asking, rule({ asked: 'put the tidy names rule back' })).stderr, /since been deleted/);
+  const out = v.propose(asking, rule({ asked: 'put the tidy names rule back' }));
+  assert.equal(out.code, 0, out.stderr);
+  assert.ok(v.exists(RULE));
+});
+
+test('a rule written at a release is journaled', t => {
+  const v = makeVault(t);
+  const sid = started(v, [QUOTE]);
+  const held = v.propose(sid, rule({ hold: true }));
+  assert.equal(held.code, 0, held.stderr);
+  assert.deepEqual(changes(v), []);
+  const out = v.propose(sid, { release: true });
+  assert.equal(out.code, 0, out.stderr);
+  assert.ok(v.exists(RULE), out.stdout);
+  assert.deepEqual(changes(v).map(c => [c.kind, c.key]), [['rule', 'glim/tidy-names']]);
+});
+
+test('a page written with CRLF line endings is journaled as plain text, so undo still takes it back', t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/topics/code.md';
+  const was = pageNote();
+  v.write(rel, was);
+  const sid = started(v, []);
+  const now = pageNote({ body: ['Body.', '', 'More we learned.'] }).replace(/\n/g, '\r\n');
+  assert.equal(denied(editVault(v, sid, rel, 'Write', { content: now }, v.project)), null);
+  v.write(rel, now);
+  const u = undo(v, { id: changes(v).find(r => r.kind === 'page').id });
+  assert.equal(u.code, 0, u.stderr);
+  assert.equal(v.read(rel), was.replace(/\n/g, '\r\n'));
+});
+
+test('a page edit the agent never applied is not listed in changes.md', t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/topics/code.md';
+  v.write(rel, pageNote());
+  const sid = started(v, []);
+  assert.equal(denied(editVault(v, sid, rel, 'Write', { content: pageNote({ body: ['Body.', '', 'More.'] }) }, v.project)), null);
+  const [c] = changes(v);
+  assert.ok(c);
+  assert.doesNotMatch(v.read('changes.md'), new RegExp(c.id));
+});
+
+test('auto evidence through repeats is journaled, and undo takes the Evidence line back off', t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/rules/name-widgets.md';
+  v.write(rel, ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
+  const was = v.read(rel);
+  const sid = started(v, [QUOTE]);
+  const out = v.propose(sid, rule({ repeats: 'glim/name-widgets' }));
+  assert.equal(out.code, 0, out.stderr);
+  assert.notEqual(v.read(rel), was);
+  const c = changes(v).find(r => r.kind === 'evidence');
+  assert.ok(c, JSON.stringify(rows(v)));
+  assert.equal(c.key, 'glim/name-widgets');
+  assert.equal(undo(v, { id: c.id }).code, 0);
+  assert.equal(v.read(rel).replace(/\r\n/g, '\n'), was.replace(/\r\n/g, '\n'));
+});
+
+test('an auto move is journaled, and undo puts the note back at its old path with the links to it as they were', t => {
+  const v = makeVault(t, { domains: { quill: { title: 'Quill', topics: ['code'], markers: ['quill.project'] } } });
+  const old = 'wiki/glim/rules/the-thing.md';
+  const page = 'wiki/glim/topics/code.md';
+  v.write(old, ruleNote({ keywords: ['thing'] }));
+  v.write(page, pageNote({ body: ['See [[wiki/glim/rules/the-thing|the-thing]].'] }));
+  const [note, linking] = [v.read(old), v.read(page)];
+  const sid = started(v, []);
+  const out = v.propose(sid, { change: 'move', key: 'glim/the-thing', domain: 'quill' });
+  assert.equal(out.code, 0, out.stderr);
+  assert.ok(v.exists('wiki/quill/rules/the-thing.md') && !v.exists(old), out.stdout);
+  assert.notEqual(v.read(page), linking);
+  const c = changes(v).find(r => r.kind === 'move');
+  assert.ok(c, JSON.stringify(rows(v)));
+  const u = undo(v, { id: c.id });
+  assert.equal(u.code, 0, u.stderr);
+  assert.ok(!v.exists('wiki/quill/rules/the-thing.md'));
+  assert.equal(v.read(old), note);
+  assert.equal(v.read(page), linking);
+});
+
+function quillDir(t, v) {
+  const dir = fs.mkdtempSync(`${v.root}-quill-`);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'quill.project'), '');
+  return dir;
+}
+const QUILL = { name: 'quill', title: 'Quill', topics: ['code'], marker: 'quill.project' };
+
+test('a domain is written at once where domains don\'t ask first, and undo puts vault.local.json back', t => {
+  const v = makeVault(t);
+  const before = v.exists('vault.local.json') ? v.read('vault.local.json') : null;
+  const sid = started(v, [], quillDir(t, v));
+  const out = v.run('domain.mjs', [sid], { input: QUILL });
+  assert.equal(out.code, 0, out.stderr);
+  assert.match(out.stdout, /^Added quill to vault\.local\.json\./);
+  const c = changes(v).find(r => r.kind === 'domain');
+  assert.ok(c, JSON.stringify(rows(v)));
+  assert.equal(c.key, 'quill');
+  assert.equal(undo(v, { id: c.id }).code, 0);
+  assert.equal(v.exists('vault.local.json') ? v.read('vault.local.json') : null, before);
+});
+
+test('undoing a domain after the user changed vault.local.json takes out only its entry, and only while it is as written', t => {
+  const v = makeVault(t);
+  const sid = started(v, [], quillDir(t, v));
+  assert.equal(v.run('domain.mjs', [sid], { input: QUILL }).code, 0);
+  const c = changes(v).find(r => r.kind === 'domain');
+  const local = JSON.parse(v.read('vault.local.json'));
+  v.write('vault.local.json', `${JSON.stringify({ ...local, rules: true }, null, 2)}\n`);
+  const u = undo(v, { id: c.id });
+  assert.equal(u.code, 0, u.stderr);
+  const after = JSON.parse(v.read('vault.local.json'));
+  assert.equal(after.rules, true);
+  assert.equal(after.domains?.quill, undefined);
+
+  const sid2 = started(v, [], quillDir(t, v));
+  assert.equal(v.run('domain.mjs', [sid2], { input: QUILL }).code, 0);
+  const c2 = changes(v).filter(r => r.kind === 'domain').at(-1);
+  const edited = JSON.parse(v.read('vault.local.json'));
+  edited.domains.quill.topics.push('docs');
+  v.write('vault.local.json', `${JSON.stringify(edited, null, 2)}\n`);
+  assert.match(undo(v, { id: c2.id }).stderr, /changed since/);
+});
+
+test('changes.md and the status line list unseen changes until they are marked seen', t => {
+  const v = makeVault(t);
+  const sid = started(v, [QUOTE]);
+  assert.equal(v.propose(sid, rule()).code, 0);
+  const [c] = changes(v);
+  assert.match(v.read('changes.md'), new RegExp(c.id));
+  assert.match(v.run('status.mjs', [sid]).stdout, /changes 1/);
+
+  const seen = undo(v, { seen: true });
+  assert.equal(seen.code, 0, seen.stderr);
+  assert.doesNotMatch(v.read('changes.md'), new RegExp(c.id));
+  assert.doesNotMatch(v.run('status.mjs', [sid]).stdout, /changes \d/);
+});

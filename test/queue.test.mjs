@@ -471,7 +471,7 @@ test('under corrections, release writes the held rules; under off, hold still ne
   const b = started(off);
   const r = off.propose(b, rule({ hold: true }));
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /proposals is off for glim/);
+  assert.match(r.stderr, /capture is manual for glim/);
 });
 
 test('an offer made again from an entry and left unanswered stays that entry, which can still be offered', t => {
@@ -516,7 +516,7 @@ test("a subagent can't release the session's held offers or offer a queued entry
   assert.equal(offerAt(v, id).state, 'held');
 });
 
-test('under off, a queued entry is offered again with the words of the user asking for it', t => {
+test('under off, a project session can\'t take a queued entry again, asked for or not', t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
   const a = started(v);
   const o = offered(v.propose(a, rule()));
@@ -526,8 +526,8 @@ test('under off, a queued entry is offered again with the words of the user aski
   const u = `u-${o.id.slice(2)}`;
   const bare = v.propose(b, { queued: u });
   assert.equal(bare.code, 1);
-  assert.match(bare.stderr, /proposals is off for glim/);
-  offered(v.propose(b, { queued: u, asked: 'keep the widget naming rule' }));
+  assert.match(bare.stderr, /capture is manual for glim/);
+  assert.match(v.propose(b, { queued: u, asked: 'keep the widget naming rule' }).stderr, /capture is manual for glim/);
   const other = v.propose(b, { queued: u, do: 'x' });
   assert.equal(other.stderr, "Not proposed: queued takes no other field than asked, and repeats or slug for a rule entry: the entry's own fields are proposed again.\n");
 });

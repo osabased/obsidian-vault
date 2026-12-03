@@ -115,7 +115,7 @@ const write = (v, sid, rel, cwd) => editVault(v, sid, rel, 'Write', { content: r
 test("a new rule file from a session outside the vault folder is refused with the way to propose it, and so is a rule that exists", t => {
   const v = vault(t, { 'wiki/glim/rules/old.md': ruleNote() });
   const why = denied(write(v, SID, NEW_RULE, v.project));
-  assert.equal(why, "`wiki/glim/rules/x.md` would be a new rule. Outside the vault folder, rules are kept only through the vault's `propose` tool, so the user agrees to each one. Propose it there.");
+  assert.equal(why, "`wiki/glim/rules/x.md` would be a new rule. Outside the vault folder, rules are kept only through the vault's `propose` tool. Propose it there.");
   assert.ok(denied(write(v, SID, NEW_RULE, v.project)), 'the refusal repeats; it is not a one-time gate');
   assert.match(denied(write(v, SID, 'wiki/glim/rules/old.md', v.project)) ?? '', /^`wiki\/glim\/rules\/old\.md` is a rule\. Outside the vault folder/);
   assert.ok(denied(write(v, SID, 'wiki/global/rules/x.md', v.project)));
@@ -147,7 +147,7 @@ const ruleEdit = (v, sid, change, cwd) => editVault(v, sid, RULE, 'Edit', change
 test("from a vault-folder session, a change to a rule's Do, Not, Because or frontmatter is refused, and an added Evidence line is not", t => {
   const v = vault(t, { [RULE]: ruleNote({ keywords: ['widgetz'] }) });
   assert.equal(denied(ruleEdit(v, SID, { old_string: 'Do the thing.', new_string: 'Do the other thing.' })),
-    "`wiki/glim/rules/old.md` is a rule. Its Do, Not, Because and frontmatter change only through the vault's `propose` tool with `key`, so the user agrees to each change. Add Evidence lines as before.");
+    "`wiki/glim/rules/old.md` is a rule. Its Do, Not, Because and frontmatter change only through the vault's `propose` tool with `key`. Add Evidence lines as before.");
   assert.ok(denied(ruleEdit(v, SID, { old_string: 'Do the thing.', new_string: 'Do the other thing.' })), 'a retry is refused too');
   assert.ok(denied(ruleEdit(v, SID, { old_string: 'Skip the thing.', new_string: 'Skip it.' })));
   assert.ok(denied(ruleEdit(v, SID, { old_string: '**Because:**', new_string: '**Because:** It reads better.' })));

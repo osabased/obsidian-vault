@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   config, vaultPath, statePath, withLock, writeText, appendLog, toPosix, inside, inVaultFolder, isMarkerName, isFileAt, markerDomains, mainCheckout,
-  readJson, guarded, reloadConfig, newId, today, LOCAL_CONFIG,
+  readJson, guarded, reloadConfig, newId, today, LOCAL_CONFIG, writesAtOnce, capturesFrom, manualNote,
 } from './vault.mjs';
+import { journal } from './changes.mjs';
 import { build } from './build.mjs';
 import { KEBAB, joinList } from './rules.mjs';
 import { callerEntry, addReach, PASS } from './sessions.mjs';
@@ -148,9 +149,9 @@ function offerLines(f, vaultFolder) {
   return [`**Start this domain?** ${f.name}, "${f.title}": ${reach}. Topics: ${f.topics.length ? f.topics.join(', ') : 'none'}.`];
 }
 
-// Every new domain is offered first, in every mode and from the vault folder too, since it changes what every later
-// session in such a project loads. The input is read after the session is checked, so a script run from the wrong place
-// says that first: p is the input, or a function that reads it. kept is the consent keep found, with the offer's text and
+// A new domain is written at once where capture is auto and the top-level askFirst doesn't name domains, and journaled
+// so the user can undo it; otherwise it is offered first, from the vault folder too. The input is read after the session
+// is checked, so a script run from the wrong place says that first: p is the input, or a function that reads it. kept is the consent keep found, with the offer's text and
 // code, which the fields must still give. mainWorktree is lib/git.mjs's, passed in by the script, since hooks load lib/
 // and may take only changedFiles from lib/git.mjs. queued is the review queue entry propose offers the domain again from;
 // the offer names it in its fields, so keep closes it once the domain is written. queueAs drafts the domain into the
@@ -158,6 +159,8 @@ function offerLines(f, vaultFolder) {
 export function addDomain(sid, p, { kept = null, mainWorktree, queued = null, queueAs = null }) {
   const { entry: session, folder } = sessionOf(sid);
   const vaultFolder = inVaultFolder(folder);
+  // The domain is new, so the top-level setting decides, as global's does.
+  if (!capturesFrom('global', folder)) refuse(manualNote());
   if (typeof p === 'function') p = p();
   if (kept && p && Object.hasOwn(p, 'queued')) {
     queued = openEntry(p.queued);
@@ -174,21 +177,31 @@ export function addDomain(sid, p, { kept = null, mainWorktree, queued = null, qu
     }), shortName(sid, session.agent));
     return queueAs.reply(id);
   }
-  if (!kept) {
+  const auto = !kept && !queued && writesAtOnce('global', 'domains');
+  if (!kept && !auto) {
     if (consentOf(session) === 'code' && !typedFor(session)) refuse("the vault has no transcript for this session, so it can't check the user agreed. Ask the user to add the domain to vault.local.json.");
     if (consentOf(session) === 'prompt' && declined(sid, offerText(offer, null))) refuse("the user denied starting this domain at the prompt in this session. Don't offer it again unless they ask.");
     return makeOffer({ kind: 'domain', sid, entry: session, key: f.name, fields: queued ? { queued: queued.id } : p, lines: offer }).reply;
   }
-  if (offerText(offer, kept.code) !== kept.text) refuse("the vault changed since the offer, so it isn't what the user agreed to. Propose it again.");
+  if (kept && offerText(offer, kept.code) !== kept.text) refuse("the vault changed since the offer, so it isn't what the user agreed to. Propose it again.");
+  const file = vaultPath(LOCAL_CONFIG);
+  let before = null;
   // Under queue.lock too for a queued entry, so a drop can't land between the check and the kept row.
   const entry = withLock(statePath('config.lock'), () => (queued ? queueLocked : g => g())(() => {
     if (queued) openEntry(queued.id);
+    before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
     const written = write(f);
     if (f.root) addReach(sid, { domain: f.name, root: f.root });
     appendLog([`added domain ${f.name} · session ${shortName(sid, session.agent)}`]);
     if (queued) closeEntry({ id: queued.id, decision: 'kept', offer: kept.offer ?? null, sid, agentName: session.agent });
     return written;
   }));
+  // Journaled once config.lock is free, since an undo takes changes.lock before it.
+  if (auto) {
+    guarded('journal', () => journal({
+      kind: 'domain', key: f.name, name: shortName(sid, session.agent), sid, files: [{ rel: LOCAL_CONFIG, before, after: fs.readFileSync(file, 'utf8') }],
+    }));
+  }
   // index.md lists the domains, so it is rebuilt; the config is written by now, so a failed build costs only the generated files.
   reloadConfig();
   guarded('build', build);

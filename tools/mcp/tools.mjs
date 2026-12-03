@@ -1,13 +1,14 @@
 // The vault's tools, each a script in tools/ that takes its JSON on stdin and the session the call record bound as an
-// argument. A marked tool is one the user allows at the client's prompt, which is their consent; keep and proposals
+// argument. A marked tool is one the user allows at the client's prompt, which is their consent; keep and autonomy
 // count on it.
 export const TOOLS = [
   { name: 'propose', script: 'propose.mjs', argv: (sid, call) => [sid, call] },
   { name: 'keep', script: 'keep.mjs', argv: (sid, call) => [sid, call], marked: true },
-  { name: 'proposals', script: 'proposals.mjs', argv: (sid, call) => [sid, call], marked: true },
+  { name: 'autonomy', script: 'autonomy.mjs', argv: (sid, call) => [sid, call], marked: true },
   { name: 'domain', script: 'domain.mjs', argv: sid => [sid] },
   { name: 'pick', script: 'pick.mjs', argv: sid => [sid] },
   { name: 'log', script: 'log.mjs', argv: sid => ['--json', sid] },
+  { name: 'undo', script: 'undo.mjs', argv: sid => ['--json', sid] },
   { name: 'search', script: 'search.mjs', argv: () => ['--json'], readOnly: true },
   { name: 'status', script: 'status.mjs', argv: sid => [sid], readOnly: true },
 ];

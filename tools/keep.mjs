@@ -14,15 +14,15 @@ const RUN = 'usage: node tools/keep.mjs [session-id] [call-id] < keep.json';
 const USAGE = `${RUN}\n       node tools/keep.mjs --help lists the fields of keep.json`;
 
 const FIELDS = [
-  { name: 'id', type: 'string', required: true, help: ['the id of the offer, like o-1a2b3c4d, as propose, domain or proposals returned it'] },
+  { name: 'id', type: 'string', required: true, help: ['the id of the offer, like o-1a2b3c4d, as propose, domain or autonomy returned it'] },
   { name: 'offer', type: 'string', required: true, help: ["the offer's lines, exactly as they were returned"] },
 ];
 
 const help = () => renderHelp([RUN, '', 'keep.json is an object with these fields:'], FIELDS, [], 9);
 
 const SUMMARY = {
-  prompt: 'Keeps an offer that propose, domain or proposals returned. The user is shown the offer at the permission prompt and allows or denies it.',
-  code: "Keeps an offer that propose, domain or proposals returned, and writes it once the user's next message has the offer's code.",
+  prompt: 'Keeps an offer that propose, domain or autonomy returned. The user is shown the offer at the permission prompt and allows or denies it.',
+  code: "Keeps an offer that propose, domain or autonomy returned, and writes it once the user's next message has the offer's code.",
 };
 
 function notPending(o) {

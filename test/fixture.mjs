@@ -273,7 +273,7 @@ export function keepAllowed(v, sid, offerId, text, { recorded } = {}) {
   return v.run('keep.mjs', [sid, recordedCall(v, sid, { offer: offerId, input: recorded ?? input })], { input });
 }
 
-// The id and lines of an offer from propose.mjs, domain.mjs or proposals.mjs output, or null when it holds none.
+// The id and lines of an offer from propose.mjs, domain.mjs or autonomy.mjs output, or null when it holds none.
 export function offerOf(stdout) {
   const id = /^Offered `(o-[0-9a-f]{8})`/.exec(stdout)?.[1];
   return id ? { id, text: stdout.slice(stdout.indexOf('\n\n') + 2).trimEnd() } : null;

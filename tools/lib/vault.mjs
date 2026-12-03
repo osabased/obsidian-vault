@@ -89,7 +89,9 @@ export function config() {
     const extractors = Array.isArray(c.extractors) ? c.extractors : [];
     // The agents whose tool names lint checks, in the order a script looks for its own session, each a folder in tools/adapters/.
     const agents = Array.isArray(c.agents) ? c.agents : ['claude-code'];
-    loaded = { domains, extractors, agents, rules: c.rules === true, proposals: c.proposals, quiet: strings(mine.quiet).filter(g => validGlob(g)), ...Object.fromEntries(Object.entries(DEFAULTS).map(([k, d]) => [k, { ...d, ...c[k] }])) };
+    const autonomy = resolveAutonomy(view, Object.keys(domains));
+    for (const d of Object.keys(domains)) domains[d].autonomy = autonomy.domains[d];
+    loaded = { domains, extractors, agents, rules: c.rules === true, autonomy: autonomy.top, quiet: strings(mine.quiet).filter(g => validGlob(g)), ...Object.fromEntries(Object.entries(DEFAULTS).map(([k, d]) => [k, { ...d, ...c[k] }])) };
     // Lint reports these; until the user fixes one, its default keeps the sweep off live sessions and the page cap on.
     for (const [k, f, whole] of POSITIVE) if (!aboveZero(loaded[k][f], whole)) loaded[k][f] = DEFAULTS[k][f];
     if (loaded.knowledge.movedOn !== 'major') loaded.knowledge.movedOn = DEFAULTS.knowledge.movedOn;
@@ -136,7 +138,7 @@ export const fromRoot = ref => (path.isAbsolute(ref) && vaultRel(ref)) || ref;
 
 // The vault's notes and sources are the user's taste, and the rest are written by the tools or kept for this machine,
 // so no rule covers them, and the edit guard decides what may change.
-const VAULT_OWN = /^(?:wiki|raw|derived|\.state|\.live|\.sources)(?:\/|$)|^(?:active\.md|index\.md|decisions\.md|queue\.md|log\.md|vault\.local\.json)$/i;
+const VAULT_OWN = /^(?:wiki|raw|derived|\.state|\.live|\.sources)(?:\/|$)|^(?:active\.md|index\.md|decisions\.md|queue\.md|changes\.md|log\.md|vault\.local\.json)$/i;
 export const vaultOwn = rel => typeof rel === 'string' && VAULT_OWN.test(rel);
 
 const caseFolds = process.platform === 'win32' || process.platform === 'darwin';
@@ -269,18 +271,75 @@ export const rulesOn = () => config().rules;
 export const RULES_OFF = 'Rules are off in this vault, so write what is worth keeping on a page instead. The user turns rules on with /vault rules on.';
 
 export const PROPOSAL_MODES = ['corrections', 'ask', 'off'];
-// A value lint reports counts as the one it would fall back to, so a typo keeps the user's say over each rule.
-const modeOr = (x, fallback) => (PROPOSAL_MODES.includes(x) ? x : fallback);
-// global has no entry under domains, so it takes the top-level mode.
-export function proposalMode(d) {
-  const top = modeOr(config().proposals, 'ask');
-  return d === 'global' ? top : modeOr(config().domains[d]?.proposals, top);
+export const CAPTURES = ['auto', 'manual'];
+export const CAPABILITIES = ['rules', 'rule-changes', 'pages', 'domains', 'upkeep'];
+// The proposals values from before autonomy. ask kept the user's click on rules, their changes and domains, and pages
+// were written freely, so it asks first for just those.
+export const ALIASES = {
+  corrections: { capture: 'auto', askFirst: [] },
+  ask: { capture: 'auto', askFirst: ['rules', 'rule-changes', 'domains'] },
+  off: { capture: 'manual', askFirst: [] },
+};
+const ASK_ALL = { capture: 'auto', askFirst: CAPABILITIES };
+const DEFAULT_AUTONOMY = ALIASES.corrections;
+
+// The problem with an autonomy value, or null. lint reports it.
+export function autonomyProblem(x) {
+  if (!isMap(x)) return 'it must be an object with capture and askFirst';
+  const unknown = Object.keys(x).find(k => !['capture', 'askFirst'].includes(k));
+  if (unknown) return `${unknown} isn't one of its keys, capture and askFirst`;
+  if (x.capture !== undefined && !CAPTURES.includes(x.capture)) return `capture is ${JSON.stringify(x.capture)}; it must be auto or manual`;
+  if (x.askFirst !== undefined && !(Array.isArray(x.askFirst) && x.askFirst.every(c => CAPABILITIES.includes(c)))) {
+    return `askFirst is ${JSON.stringify(x.askFirst)}; it must be a list of ${CAPABILITIES.join(', ')}`;
+  }
+  return null;
 }
 
-export function domainsByMode(domains) {
+// What one file sets at one level, the top or a domain's entry: its autonomy, else its proposals read as autonomy. A
+// value lint reports asks first for everything, so a typo keeps the user's say over each change.
+function levelAutonomy(level) {
+  if (!isMap(level)) return {};
+  if (Object.hasOwn(level, 'autonomy')) return autonomyProblem(level.autonomy) ? ASK_ALL : level.autonomy;
+  if (Object.hasOwn(level, 'proposals')) return ALIASES[level.proposals] ?? ASK_ALL;
+  return {};
+}
+
+// vault.local.json wins over vault.config.json key by key, and a domain's entry over the top level, so each file is read
+// on its own: a proposals value the user set locally still wins over an autonomy the vault ships.
+function resolveAutonomy({ shared, local }, names) {
+  const at = (file, d) => (d === null ? file : isMap(file.domains) ? file.domains[d] : undefined);
+  const top = { ...DEFAULT_AUTONOMY, ...levelAutonomy(shared), ...levelAutonomy(local) };
+  return {
+    top,
+    domains: Object.fromEntries(names.map(d => [d, { ...top, ...levelAutonomy(at(shared, d)), ...levelAutonomy(at(local, d)) }])),
+  };
+}
+
+// global has no entry under domains, so it takes the top-level setting.
+export const autonomyOf = d => (d === 'global' ? config().autonomy : config().domains[d]?.autonomy ?? config().autonomy);
+export const asksFirst = (d, capability) => autonomyOf(d).askFirst.includes(capability);
+// A change writes without the user's click when capture is auto and askFirst doesn't name its capability.
+export const writesAtOnce = (d, capability) => capability !== null && autonomyOf(d).capture === 'auto' && !asksFirst(d, capability);
+// Under capture manual the vault grows only where the user goes through each change, /ingest and /lint in the vault
+// folder, or by their own hand in Obsidian.
+export const isManual = d => autonomyOf(d).capture === 'manual';
+export const capturesFrom = (d, folder) => inVaultFolder(folder) || !isManual(d);
+export const manualNote = d => `capture is manual ${d ? `for ${d}` : 'in this vault'}: the vault grows only through /ingest in the vault folder and the user's own edits in Obsidian, so this session leaves it as it is.`;
+
+// How agents propose rules for the domain, as the proposals modes named it: off when capture is manual, ask when rules
+// ask first, else corrections.
+export function proposalMode(d) {
+  const a = autonomyOf(d);
+  return a.capture === 'manual' ? 'off' : a.askFirst.includes('rules') ? 'ask' : 'corrections';
+}
+
+// A session in the vault folder proposes to every domain, and capture manual offers each change there, since /ingest and
+// /lint go through each item with the user, so off reads as ask.
+export function domainsByMode(domains, { vaultFolder = false } = {}) {
   const byMode = new Map();
-  for (const d of domains) {
-    const mode = proposalMode(d);
+  for (const d of vaultFolder ? ['global', ...Object.keys(config().domains)] : domains) {
+    const own = proposalMode(d);
+    const mode = vaultFolder && own === 'off' ? 'ask' : own;
     byMode.set(mode, [...(byMode.get(mode) ?? []), d]);
   }
   return byMode;
@@ -311,7 +370,29 @@ function retry(fn) {
   }
 }
 
+// The text each file had before fn first wrote, moved or removed it, null for one that wasn't there, so a change can be
+// journaled and undone. A call inside another records nothing of its own: the outer one holds every file.
+let recording = null;
+const noteBefore = file => {
+  const at = path.resolve(file);
+  if (!recording || recording.has(at)) return;
+  let text = null;
+  try { text = fs.readFileSync(at, 'utf8'); } catch {}
+  recording.set(at, text);
+};
+export function recordWrites(fn) {
+  if (recording) return { out: fn(), before: new Map() };
+  recording = new Map();
+  try {
+    const out = fn();
+    return { out, before: recording };
+  } finally {
+    recording = null;
+  }
+}
+
 export function writeText(file, text) {
+  noteBefore(file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text);
@@ -337,7 +418,15 @@ export function topOf(dir) {
 export function moveFile(from, to) {
   fs.mkdirSync(path.dirname(to), { recursive: true });
   if (fs.existsSync(to)) throw Object.assign(new Error(`${to} already exists`), { code: 'EEXIST' });
+  noteBefore(from);
+  noteBefore(to);
   retry(() => fs.renameSync(from, to));
+}
+
+// Only for a note undo takes back, one a tool wrote.
+export function removeFile(file) {
+  noteBefore(file);
+  retry(() => fs.rmSync(file, { force: true }));
 }
 
 // Only for a folder the tools keep for themselves, such as a clone in .sources/.
@@ -431,11 +520,13 @@ const sessionFile = (folder, name, day) => vaultPath('raw', folder, `${day}-${sa
 export const inboxFile = (name, day = today()) => sessionFile('inbox', name, day);
 export const picksFile = (name, day = today()) => sessionFile('picks', name, day);
 export const queueFile = (name, day = today()) => sessionFile('queue', name, day);
+export const changesFile = (name, day = today()) => sessionFile('changes', name, day);
 
-export function datedFiles(folder) {
+// since, a YYYY-MM-DD local day, leaves out the files of the days before it unread.
+export function datedFiles(folder, since = '') {
   const dir = vaultPath('raw', folder);
   let files = [];
-  try { files = fs.readdirSync(dir).filter(f => ROW_FILE.test(f)).sort(); } catch {}
+  try { files = fs.readdirSync(dir).filter(f => ROW_FILE.test(f) && f.slice(0, 10) >= since).sort(); } catch {}
   return files.map(f => ({ file: `raw/${folder}/${f}`, rows: readJsonl(path.join(dir, f)) }));
 }
 
@@ -455,11 +546,12 @@ export function filesIn(dir, ext = '', rel = '') {
 // By `at`, not by file, so rows read the same whichever clone's file holds them.
 const atOf = r => String(r?.at ?? '');
 const byAt = (a, b) => (atOf(a) < atOf(b) ? -1 : atOf(a) > atOf(b) ? 1 : 0);
-const datedRows = folder => datedFiles(folder).flatMap(f => f.rows).sort(byAt);
+const datedRows = (folder, since) => datedFiles(folder, since).flatMap(f => f.rows).sort(byAt);
 
 export const proposalRows = () => datedRows('inbox').filter(r => r.source === 'agent');
 export const pickRows = () => datedRows('picks');
 export const queueRows = () => datedRows('queue');
+export const changeRows = since => datedRows('changes', since);
 
 export function appendLog(lines) {
   const file = vaultPath('log.md');

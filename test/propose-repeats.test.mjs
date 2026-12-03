@@ -360,7 +360,7 @@ test('a session resumed in another folder reads the package version in the folde
   assert.match(r.stdout, /Checked with fixture\/pkg 2\.4\.0\./, r.stdout);
 });
 
-test("under corrections, evidence from a session that agrees by code and has no transcript is written without moving the rule's checked_with", t => {
+test("under corrections, evidence from a project on a newer version moves the rule's checked_with at once, from a session with no transcript too", t => {
   const v = makeVault(t, { presets: ['almanac'], config: { agents: ['claude-code', 'codex'], proposals: 'corrections' } });
   checkedRule(v, '2.1.0');
   const sid = '019a0fb1-cccc-7000-8000-000000000101';
@@ -369,5 +369,5 @@ test("under corrections, evidence from a session that agrees by code and has no 
   assert.equal(r.code, 0, r.stderr);
   const note = v.read('wiki/almanac/rules/ledger-close.md');
   assert.match(note, /· failure · .*TypeError: ledger\.shut is not a function/);
-  assert.match(note, /^checked_with: '2\.1\.0'\r?$/m);
+  assert.match(note, /^checked_with: '?2\.4\.0'?\r?$/m);
 });

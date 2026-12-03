@@ -79,7 +79,7 @@ test('a domain session\'s propose and pick notes stay within budget, name the va
   assert.ok(text.length <= 1800, `the propose and pick notes are ${text.length} characters:\n${text}`);
   // The vault skill finds the tool that sets the mode by the name this note gives it.
   assert.match(text, /through the vault's `propose` tool/);
-  assert.match(text, /through the vault's `proposals` tool/);
+  assert.match(text, /through the vault's `autonomy` tool/);
   assert.match(text, /with the vault's `pick` tool/);
   assert.match(text, /call `pick` with `show` and the subject/);
   assert.doesNotMatch(text, /\.mjs|node "|\bpipe|heredoc|shell/i);
@@ -88,15 +88,16 @@ test('a domain session\'s propose and pick notes stay within budget, name the va
 });
 
 test('every mode\'s note names the propose tool and what it takes, with no script path', t => {
-  for (const proposals of ['corrections', 'ask', 'off']) {
+  for (const proposals of ['corrections', 'ask']) {
     const text = notesOf(makeVault(t, { config: { proposals } }).startSession(sessionId()), /`propose` tool/);
     assert.match(text, /through the vault's `propose` tool \(its schema lists the fields\), then end your reply with the lines it returns/, proposals);
     assert.doesNotMatch(text, /\.mjs|approved/, proposals);
   }
   const ask = notesOf(makeVault(t, { config: { proposals: 'ask' } }).startSession(sessionId()), /`propose` tool/);
   assert.match(ask, /offer a rule through the vault's `propose` tool and do what it returns; nothing is written until the user agrees\./);
-  const off = notesOf(makeVault(t, { config: { proposals: 'off' } }).startSession(sessionId()), /`propose` tool/);
-  assert.match(off, /with their words asking as `asked`\./);
+  const off = notesOf(makeVault(t, { config: { proposals: 'off' } }).startSession(sessionId()), /capture is manual/);
+  assert.match(off, /Propose no rules and write no vault pages from this session\./);
+  assert.doesNotMatch(off, /`propose` tool|\.mjs/);
 });
 
 test('a session no domain reaches gets its note within budget, naming the tools that set the mode and start a domain', t => {
@@ -104,7 +105,7 @@ test('a session no domain reaches gets its note within budget, naming the tools 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const text = notesOf(makeVault(t).startSession(sessionId(), { cwd: dir }), /no domain/);
   assert.ok(text.length <= 1100, `the no-domain note is ${text.length} characters:\n${text}`);
-  assert.match(text, /through the vault's `proposals` tool/);
+  assert.match(text, /through the vault's `autonomy` tool/);
   assert.match(text, /vault's `domain` tool/);
   assert.doesNotMatch(text, /\.mjs|node "|\bpipe|heredoc|shell/i);
 });
@@ -133,12 +134,12 @@ function toolsListed(root, clientInfo) {
   });
 }
 
-test('the vault\'s tools/list for Claude Code stays within 12,000 characters', async t => {
+test('the vault\'s tools/list for Claude Code stays within 12,500 characters', async t => {
   const v = makeVault(t);
   v.makeLive();
   const tools = await toolsListed(v.root, { name: 'claude-code', version: '2.1.309' });
-  assert.deepEqual(tools.map(x => x.name).sort(), ['domain', 'keep', 'log', 'pick', 'proposals', 'propose', 'search', 'status']);
+  assert.deepEqual(tools.map(x => x.name).sort(), ['autonomy', 'domain', 'keep', 'log', 'pick', 'propose', 'search', 'status', 'undo']);
   const sizes = tools.map(x => [x.name, JSON.stringify(x).length]).sort((a, b) => b[1] - a[1]);
   const total = sizes.reduce((sum, [, n]) => sum + n, 0);
-  assert.ok(total <= 12000, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
+  assert.ok(total <= 12500, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
 });

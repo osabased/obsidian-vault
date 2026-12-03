@@ -14,21 +14,23 @@ export const queueLocked = (fn, waitMs = 5000) => withLock(statePath('queue.lock
 
 export const CLOSING = ['kept', 'dropped'];
 
-// Each kind of change an offer holds, in the order lint lists them. noun is what keep calls it. queued: the review queue
-// holds it, and propose takes its entry again. offerOnly: an offer in every mode, since corrections writes only what the
-// user corrected. citesNoOne: it takes no one's words as evidence. change: propose takes it as a change to a live rule.
-// onRule: its key names the rule it adds to or changes, so it ends with that rule.
+// Each kind of change an offer holds, in the order lint lists them. noun is what keep calls it. capability is the one
+// autonomy's askFirst names to offer it; mode has none, so it is always offered, since the setting is the user's consent.
+// queued: the review queue holds it, and propose takes its entry again. citesNoOne: it takes no one's words as
+// evidence. change: propose takes it as a change to a live rule. onRule: its key names the rule it adds to or changes, so
+// it ends with that rule.
 export const CHANGE_KINDS = {
-  rule: { noun: 'rule', queued: true },
-  evidence: { noun: 'rule', queued: true, onRule: true },
-  page: { noun: 'page', queued: true, offerOnly: true, citesNoOne: true },
-  reword: { noun: 'rule', queued: true, change: true, onRule: true },
-  retire: { noun: 'rule', queued: true, offerOnly: true, citesNoOne: true, change: true, onRule: true },
-  domain: { noun: 'domain', queued: true, offerOnly: true },
-  move: { noun: 'rule', queued: true, offerOnly: true, citesNoOne: true, change: true, onRule: true },
-  mode: { noun: 'setting', offerOnly: true },
+  rule: { noun: 'rule', capability: 'rules', queued: true },
+  evidence: { noun: 'rule', capability: 'rules', queued: true, onRule: true },
+  page: { noun: 'page', capability: 'pages', queued: true, citesNoOne: true },
+  reword: { noun: 'rule', capability: 'rule-changes', queued: true, change: true, onRule: true },
+  retire: { noun: 'rule', capability: 'rule-changes', queued: true, citesNoOne: true, change: true, onRule: true },
+  domain: { noun: 'domain', capability: 'domains', queued: true },
+  move: { noun: 'rule', capability: 'rule-changes', queued: true, citesNoOne: true, change: true, onRule: true },
+  mode: { noun: 'setting' },
 };
 export const kindIs = (kind, fact) => Object.hasOwn(CHANGE_KINDS, kind) && CHANGE_KINDS[kind][fact] === true;
+export const capabilityOf = kind => (Object.hasOwn(CHANGE_KINDS, kind) ? CHANGE_KINDS[kind].capability ?? null : null);
 export const kindsThat = fact => Object.keys(CHANGE_KINDS).filter(k => CHANGE_KINDS[k][fact] === true);
 
 // Each closed entry's id, with the decision of the last row that closed it.

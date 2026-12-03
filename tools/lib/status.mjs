@@ -3,12 +3,13 @@ import { proposeDomains } from './sessions.mjs';
 import { joinList, namesPackage, hasRequires, pastVersions } from './rules.mjs';
 import { openEntries, retirementsAsked } from './queue.mjs';
 import { anyReaders } from './versions.mjs';
+import { changeCount } from './changes.mjs';
 
-// The modes propose.mjs keeps to for a session: those of the domains it may propose to, or ask when it began in the
-// vault folder, which offers whatever the mode. A start with no session to register can't propose, and shows its folder's.
+// The modes propose.mjs keeps to for a session: those of the domains it may propose to, every domain from the vault
+// folder. A start with no session to register can't propose, and shows its folder's.
 function proposalModes(reach, entry) {
-  if (entry ? inVaultFolder(entry.cwd) : reach.vaultFolder) return new Map([['ask', []]]);
-  return domainsByMode(entry ? ['global', ...proposeDomains(entry)] : reach.own);
+  const vaultFolder = entry ? inVaultFolder(entry.cwd) : reach.vaultFolder;
+  return domainsByMode(entry ? ['global', ...proposeDomains(entry)] : reach.own, { vaultFolder });
 }
 
 // Every open entry, whichever session queued it, since all of them wait for the user's /lint.
@@ -46,7 +47,7 @@ export function statusLine({ reach, reached, rules, pages, ctx }, entry) {
   const modes = proposalModes(reach, entry);
   const proposals = modes.size === 1 ? [...modes.keys()][0] : [...modes].map(([mode, ds]) => `${joinList(ds, 'and')} ${mode}`).join(', ');
   const rows = guarded('queue rows', queueRows, []);
-  const waiting = [guarded('queue count', () => queueCount(rows)), guarded('version count', () => versionCount(reached, ctx, rows))];
+  const waiting = [guarded('change count', changeCount), guarded('queue count', () => queueCount(rows)), guarded('version count', () => versionCount(reached, ctx, rows))];
   const ruled = rulesOn() ? [counted, paged, `proposals: ${proposals}`] : [paged, 'rules off'];
   return [`vault: ${where}`, ...ruled, ...waiting].filter(Boolean).join(' · ');
 }

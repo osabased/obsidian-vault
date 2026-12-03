@@ -35,7 +35,7 @@ You need git, Node.js 22.12 or later and Claude Code 2.1.295 or later. Obsidian 
    node setup.mjs
    ```
 
-   It installs the plugin from the repository you cloned, with this folder as its vault, and turns on the vault's git hooks. It is safe to run again, and to move the vault, run it from the new folder. Each session then starts with a line such as `vault: no domain here · 0 global rules · proposals: ask`. A hook error that starts `vault <hook> failed:` says what is wrong and how to fix it.
+   It installs the plugin from the repository you cloned, with this folder as its vault, and turns on the vault's git hooks. It is safe to run again, and to move the vault, run it from the new folder. Each session then starts with a line such as `vault: no domain here · 0 global rules · proposals: corrections`. A hook error that starts `vault <hook> failed:` says what is wrong and how to fix it.
 
 ## Updating
 
@@ -49,7 +49,7 @@ It pulls the vault, then updates the plugin, so its hooks and the tools they run
 
 ## Daily use
 
-1. **Work as usual.** Each session starts with a status line, such as `vault: roblox · 12 rules (2 always) · 3 pages · proposals: ask`: the domains the folder is in, the rules and pages that can reach the session, and when agents propose rules.
+1. **Work as usual.** Each session starts with a status line, such as `vault: roblox · 12 rules (2 always) · 3 pages · proposals: corrections`: the domains the folder is in, the rules and pages that can reach the session, and when agents propose rules.
 2. **Correct the agent.** With rules on, by default it offers each correction as a rule at Claude Code's permission prompt for the vault's `keep` tool: Allow once keeps it, Deny drops it. `/obsidian-vault:vault` changes when it proposes.
 3. **Distill a session.** When a session taught something worth keeping, type `/obsidian-vault:distill` in it: it writes pages at once, and proposes rules as it would for a correction.
 4. **Read and edit in Obsidian.** Open this folder, not the one above it, as the Obsidian vault. Edit or delete any note; a saved note applies after a minute. Agents in any project write pages without asking; add `open: false` to a page's frontmatter to make them ask first. Nothing commits your notes: the vault reads them from this folder.

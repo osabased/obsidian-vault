@@ -1,7 +1,9 @@
 import {
   vaultPath, writeSettled, appendJsonl, appendLog, inboxFile, proposalRows, pickRows, statePath, withLock, today, localDay, toPosix, guarded,
-  shortHash, isVaultOnly, rulesOn, RULES_OFF, sessionReach, cwdOf, proposalMode, inVaultFolder, newId, readPlain, restore, queueRows, config, rewriteText, moveFile,
+  shortHash, isVaultOnly, rulesOn, RULES_OFF, sessionReach, cwdOf, inVaultFolder, newId, readPlain, restore, queueRows, config, rewriteText, moveFile,
+  recordWrites, writesAtOnce, capturesFrom, manualNote,
 } from './vault.mjs';
+import { journal, undoneFrom } from './changes.mjs';
 import {
   KEY_RE, BASES, RULE_KINDS, PAGE_WHERE, wrongBasis, parseNote, noteErrors, ruleText, ruleTextParts, sentence, loadNotes, readNote, liveRules, isLive, mentions, isUrl, validDay, byKey, normTopic, vaultFile, joinList,
   sharedFiles, rankPair, maxChars, fitIn, hasChannel, rulePath, leadPattern, ruleEnded, packageId, knownDomain, resolver, relink, toKey, authoredByUser, noteLinks,
@@ -17,7 +19,7 @@ import { subjectRows, laterRows, endedBy, otherLabels } from './picks.mjs';
 import { refuse, line, lines } from './input.mjs';
 import { typedFor, shortName } from './agents.mjs';
 import { makeOffer, offerText, offerReply, consentOf, declined, releaseOffers, claimOffer, keptOffer, keptKeys, allOffers } from './offers.mjs';
-import { entryOf, queueEntry, appendEntry, closeEntry, queueLocked, openEntries, kindIs, kindsThat } from './queue.mjs';
+import { entryOf, queueEntry, appendEntry, closeEntry, queueLocked, openEntries, kindIs, kindsThat, capabilityOf } from './queue.mjs';
 import { addDomain } from './add-domain.mjs';
 
 const EVIDENCE_FIELDS = ['basis', 'quote', 'page', 'pick', 'reading', 'error', 'fix', 'file', 'source', 'source_date'];
@@ -324,43 +326,36 @@ function editNote(from, edit, check, rel = from) {
 const keyNow = (key, notes) => (typeof key === 'string' && readNote(key, notes)?.key) || key;
 const sameRule = (a, b) => a === b || (notes => keyNow(a, notes) === keyNow(b, notes))(loadNotes());
 
-// Only corrections writes at once, and only a rule from a project session: ask and off offer the change once every other
-// check has passed, and keep writes it once the user agrees, so what the user agrees to is what gets written. The vault
-// folder offers as ask does whatever the mode, and without off's gate, since /ingest and /lint go through each item with
-// the user. A page change is always an offer. Kept, the offer's text must still be what these fields give: the rule a
-// repeat backs may have changed since. A held change waits for release whatever the mode. An entry from the review
-// queue is offered again in every mode, since it went there for the user's review, and a subagent's waits there for it.
-// A retirement or a move is always an offer too: corrections writes what the user corrected, and neither is that.
-const writesAtOnce = (kind, domain, folder) => !kindIs(kind, 'offerOnly') && !inVaultFolder(folder) && proposalMode(domain) === 'corrections';
-const offNote = domain => `proposals is off for ${domain}: propose a rule only when the user asks you to keep one, with their words asking as asked.`;
+// A change writes at once when capture is auto and askFirst doesn't name its capability; otherwise it is offered once every
+// other check has passed, and keep writes it once the user agrees, so what the user agrees to is what gets written. Under
+// capture manual nothing is captured outside the vault folder, not even an offer kept from before; the vault folder
+// offers each change, since /ingest and /lint go through each item with the user. Kept, the offer's text must still be what these fields give: the rule a repeat backs may have changed
+// since. A held change waits for release whatever the setting. An entry from the review queue is offered again whatever
+// the setting, since it went there for the user's review, and a subagent's waits there for it.
 // Evidence moves a knowledge rule's as_of up, so held evidence for one rule is still what the user agreed to once other
 // evidence for it is written: the rule's Do, Not and Because are what its offer showed them.
 const undated = (kind, text) => (kind === 'evidence' ? text.replace(/^(.*?) As of \d{4}-\d{2}-\d{2}\./, '$1') : text);
-// offerOnly makes a change of a kind corrections writes at once an offer, as evidence that moves checked_with is.
+// offerOnly makes a change the setting would write at once an offer, as one to a page the user closed is.
+// f.change names what a write that follows is, so locked journals it.
 function consent(f, domain, kind, key, offer, { offerOnly = false } = {}) {
+  if (!capturesFrom(domain, f.folder)) refuse(manualNote(domain));
   if (f.kept) {
     if (undated(kind, offerText(offer, f.kept.code)) !== undated(kind, f.kept.text)) refuse("the vault changed since the offer, so it isn't what the user agreed to. Propose it again.");
+    f.change = { kind, key };
     return null;
   }
-  const mode = proposalMode(domain);
-  const vault = inVaultFolder(f.folder);
-  const writes = !offerOnly && writesAtOnce(kind, domain, f.folder);
-  if (writes && !f.hold && !f.queueAs && !f.queued) return null;
-  // Checked before the offer, which no answer could approve without a transcript.
-  if ((!writes || f.queued) && !f.queueAs && ((mode === 'off' && !vault) || consentOf(f.session) === 'code') && !typedFor(f.session)) {
-    refuse("the vault has no transcript for this session, so it can't check the user agreed. Ask the user to write the rule in Obsidian.");
+  notUndone(key, f);
+  const writes = !offerOnly && writesAtOnce(domain, capabilityOf(kind));
+  if (writes && !f.hold && !f.queueAs && !f.queued) {
+    f.change = { kind, key };
+    return null;
   }
-  // A filter with no power to write: an offer the user didn't ask for raises no prompt.
-  if (!vault && mode === 'off') {
-    if (!f.asked) refuse(offNote(domain));
-    if (!inLatest(f.session, f.asked)) refuse("asked isn't in the user's latest message. Wait for the user to ask for the rule, and pass their words as asked once they do.");
+  // Checked before the offer, which no answer could approve without a transcript.
+  if ((!writes || f.queued) && !f.queueAs && consentOf(f.session) === 'code' && !typedFor(f.session)) {
+    refuse("the vault has no transcript for this session, so it can't check the user agreed. Ask the user to write the rule in Obsidian.");
   }
   return { kind, key, lines: offer, offerOnly };
 }
-
-// A session that agrees by code can't agree to an offer without a transcript, so where its evidence would be written at
-// once, it is written without the version move that would make it an offer.
-const cantOffer = (f, domain) => !f.kept && !f.queued && !f.queueAs && writesAtOnce('evidence', domain, f.folder) && consentOf(f.session) === 'code' && !typedFor(f.session);
 
 // Saved settled, so the rule keeps reaching sessions just when the user has corrected the agent on it. repeats may name
 // a rule by a key from before a move, which names the note it moved to.
@@ -369,13 +364,12 @@ function addEvidence(f, e, scope, rules, same, row, notes) {
   const rule = rules[target];
   if (!rule || !scope.includes(rule.domain)) refuse(`repeats names ${f.repeats}, which isn't a delivered rule in ${joinList(scope, 'or')}. Give the key of a rule the refusal listed.`);
   if (same?.note === target) refuse(`these words already back ${target}.`);
-  let bump = versionBump(f, rule);
-  if (bump && cantOffer(f, rule.domain)) bump = f.checked_with = null;
+  const bump = versionBump(f, rule);
   const offer = consent(f, rule.domain, 'evidence', target, [
     `**Back this rule again?** ${target}: ${rule.text}`,
     `Its note would get this Evidence: ${sentence(e.cite)}`,
     ...(bump ? [`Its checked_with would move from ${rule.checked_with} to ${bump}, the version of ${packageId(rule.package)} here.`] : []),
-  ], { offerOnly: Boolean(bump) });
+  ]);
   if (offer) return { offer };
   const { rel } = rule;
   const { file, was: n, now, text } = editNote(rel, (before, was) => {
@@ -433,8 +427,8 @@ function nothingHeld(sid) {
 
 // Held offers are released together once the task is done. Rules a project session holds where the mode writes at once
 // are written now; the rest go to the user as offers. The mode is read now, since the user may have changed it since the
-// rule was held, and off offers only what the user asked to keep. Each offer is written or refused on its own, so one
-// that fails can't take the replies of those already written with it.
+// rule was held, and under capture manual nothing is offered outside the vault folder. Each offer is written or refused
+// on its own, so one that fails can't take the replies of those already written with it.
 function releaseHeld(sid, session, p) {
   if (p.release !== true) refuse('release must be true.');
   if (Object.keys(p).length > 1) refuse('release takes no other field. Hold each rule on its own, then release them together.');
@@ -444,9 +438,9 @@ function releaseHeld(sid, session, p) {
   const offered = [];
   for (const o of held) {
     const domain = o.key.split('/')[0];
-    if (o.offerOnly || !writesAtOnce(o.kind, domain, session.cwd)) {
-      if (inVaultFolder(session.cwd) || proposalMode(domain) !== 'off' || o.asked) offered.push(o);
-      else if (claimOffer(o.id)) written.push(`Not offered \`${o.id}\`: ${offNote(domain)}`);
+    if (o.offerOnly || !writesAtOnce(domain, capabilityOf(o.kind))) {
+      if (capturesFrom(domain, session.cwd)) offered.push(o);
+      else if (claimOffer(o.id)) written.push(`Not offered \`${o.id}\`: ${manualNote(domain)}`);
       continue;
     }
     if (!claimOffer(o.id)) continue;
@@ -490,8 +484,17 @@ const inboxRow = ({ f, e, at, session, sid, kept, queued, rules, change }) => no
   };
 };
 
+// The user undid a change these words made, so they don't make it again unless the user's latest message asks for it,
+// given as asked.
+function notUndone(key, f) {
+  const undid = f.e ? undoneFrom(key, f.e) : null;
+  if (!undid || (f.asked && inLatest(f.session, f.asked))) return;
+  refuse(`the user undid \`${undid}\`, which changed ${key} from these same words. Propose it again only if the user asks, with their words asking as asked.`);
+}
+
 // Under queue.lock too for a queued entry, so a drop can't land between the check and the kept row. done closes the
-// entry once a reply says what was written.
+// entry once a reply says what was written. A write the user didn't agree to at a prompt or by code, made at once or at a
+// release, is journaled with every file it touched, so the user can undo it.
 function locked(f, queued, session, fn) {
   return withLock(statePath('propose.lock'), () => (queued ? queueLocked : g => g())(() => {
     const decided = queued && entryOf(queued.id).decided;
@@ -500,7 +503,11 @@ function locked(f, queued, session, fn) {
       if (queued && typeof reply === 'string') closeEntry({ id: queued.id, decision: 'kept', offer: f.kept?.offer ?? null, sid: f.sid, agentName: session.agent });
       return reply;
     };
-    return fn(done);
+    const { out, before } = recordWrites(() => fn(done));
+    if (typeof out === 'string' && f.change && !f.kept?.consent) {
+      guarded('journal', () => journal({ ...f.change, name: f.name, sid: f.sid, before, said: f.e?.said, pick: f.e?.pick }));
+    }
+    return out;
   }));
 }
 
@@ -551,7 +558,8 @@ function proposePage(sid, session, p, opts) {
   let change;
   const out = locked(f, queued, session, done => {
     change = pageChange(p, { sid, domains: [...session.domains, 'global'], vault: inVaultFolder(session.cwd), kept, queued, base });
-    const offer = consent(f, change.domain, 'page', change.key, change.lines);
+    // A page the user closed, or a change that drops their words, waits for them whatever the setting.
+    const offer = consent(f, change.domain, 'page', change.key, change.lines, { offerOnly: change.waits });
     return offer ? { offer } : done(writePage(change, f.name));
   });
   const fields = queued ? { queued: queued.id } : { page: change.rel, text: change.text, base: change.base };
@@ -672,6 +680,7 @@ function move(sid, session, p, opts) {
   if (!knownDomain(to) && !drafted) refuse(`there's no domain ${to}. Start it with the vault's \`domain\` tool first, then move the rule.`);
   if (isVaultOnly(to) || drafted?.fields?.vaultOnly === true) refuse(`${to} is vaultOnly: it holds pages, not rules.`);
   if (to === was.domain) refuse(`${key} is in ${to} already.`);
+  if (!capturesFrom(to, session.cwd)) refuse(manualNote(to));
   const next = `${to}/${was.slug}`;
   const rel = rulePath(next);
   const check = notes => {
@@ -767,6 +776,7 @@ function reword(sid, session, p, opts) {
   const e = versionOnly ? null : evidence(f, p);
   if (e && queued && !e.pick) Object.assign(e, { day: queued.checked, session: sessionName(queued.session, queued.agent) });
   if (e) checkQuote(queued ? { agent: queued.agent, transcript: queued.transcript } : session, e, queued);
+  f.e = e;
   const at = new Date().toISOString();
 
   const out = locked(f, queued, session, done => {
@@ -797,9 +807,7 @@ function reword(sid, session, p, opts) {
     const scope = where(was) === where(f) ? [] : [`Was: ${where(was)}`, `Now: ${where(f)}`];
     const version = f.checked_with === was.checked_with ? [] : [`Was: ${versionLine(was)}`, `Now: ${versionLine(n)}`];
     const head = versionOnly || ruleText(was) === ruleText(n) ? [`**Change this rule?** ${key}: ${ruleText(n)}`] : [`**Change this rule?** ${key}`, `Was: ${ruleText(was)}`, `Now: ${ruleText(n)}`];
-    const offer = consent(f, f.domain, 'reword', key, versionOnly ? [...head, ...version] : [...head, ...kinds, ...topics, ...scope, ...version, `Its note would get this Evidence: ${sentence(e.cite)}`],
-    // checked_with decides which projects the rule reaches, and the user confirms the version, as for evidence that moves it.
-    { offerOnly: version.length > 0 });
+    const offer = consent(f, f.domain, 'reword', key, versionOnly ? [...head, ...version] : [...head, ...kinds, ...topics, ...scope, ...version, `Its note would get this Evidence: ${sentence(e.cite)}`]);
     if (offer) return { offer };
     writeSettled(file, text);
     if (e) appendJsonl(inboxFile(f.name), [inboxRow({ f, e, at, session, sid, kept, queued, rules: {}, change: 'reword' })(key)]);
@@ -894,6 +902,9 @@ export function proposeRule(sid, p, { kept = null, queueAs = null, mainWorktree 
   const e = evidence(f, p);
   if (queued && !e.pick) Object.assign(e, { day: queued.checked, session: sessionName(queued.session, queued.agent) });
   checkQuote(queued ? { agent: queued.agent, transcript: queued.transcript } : session, e, queued, true);
+  f.e = e;
+  // Before the repeat check, which would read the undone rule's inbox row as the words already backing it.
+  if (!kept && !f.repeats) notUndone(key, f);
 
   const at = new Date().toISOString();
   Object.assign(f, { day: kept?.day || today(), id: newId('a') });

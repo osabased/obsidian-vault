@@ -5,6 +5,7 @@ import { renderDecisions } from './picks.mjs';
 import { renderQueue, queueLocked } from './queue.mjs';
 import { markBuilt, changedSinceBuild, refStats } from './cache.mjs';
 import { derive } from './sources.mjs';
+import { renderChanges, changesLocked } from './changes.mjs';
 
 const render = notes => ({ 'active.md': renderActive(liveRules(notes)), 'index.md': renderIndex(notes), 'decisions.md': renderDecisions() });
 
@@ -12,6 +13,8 @@ const render = notes => ({ 'active.md': renderActive(liveRules(notes)), 'index.m
 // the lock writes queue.md itself once its rows are in, so a build that finds the lock taken leaves queue.md to it rather
 // than wait.
 const writeQueueFile = () => skipIfLocked(() => queueLocked(() => stale({ 'queue.md': renderQueue() }, true), 0)) ?? [];
+// changes.md the same way, under changes.lock, since a journal row writes it too.
+const writeChangesFile = () => skipIfLocked(() => changesLocked(() => stale({ 'changes.md': renderChanges() }, true), 0)) ?? [];
 
 function stale(files, write) {
   const out = [];
@@ -80,10 +83,10 @@ function writeDerived(notes, { apply, refs, chains }) {
 // checks, after writing any copies under raw/refs/. A caller that holds refStats() or sourceChains() passes them as refs
 // and chains so raw/refs/ isn't read twice; with apply, both are taken afresh once its copies are written.
 export function build({ check = false, notes, waitMs = 60_000, apply, refs, chains } = {}) {
-  if (check) return stale({ ...render(notes ?? loadNotes()), 'queue.md': renderQueue() }, false);
+  if (check) return stale({ ...render(notes ?? loadNotes()), 'queue.md': renderQueue(), 'changes.md': renderChanges() }, false);
   return withLock(statePath('build.lock'), () => {
     const all = loadNotes();
-    const out = [...stale(render(all), true), ...writeQueueFile()];
+    const out = [...stale(render(all), true), ...writeQueueFile(), ...writeChangesFile()];
     const before = apply ? null : (refs ?? refStats());
     writeDerived(all, { apply, refs: before, chains });
     markBuilt(all, before ?? refStats());

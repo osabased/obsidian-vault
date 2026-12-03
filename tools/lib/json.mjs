@@ -79,6 +79,39 @@ export function setMember(text, open, depth, key, value) {
   return text.slice(0, at) + jsonText(value, unit, eol, depth) + text.slice(valueEnd(text, at));
 }
 
+// Each member of the object whose brace is at i: its key, where the key starts and where its value ends.
+function membersOf(s, i) {
+  const out = [];
+  const end = closing(s, i);
+  for (let j = i + 1; j < end;) {
+    if (s[j] !== '"') { j++; continue; }
+    const keyEnd = stringEnd(s, j);
+    let v = keyEnd;
+    while (/[\s:]/.test(s[v])) v++;
+    const stop = valueEnd(s, v);
+    out.push({ key: JSON.parse(s.slice(j, keyEnd)), start: j, end: stop });
+    j = stop;
+  }
+  return out;
+}
+
+// The text without the member at keys, and the comma and line that held it; null when the file holds no such member.
+export function deleteIn(text, keys) {
+  let open = text.indexOf('{');
+  if (open < 0) return null;
+  for (const k of keys.slice(0, -1)) {
+    const at = valuesOf(text, open).get(k);
+    if (at === undefined || text[at] !== '{') return null;
+    open = at;
+  }
+  const members = membersOf(text, open);
+  const n = members.findIndex(m => m.key === keys.at(-1));
+  if (n < 0) return null;
+  if (n > 0) return text.slice(0, members[n - 1].end) + text.slice(members[n].end);
+  if (members.length > 1) return text.slice(0, members[0].start) + text.slice(members[1].start);
+  return text.slice(0, open + 1) + text.slice(closing(text, open));
+}
+
 // The text with the value at keys set as setMember sets it, adding each object on the way that the file lacks; null when
 // the file holds no object, or a key on the way holds something else.
 export function setIn(text, keys, value) {

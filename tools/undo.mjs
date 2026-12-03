@@ -1,0 +1,63 @@
+import { readJsonSafe, safeId, guarded } from './lib/vault.mjs';
+import { build } from './lib/build.mjs';
+import { undoChange, markSeen } from './lib/changes.mjs';
+import { UsageError, readInput, schemaOf, schemaArg, failure } from './lib/input.mjs';
+import { currentSession, shortName } from './lib/agents.mjs';
+import { registry } from './lib/sessions.mjs';
+
+const USAGE = `usage: node tools/undo.mjs <id>
+       node tools/undo.mjs --seen
+An id is a change's c- id, as changes.md lists it.`;
+
+const FIELDS = [
+  { name: 'id', type: 'string', help: ['a c- id from changes.md'] },
+  { name: 'seen', type: 'boolean', help: ['true marks all seen'] },
+];
+const SUMMARY = 'When the user asks: undoes a change agents made on their own, by its id in changes.md, or marks all seen.';
+
+// What to do, from the JSON fields or the command line's arguments: { seen: true } or { id }.
+function actionOf(p) {
+  const extra = Object.keys(p).find(k => !FIELDS.some(f => f.name === k));
+  if (extra) throw new UsageError(`${extra} isn't a field.`);
+  if (p.seen !== undefined && p.id !== undefined) throw new UsageError('give id or seen, not both.');
+  if (p.seen !== undefined) {
+    if (p.seen !== true) throw new UsageError('seen must be true.');
+    return { seen: true };
+  }
+  if (typeof p.id !== 'string' || !p.id) throw new UsageError('give id, the change to undo.');
+  return { id: p.id };
+}
+
+function actionOfArgs([arg, ...rest]) {
+  if (!arg || rest.length) throw new UsageError();
+  return arg === '--seen' ? { seen: true } : { id: arg };
+}
+
+function run({ id, seen }, own) {
+  if (seen) {
+    markSeen();
+    return 'Marked every change seen; changes.md lists nothing until the next one.';
+  }
+  if (!/^c-[0-9a-f]{8}$/.test(id)) throw new UsageError(`${id} isn't a change id.`);
+  const name = own ? shortName(own.id, own.agent) : 'cli';
+  const { row, files } = undoChange(id, { sid: own?.id, name });
+  guarded('build', build);
+  return `Undid \`${id}\` (${row.kind} ${row.key}): ${files.join(', ')} ${files.length === 1 ? 'is' : 'are'} back as before it.`;
+}
+
+const args = process.argv.slice(2);
+try {
+  if (schemaArg(args)) {
+    console.log(JSON.stringify(schemaOf(SUMMARY, FIELDS)));
+    process.exit(0);
+  }
+  const json = args[0] === '--json';
+  if (json && args.length > 2) throw new UsageError();
+  const sid = json ? args[1] : undefined;
+  const own = sid ? { id: sid, agent: readJsonSafe(registry(safeId(sid)))?.agent } : currentSession();
+  console.log(run(json ? actionOf(readInput()) : actionOfArgs(args), own));
+} catch (e) {
+  const f = failure(e, 'undo', USAGE, 'Not undone');
+  console.error(f.message);
+  process.exitCode = f.code;
+}

@@ -1,8 +1,10 @@
 import fs from 'node:fs';
-import { config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder } from '../vault.mjs';
+import { config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder, guarded, asksFirst, isManual, manualNote } from '../vault.mjs';
+import { journal } from '../changes.mjs';
+import { shortName } from '../agents.mjs';
 import { routesOf, routesFor } from '../reach.mjs';
 import {
-  loadNotes, loadNotesAsync, settledNotes, liveRules, livePages, deliverable, deliveryFor, byFit, ruleLine, rulePointer, pageLine, fitContext, cmp, clip, QUOTED, isMap, wroteByUser, isOpen,
+  keyOf, loadNotes, loadNotesAsync, settledNotes, liveRules, livePages, deliverable, deliveryFor, byFit, ruleLine, rulePointer, pageLine, fitContext, cmp, clip, QUOTED, isMap, wroteByUser, isOpen,
 } from '../rules.mjs';
 import { usersOwn, userNoteGuard, ruleChange, changeOf, frontmatter, pageProblem } from '../note-guards.mjs';
 import { matchTarget, targetNames, specificity, bySpecificity } from '../glob.mjs';
@@ -17,9 +19,10 @@ function vaultGuard(rel, file, cwd, inVault) {
   if (low === 'active.md' || low === 'index.md') {
     return `${rel} is generated from the notes. ${inVault ? 'Edit the notes instead, then run `node tools/build.mjs`.' : "Outside the vault folder, rules and pages change only through the vault's `propose` tool."}`;
   }
-  if (low === 'vault.local.json') return `${rel} holds the user's own settings, such as their domains, proposals mode and privacy allow ids, and this machine's project folders. The vault's \`domain\` and \`proposals\` tools write it once the user agrees; otherwise leave it to the user.`;
+  if (low === 'vault.local.json') return `${rel} holds the user's own settings, such as their domains, autonomy setting and privacy allow ids, and this machine's project folders. The vault's \`domain\` and \`autonomy\` tools write it once the user agrees; otherwise leave it to the user.`;
   if (low === 'decisions.md') return `${rel} is generated from the picks in raw/picks/. Record picks with tools/pick.mjs instead.`;
   if (low === 'queue.md') return `${rel} is generated from the entries in raw/queue/. Use tools/queue.mjs instead.`;
+  if (low === 'changes.md') return `${rel} is generated from the rows in raw/changes/. Undo a change or mark them seen with the vault's \`undo\` tool instead.`;
   if (low === 'derived' || low.startsWith('derived/')) return 'derived/ is written by extraction, not edited by hand. A better extraction replaces the file.';
   if (low === '.state' || low.startsWith('.state/')) return ".state/ is the hooks' own bookkeeping. Leave it to them.";
   if (low === '.live' || low.startsWith('.live/')) return '`.live/` is a copy of `tools/` as of the last commit. Change `tools/` and commit instead.';
@@ -71,21 +74,24 @@ function pageGuard(rel, c, event, cwd) {
   return why && `\`${rel}\` can't be written from this session: ${why}`;
 }
 
-// A project session writes pages directly, but for one the user closed with `open: false`, and changes rules only
-// through offers the user agrees to. Any note whose frontmatter says `type: rule` is live, so the result is judged, not
-// the folder. In the vault folder too, a rule changes only through an offer the user agrees to, so a retry gets the same
+// A project session writes pages directly, but for one the user closed with `open: false`, one in a domain whose pages
+// ask first, and none in a domain whose capture is manual, and changes rules only through the `propose` tool. Any note whose frontmatter says `type: rule` is live, so the result is judged, not
+// the folder. In the vault folder too, a rule changes only through the `propose` tool, so a retry gets the same
 // answer. The user's own edits in Obsidian reach no hook.
 function wikiGuard(rel, c, inVault, event, cwd) {
   // A note that exists but can't be read may be a rule, so the vault folder refuses it as one rather than let it through.
   const kind = c ? ruleChange(rel, c) : inVault ? 'changed' : null;
   if (inVault) {
-    if (kind === 'new') return `\`${rel}\` would be a new rule. Rules are kept only through the vault's \`propose\` tool, so the user agrees to each one. Propose it there.`;
-    if (kind) return `\`${rel}\` is a rule. Its Do, Not, Because and frontmatter change only through the vault's \`propose\` tool with \`key\`, so the user agrees to each change. Add Evidence lines as before.`;
+    if (kind === 'new') return `\`${rel}\` would be a new rule. Rules are kept only through the vault's \`propose\` tool. Propose it there.`;
+    if (kind) return `\`${rel}\` is a rule. Its Do, Not, Because and frontmatter change only through the vault's \`propose\` tool with \`key\`. Add Evidence lines as before.`;
     return openSet(rel, c);
   }
-  if (kind === 'new') return `\`${rel}\` would be a new rule. Outside the vault folder, rules are kept only through the vault's \`propose\` tool, so the user agrees to each one. Propose it there.`;
+  const domain = rel.split('/')[1];
+  const known = Object.hasOwn(config().domains, domain) || domain === 'global';
+  if (isManual(domain)) return `\`${rel}\` is in the vault, and ${manualNote(domain)}`;
+  if (kind === 'new') return `\`${rel}\` would be a new rule. Outside the vault folder, rules are kept only through the vault's \`propose\` tool. Propose it there.`;
   if (kind || c?.was?.type === 'rule') {
-    return `\`${rel}\` is a rule. Outside the vault folder, rules change only through the vault's \`propose\` tool: \`repeats\` adds evidence, and \`change\` with \`key\` rewords it, so the user agrees to each change.`;
+    return `\`${rel}\` is a rule. Outside the vault folder, rules change only through the vault's \`propose\` tool: \`repeats\` adds evidence, and \`change\` with \`key\` rewords it.`;
   }
   const opening = openSet(rel, c);
   if (opening) return opening;
@@ -93,6 +99,9 @@ function wikiGuard(rel, c, inVault, event, cwd) {
     return c.was.type === 'page'
       ? `\`${rel}\` is a vault page the user closed with \`open: false\`. Outside the vault folder, it changes only through the vault's \`propose\` tool with \`page\` and \`text\`, so the user agrees to each change.`
       : `\`${rel}\` is neither a vault page nor a rule, so outside the vault folder it is left to the user.`;
+  }
+  if (known && asksFirst(domain, 'pages')) {
+    return `\`${rel}\` is a vault page, and pages in ${domain} ask the user first. Outside the vault folder, propose the change through the vault's \`propose\` tool with \`page\` and \`text\`.`;
   }
   return pageGuard(rel, c, event, cwd);
 }
@@ -137,7 +146,20 @@ function noteGuard(event, rel, c, inVault) {
 function wikiNoteGuards(event, rel, file, cwd) {
   const c = change(event, file, cwd, rel);
   const inVault = vaultSession(event, cwd);
-  return wikiGuard(rel, c, inVault, event, cwd) ?? noteGuard(event, rel, c, inVault);
+  const why = wikiGuard(rel, c, inVault, event, cwd) ?? noteGuard(event, rel, c, inVault);
+  if (!why && !inVault) journalPage(event, rel, c);
+  return why;
+}
+
+// A page a project session writes on its own is journaled as the edit is allowed, so the user can undo it. An edit the
+// agent then fails to apply leaves a row whose undo finds the page changed since.
+function journalPage(event, rel, c) {
+  if (!c || c.after === null || c.now?.type !== 'page') return;
+  const entry = readJsonSafe(registry(safeId(event.session)));
+  guarded('journal', () => journal({
+    kind: 'page', key: c.now.key ?? keyOf(rel), name: shortName(String(event.session), entry?.agent), sid: event.session,
+    files: [{ rel, before: c.before, after: c.after }],
+  }));
 }
 
 // A tool that edits something other than files is gated once config maps it to a namespace, naming the fields of its

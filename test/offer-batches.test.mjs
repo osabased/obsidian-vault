@@ -237,17 +237,16 @@ test('a swept domain offer is offered again from the queue, and keep starts the 
   assert.match(v.propose(b, { queued: u }).stderr, new RegExp(`\`${u}\` was already kept`));
 });
 
-test('release under off offers no held change the user never asked for, and that offer cannot be kept', t => {
+test('release under off offers no held change, asked for or not, and those offers cannot be kept', t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
   const a = started(v, ['call them by their screen', 'keep that one: keep loops under ten lines']);
   const unasked = heldId(v.propose(a, rule({ hold: true })));
-  setMode(v, 'off');
   const asked = heldId(v.propose(a, loops({ hold: true, asked: 'keep that one' })));
+  setMode(v, 'off');
   const rel = v.propose(a, { release: true });
   assert.equal(rel.code, 0, rel.stderr);
-  assert.ok(rel.stdout.includes(`Not offered \`${unasked}\`: proposals is off for glim: propose a rule only when the user asks you to keep one, with their words asking as asked.`), rel.stdout);
-  const o = offerOf(rel.stdout.slice(rel.stdout.indexOf('Offered')));
-  assert.equal(o?.id, asked, rel.stdout);
+  for (const id of [unasked, asked]) assert.ok(rel.stdout.includes(`Not offered \`${id}\`: capture is manual for glim: the vault grows only through /ingest`), rel.stdout);
+  assert.equal(offerOf(rel.stdout), null, rel.stdout);
   const k = keepAllowed(v, a, unasked, offerAt(v, unasked).text);
   assert.match(k.stderr, /was already tried once\. Propose it again\./);
   assert.equal(v.exists('wiki/glim/rules/tidy-names.md'), false);

@@ -508,8 +508,20 @@ test('/lint drafts the checked_with a rule lacks as a reword with no basis, and 
   assert.match(v.propose(sid, { change: 'reword', key: 'almanac/ledger-open', checked_with: '1.9.0' }).stderr, /leaves almanac\/ledger-open as it is/);
 });
 
-test('a reword that gives checked_with alone is an offer even under corrections', t => {
+test('a reword that gives checked_with alone writes at once under corrections', t => {
   const v = makeVault(t, { presets: ['almanac'], config: { proposals: 'corrections' } });
+  checkedRule(v, 'ledger-open', { doLine: 'Open the ledger zz.' });
+  const rel = 'wiki/almanac/rules/ledger-open.md';
+  const sid = sessionId();
+  v.startSession(sid, { cwd: v.projects.almanac });
+  const r = v.run('propose.mjs', [sid], { cwd: v.projects.almanac, input: JSON.stringify({ change: 'reword', key: 'almanac/ledger-open', checked_with: '2.4.0' }) });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(offerOf(r.stdout), null, r.stdout);
+  assert.match(v.read(rel), /^checked_with: '?2\.4\.0'?\r?$/m);
+});
+
+test('a reword that gives checked_with alone is an offer when rule changes ask first', t => {
+  const v = makeVault(t, { presets: ['almanac'], config: { proposals: 'ask' } });
   checkedRule(v, 'ledger-open', { doLine: 'Open the ledger zz.' });
   const rel = 'wiki/almanac/rules/ledger-open.md';
   const before = v.read(rel);
@@ -526,8 +538,8 @@ const failureRule = o => ({
   slug: 'ledger-shut', do: 'Close a ledger with ledger.close.', not: 'Call ledger.shut.', keywords: ['shutz'], ...o,
 });
 
-test('evidence through repeats from a project on a newer version offers to move checked_with up, and keeping it writes the version', t => {
-  const v = makeVault(t, { presets: ['almanac'], config: { proposals: 'corrections' } });
+test('where rules ask first, evidence through repeats from a project on a newer version offers to move checked_with up, and keeping it writes the version', t => {
+  const v = makeVault(t, { presets: ['almanac'], config: { proposals: 'ask' } });
   checkedRule(v, 'ledger-close', { checked: '2.1.0' });
   const rel = 'wiki/almanac/rules/ledger-close.md';
   const cwd = v.projects.almanac;
@@ -537,7 +549,7 @@ test('evidence through repeats from a project on a newer version offers to move 
   assert.equal(r.code, 0, r.stderr);
   const o = offerOf(r.stdout);
   assert.match(o?.text ?? '', /Its checked_with would move from 2\.1\.0 to 2\.4\.0, the version of fixture\/pkg here\./, r.stdout);
-  assert.match(v.read(rel), /^checked_with: '2\.1\.0'$/m, 'moving the version is an offer even under corrections');
+  assert.match(v.read(rel), /^checked_with: '2\.1\.0'$/m, 'moving the version is part of the offer');
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
   assert.match(v.read(rel), /^checked_with: '?2\.4\.0'?$/m);

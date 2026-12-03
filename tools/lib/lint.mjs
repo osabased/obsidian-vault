@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isBuiltin } from 'node:module';
 import {
   config, vaultPath, plural, today, daysBetween, datedFiles, filesIn, pickRows, proposalRows, rewriteText, writeText, lf, readJsonSafe, toPosix, memo, statePath, isVaultOnly, isMarkerName, clock, inVaultFolder,
-  PROPOSAL_MODES, aboveZero, domainEntries, configView, declaredDomains, LOCAL_CONFIG, SHARED_CONFIG,
+  PROPOSAL_MODES, autonomyProblem, aboveZero, domainEntries, configView, declaredDomains, LOCAL_CONFIG, SHARED_CONFIG,
 } from './vault.mjs';
 import { editsFile, sentToHook, hookMatchers, listedAgents, typedFor, hasAgent, AGENT_NAME } from './agents.mjs';
 import {
@@ -1051,9 +1051,13 @@ function lintReach(add) {
   if (merged.rules !== undefined && typeof merged.rules !== 'boolean') add('error', fileOf('rules'), `rules is ${JSON.stringify(merged.rules)}; it must be true or false`);
   const topMode = merged.proposals;
   if (topMode !== undefined && !PROPOSAL_MODES.includes(topMode)) add('error', fileOf('proposals'), `proposals is ${JSON.stringify(topMode)}; it must be ${modes}`);
+  const autonomy = merged.autonomy !== undefined && autonomyProblem(merged.autonomy);
+  if (autonomy) add('error', fileOf('autonomy'), `autonomy: ${autonomy}; until it is fixed, every change asks first`);
   for (const [d, x] of Object.entries(declared)) {
     const mode = x?.proposals;
     if (mode !== undefined && !PROPOSAL_MODES.includes(mode)) add('error', fileOf('domains', d, 'proposals'), `${d}: proposals is ${JSON.stringify(mode)}; it must be ${modes}`);
+    const own = x?.autonomy !== undefined && autonomyProblem(x.autonomy);
+    if (own) add('error', fileOf('domains', d, 'autonomy'), `${d}: autonomy: ${own}; until it is fixed, every change in ${d} asks first`);
   }
   const localFile = vaultPath(LOCAL_CONFIG);
   // Past a broken local file, the domains vault.config.json declares are still checked, with no local paths.
@@ -1086,7 +1090,7 @@ function lintReach(add) {
   }
   for (const [d, x] of Object.entries(mine)) {
     if (d === 'global') {
-      add('error', LOCAL_CONFIG, x?.paths !== undefined ? 'global reaches every project, so it takes no paths' : 'global is built in, so it takes no entry here. Set its proposals mode with the top-level proposals');
+      add('error', LOCAL_CONFIG, x?.paths !== undefined ? 'global reaches every project, so it takes no paths' : 'global is built in, so it takes no entry here. Set its autonomy with the top-level autonomy');
     } else if (!isMap(x)) add('error', LOCAL_CONFIG, `${d} must be an object, such as { "paths": ["<folder>"] }`);
     else if (!Object.hasOwn(declared, d)) add('error', LOCAL_CONFIG, `${d} has only paths, so it isn't a domain. Declare it with a title and topics, or fix the name`);
     else if (declared[d]?.vaultOnly === true && pathsOf(d).length) add('error', LOCAL_CONFIG, `${d} is vaultOnly, so it takes no paths`);

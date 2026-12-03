@@ -7,8 +7,8 @@ import { joinList } from './rules.mjs';
 
 const WHEN = 'when the user corrects you or says how they want things, in a way that should hold in later sessions too (a taste or practice rule)';
 
-// Gotchas are held until the task is done, so the user answers them together at the end. Under off the agent proposes
-// only what the user asks to keep, so it holds nothing.
+// Gotchas are held until the task is done, so the user answers them together at the end. Under capture manual the agent
+// proposes nothing, so it holds nothing.
 const HOLD_RULE = "When a failure or a dated source shows an API, version or tool your training gets wrong in a way that would be silent or costly, hold a knowledge rule with the vault's `propose` tool and `hold: true`.";
 const RELEASE = 'When the task is done, call `propose` with `release: true` and end your final reply with what it returns.';
 const HOLD = [HOLD_RULE, RELEASE].join(' ');
@@ -20,29 +20,39 @@ const HOLD = [HOLD_RULE, RELEASE].join(' ');
 export const RULE_LINE = "A rule is only for a silent or costly mistake an agent would make at a set moment unless told, and it needs the user's words, a failure or a dated source.";
 const pagesLine = (where = 'on a vault page') => `Write the rest worth keeping ${where} directly, and end your final reply with one line naming any vault pages you wrote or changed.`;
 
-// What the agent does under each mode of the proposals setting, for taste and practice rules.
+// Under capture manual the propose and domain tools and the edit hook refuse every capture outside the vault folder, so
+// the session is told to leave the vault alone rather than learn it from refusals.
+const MANUAL = 'capture is manual, so the vault grows only through /ingest in the vault folder.';
+const LEAVE = 'Propose no rules and write no vault pages from this session.';
+// The same for some of the session's domains only, beside the others' modes.
+const LEAVE_THESE = 'capture is manual, so propose no rules and write no pages there; they grow only through /ingest in the vault folder.';
+
+// What the agent does under each mode the autonomy setting reads as, for taste and practice rules.
 const WHAT = {
   corrections: `propose a rule ${WHEN}.`,
   ask: `${WHEN}, offer a rule through the vault's \`propose\` tool and do what it returns; nothing is written until the user agrees.`,
-  off: "propose a rule only when the user asks you to keep one, through the vault's `propose` tool with their words asking as `asked`.",
+  off: `${MANUAL} ${LEAVE}`,
 };
 
-// One sentence when every domain the session proposes to has one mode, else one per mode naming its domains. A session
-// in the vault folder offers as in ask whatever the mode.
+// One sentence when every domain the session proposes to has one mode, else one per mode naming its domains.
 export function modeLines(domains, vaultFolder = false) {
-  if (vaultFolder) return `${WHAT.ask} ${HOLD}`;
-  const byMode = domainsByMode(domains);
-  const taste = byMode.size === 1 ? WHAT[[...byMode.keys()][0]] : [...byMode].map(([mode, ds]) => `For ${joinList(ds, 'and')} rules, ${WHAT[mode]}`).join(' ');
-  return [...byMode.keys()].some(m => m !== 'off') ? `${taste} ${HOLD}` : taste;
+  const byMode = domainsByMode(domains, { vaultFolder });
+  const taste = byMode.size === 1 ? WHAT[[...byMode.keys()][0]] : [...byMode].map(([mode, ds]) => (mode === 'off' ? `For ${joinList(ds, 'and')}, ${LEAVE_THESE}` : `For ${joinList(ds, 'and')} rules, ${WHAT[mode]}`)).join(' ');
+  return byMode.size > 1 || !byMode.has('off') ? `${taste} ${HOLD}` : taste;
 }
+
+// The domains, global among them, whose capture is manual, as a session outside the vault folder reads them.
+const manualOf = domains => domainsByMode([...domains, 'global']).get('off') ?? [];
+const allManual = domains => manualOf(domains).length === domains.length + 1;
 
 // The vault skill finds the tool that sets the mode by this sentence.
 export function modeNote() {
-  return "The user sets when rules are proposed, corrections, ask or off, by asking you or with /vault, through the vault's `proposals` tool.";
+  return "The user sets what you capture on your own and what asks them first, by asking you or with /vault, through the vault's `autonomy` tool.";
 }
 
 // The propose tool refuses `always` and says the rule applies at once when it writes one, so the note leaves both to it.
 export function proposeNote(domains, vaultFolder = false) {
+  if (!vaultFolder && allManual(domains)) return `Vault: ${WHAT.off} ${modeNote()}`;
   return [
     `Vault: ${modeLines([...domains, 'global'], vaultFolder)}`,
     RULE_LINE,
@@ -56,9 +66,13 @@ export function proposeNote(domains, vaultFolder = false) {
   ].join(' ');
 }
 
+
 // What a session hears instead of proposeNote while the vault has rules off.
-export function pagesNote() {
-  return `Vault: rules are off in this vault. ${pagesLine()}`;
+export function pagesNote(domains) {
+  if (allManual(domains)) return `Vault: rules are off in this vault, and ${MANUAL} Write no vault pages from this session.`;
+  const manual = manualOf(domains);
+  const none = manual.length ? ` Capture is manual for ${joinList(manual, 'and')}, so write no pages there.` : '';
+  return `Vault: rules are off in this vault. ${pagesLine()}${none}`;
 }
 
 export function pickNote() {
@@ -73,12 +87,13 @@ export function pickNote() {
 const GLOBAL = {
   corrections: "When the user states a preference that should hold in later sessions, propose it to `global` if it holds in every project, through the vault's `propose` tool, then end your reply with the lines it returns.",
   ask: "When the user states a preference that should hold in later sessions and it holds in every project, offer it as a `global` rule through the vault's `propose` tool and do what it returns; nothing is written until the user agrees.",
-  off: "Propose a `global` rule only when the user asks you to keep a preference that holds in every project, through the vault's `propose` tool with their words asking as `asked`, then end your reply with the lines it returns.",
 };
 
 // A session whose folder no domain reaches can keep a preference in global, or in a domain the user agrees to start. A
-// folder the user keeps quiet, such as a scratch folder, is no project to start a domain for.
+// folder the user keeps quiet, such as a scratch folder, is no project to start a domain for. Under capture manual it does
+// neither, since the domain tool refuses too.
 export function uncoveredNote({ quiet = false } = {}) {
+  if (proposalMode('global') === 'off') return `Vault: this project is in no domain, and ${MANUAL} ${LEAVE}${rulesOn() ? ` ${modeNote()}` : ''}`;
   if (!rulesOn()) {
     return [
       'Vault: this project is in no domain, and rules are off in this vault.',
@@ -92,7 +107,7 @@ export function uncoveredNote({ quiet = false } = {}) {
   return [
     'Vault: this project is in no domain.',
     GLOBAL[proposalMode('global')],
-    ...(proposalMode('global') === 'off' ? [] : ['The same holds for knowledge rules in this project: hold them as `global` rules with `applies_to` globs, and release them before your final reply.']),
+    'The same holds for knowledge rules in this project: hold them as `global` rules with `applies_to` globs, and release them before your final reply.',
     RULE_LINE,
     pagesLine('on a page under wiki/global/'),
     ...(quiet ? [] : [

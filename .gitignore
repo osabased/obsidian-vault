@@ -16,5 +16,6 @@ vault.local.json
 /index.md
 /decisions.md
 /queue.md
+/changes.md
 /log.md
 /.claude/backups/

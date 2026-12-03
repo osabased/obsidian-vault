@@ -1,4 +1,5 @@
-import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, plural, clock, daysBetween, skipIfLocked, rulesOn } from '../vault.mjs';
+import fs from 'node:fs';
+import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, configView, plural, clock, daysBetween, skipIfLocked, rulesOn, statePath, writeText, isManual, isMap } from '../vault.mjs';
 import { statusLine } from '../status.mjs';
 import { alwaysContext, alwaysIn, fitContext, indexNote, scopeTopics, loadNotesAsync, settledNotes, deliveryFor, readDerived, clip, undelivered, knownDomain, joinList, isRetired } from '../rules.mjs';
 import { build } from '../build.mjs';
@@ -65,6 +66,34 @@ function sourcesNote(scope, derived) {
   return `Vault: ${plural(stale.size, 'source')} the ${joinList(named, 'and')} notes cite ${verb} been checked in ${plural(Math.min(...limits), 'day')}. Remind the user to run /lint in \`${toPosix(vaultPath())}\`, which refreshes them.`;
 }
 
+// A vault that never set when agents capture moved from offers to writes without a click, so the first session after says
+// so, once per vault. A vault with no log.md has never had a write to change, so it is marked told without a word.
+const TOLD_DEFAULT = () => statePath('told', 'autonomy-default');
+const TOLD_OFF = () => statePath('told', 'proposals-off');
+const markTold = (file = TOLD_DEFAULT()) => writeText(file, `${new Date().toISOString()}\n`);
+function defaultNote() {
+  const { shared, local } = configView();
+  const set = file => Object.hasOwn(file, 'autonomy') || Object.hasOwn(file, 'proposals');
+  if (set(shared) || set(local) || fs.existsSync(TOLD_DEFAULT())) return '';
+  if (!fs.existsSync(vaultPath('log.md'))) {
+    markTold();
+    return '';
+  }
+  return `Vault: agents now write ${rulesOn() ? 'rules, rule changes and new domains' : 'new domains'} at once, where they used to offer them first. Each write is listed in \`changes.md\`, and the vault's \`undo\` tool takes one back. Tell the user once, and that /vault ask brings the offers back.`;
+}
+
+// proposals: off used to let sessions write pages and keep a rule the user asked for; it now reads as capture manual,
+// which stops both outside the vault folder, so the first session after says so, once per vault. In one file autonomy
+// wins over proposals, at the top level and in each domain, and an off the other file overrides isn't heard of.
+function offNote() {
+  const { shared, local } = configView();
+  const off = level => level?.proposals === 'off' && !Object.hasOwn(level, 'autonomy');
+  const domains = file => (isMap(file.domains) ? Object.entries(file.domains) : []);
+  const offIn = file => (off(file) && isManual('global')) || domains(file).some(([d, level]) => off(level) && isManual(d));
+  if (!(offIn(shared) || offIn(local)) || fs.existsSync(TOLD_OFF())) return '';
+  return "Vault: proposals is off in this vault, which now reads as capture manual: outside the vault folder, sessions no longer write pages or keep a rule the user asks for, and the vault grows only through /ingest in the vault folder. Tell the user once, and that /vault corrections brings captures back.";
+}
+
 export async function start(event, agent) {
   guarded('tidy', tidy);
   const hits = sessionReach(event.cwd);
@@ -103,7 +132,7 @@ export async function start(event, agent) {
     // Another session sweeping or keeping holds the locks only briefly, and the next session start sweeps what this one leaves.
     guarded('sweep', () => skipIfLocked(() => sweep(event.session, { waitMs: Math.min(2000, remaining()) })));
     if (doms.length) {
-      propose = rulesOn() ? proposeNote(doms, vaultFolder) : vaultFolder ? '' : pagesNote();
+      propose = rulesOn() ? proposeNote(doms, vaultFolder) : vaultFolder ? '' : pagesNote(doms);
       pick = pickNote();
     } else if (!vaultFolder) uncovered = uncoveredNote({ quiet: isQuiet(event.cwd) });
   }
@@ -113,7 +142,11 @@ export async function start(event, agent) {
   // The agent's memory of what it held goes with the compaction, but the offers don't.
   const held = registered && again ? guarded('held offers', () => heldOffers(event.session).length, 0) : 0;
   const reminder = held ? `You hold ${plural(held, 'vault offer')} from before the compaction. Call \`propose\` with \`release: true\` before your final reply.` : '';
+  const told = registered && !again ? guarded('default note', defaultNote) : '';
+  const toldOff = registered && !again ? guarded('off note', offNote) : '';
   const lead = [...errors, reminder, uncovered];
+  const toldAt = lead.push(told) - 1;
+  const toldOffAt = lead.push(toldOff) - 1;
   // Errors rank first, then the line for a folder no domain reaches, the always rules, the instructions for proposing
   // and recording, and the topics.
   const { text: context, kept } = fitContext([
@@ -127,6 +160,8 @@ export async function start(event, agent) {
   ]);
   // Only the rules in the block count as shown, but those the block cut for size are marked too, since it points to
   // active.md for them. A block the output budget left out marks nothing, so the next prompt brings its rules.
+  if (told && kept[toldAt]) guarded('default note', markTold);
+  if (toldOff && kept[toldOffAt]) guarded('off note', () => markTold(TOLD_OFF()));
   if (registered && kept[lead.length]) {
     markShown(event.session, always.keys);
     markAlways(event.session, alwaysIn(rules, reach.always));

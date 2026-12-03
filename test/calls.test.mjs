@@ -39,10 +39,10 @@ test('a second keep for one offer returns the first call and writes nothing', as
 
 test('a call without an offer never reads as seen, and hooks that rerun for one call keep its allowance', async t => {
   const { recordCall, allowCall, readCall } = await calls(t);
-  recordCall({ ...base, tool: 'proposals', offer: null });
-  assert.deepEqual(recordCall({ ...base, call: 'toolu_02', tool: 'proposals', offer: null }), { seen: null });
+  recordCall({ ...base, tool: 'autonomy', offer: null });
+  assert.deepEqual(recordCall({ ...base, call: 'toolu_02', tool: 'autonomy', offer: null }), { seen: null });
   allowCall('toolu_01');
-  recordCall({ ...base, tool: 'proposals', offer: null });
+  recordCall({ ...base, tool: 'autonomy', offer: null });
   assert.ok(readCall('toolu_01').allowed);
 });
 
@@ -71,7 +71,7 @@ test('useCall fails for another session, tool or offer, and the call stays usabl
   recordCall(base);
   allowCall('toolu_01');
   assert.equal(useCall('toolu_01', { session: 's-2', tool: 'keep', offer: 'o-1a2b3c4d' }), false);
-  assert.equal(useCall('toolu_01', { session: 's-1', tool: 'proposals', offer: 'o-1a2b3c4d' }), false);
+  assert.equal(useCall('toolu_01', { session: 's-1', tool: 'autonomy', offer: 'o-1a2b3c4d' }), false);
   assert.equal(useCall('toolu_01', { session: 's-1', tool: 'keep', offer: 'o-ffffffff' }), false);
   assert.equal(useCall('toolu_01', { session: 's-1', tool: 'keep' }), false);
   assert.equal(useCall('toolu_01', { session: 's-1', tool: 'keep', offer: 'o-1a2b3c4d' }), true);
@@ -79,16 +79,16 @@ test('useCall fails for another session, tool or offer, and the call stays usabl
 
 test('a call recorded without an offer matches useCall without one', async t => {
   const { recordCall, allowCall, useCall } = await calls(t);
-  recordCall({ ...base, tool: 'proposals', offer: null });
+  recordCall({ ...base, tool: 'autonomy', offer: null });
   allowCall('toolu_01');
-  assert.equal(useCall('toolu_01', { session: 's-1', tool: 'proposals', offer: 'o-1a2b3c4d' }), false);
-  assert.equal(useCall('toolu_01', { session: 's-1', tool: 'proposals' }), true);
+  assert.equal(useCall('toolu_01', { session: 's-1', tool: 'autonomy', offer: 'o-1a2b3c4d' }), false);
+  assert.equal(useCall('toolu_01', { session: 's-1', tool: 'autonomy' }), true);
 });
 
 test('pruneCalls drops records and offer files older than the age and keeps newer ones', async t => {
   const { v, recordCall, readCall, keepCallFor, pruneCalls } = await calls(t);
   recordCall(base);
-  recordCall({ ...base, call: 'toolu_03', tool: 'proposals', offer: null });
+  recordCall({ ...base, call: 'toolu_03', tool: 'autonomy', offer: null });
   const old = JSON.parse(v.read('.state/calls/toolu_01.json'));
   old.at = new Date(Date.now() - 3 * 864e5).toISOString();
   v.write('.state/calls/toolu_01.json', JSON.stringify(old), { saved: new Date(Date.now() - 3 * 864e5) });
@@ -132,10 +132,10 @@ test('useCall passes only for the input the call was recorded with, in any key o
 
 test('a record with no input hash never passes useCall', async t => {
   const { v, recordCall, allowCall, useCall } = await calls(t);
-  recordCall({ ...base, tool: 'proposals', offer: null });
+  recordCall({ ...base, tool: 'autonomy', offer: null });
   allowCall('toolu_01');
   const rec = JSON.parse(v.read('.state/calls/toolu_01.json'));
   delete rec.input;
   v.write('.state/calls/toolu_01.json', JSON.stringify(rec));
-  assert.equal(useCall('toolu_01', { session: 's-1', tool: 'proposals' }), false);
+  assert.equal(useCall('toolu_01', { session: 's-1', tool: 'autonomy' }), false);
 });

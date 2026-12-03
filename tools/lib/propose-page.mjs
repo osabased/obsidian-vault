@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { vaultPath, writeSettled, appendLog, config, plainText, plainLayout, restore, inside } from './vault.mjs';
-import { PAGE_WHERE, parseNote, noteErrors, noteLinks, vaultFile, joinList, loadNotes, rulePath, isOpen } from './rules.mjs';
+import { PAGE_WHERE, parseNote, noteErrors, noteLinks, vaultFile, joinList, loadNotes, rulePath, isOpen, QUOTED } from './rules.mjs';
 import { userNoteGuard, pagePlace, kindProblem } from './note-guards.mjs';
 import { lintLinks, linkIndex, markdownFiles } from './lint.mjs';
 import { openOffers } from './offers.mjs';
@@ -163,6 +163,10 @@ function offerLines(rel, before, after, opens) {
   return lines;
 }
 
+// The lines under ## You said and ## Evidence, which the edit hook keeps a project session from dropping.
+const quotedLines = n => n.body.split(/^## /m).slice(1).filter(s => QUOTED.includes(s.split('\n')[0].trim().toLowerCase()))
+  .flatMap(s => s.split('\n').slice(1).map(l => l.trim()).filter(Boolean));
+
 // What the change would write, checked as lint checks a page, and the lines the user is shown. queued is the review
 // queue entry the change is offered again from, and base the hash the offer or the entry was made against.
 export function pageChange(p, { sid, domains, vault, kept, queued = null, base: expected = null }) {
@@ -198,7 +202,10 @@ export function pageChange(p, { sid, domains, vault, kept, queued = null, base: 
   if (err) refuse(`${err}.`);
   const link = newLinkProblem(n, was, notes, sid);
   if (link) refuse(`${rel} ${link}.`);
-  return { rel, key, domain, file, text: after, base, layout, lines: offerLines(rel, before, after, was?.type === 'page' && !isOpen(was) && isOpen(n)) };
+  // The user agrees to a page they closed, or to losing their words, through the offer whatever the setting.
+  const stays = new Set(quotedLines(n));
+  const waits = (was?.type === 'page' && !isOpen(was)) || (was !== null && quotedLines(was).some(l => !stays.has(l)));
+  return { rel, key, domain, file, text: after, base, layout, waits, lines: offerLines(rel, before, after, was?.type === 'page' && !isOpen(was) && isOpen(n)) };
 }
 
 // In the page's own line endings and byte order mark, settled so the page reaches sessions at once.

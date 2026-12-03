@@ -1,13 +1,13 @@
 ---
 name: distill
-description: "Turn what this session learned into vault pages, written at once, and rules, proposed as your proposals setting says."
+description: "Turn what this session learned into vault pages, written at once, and rules, proposed as your autonomy setting says."
 disable-model-invocation: true
 argument-hint: "[subject]"
 ---
 
 # Distill
 
-Turn what this session learned into vault knowledge a later session can use. The vault folder is the one the session-start note names; its `reference/notes.md` has the formats, and its Pages section is what you need before writing a page. If the user named a subject, distill only that. While the vault's `status` tool shows `rules off`, every lesson goes on a page: skip step 5 and the release in step 7.
+Turn what this session learned into vault knowledge a later session can use. The vault folder is the one the session-start note names; its `reference/notes.md` has the formats, and its Pages section is what you need before writing a page. If the user named a subject, distill only that. While the vault's `status` tool shows `rules off`, every lesson goes on a page: skip step 5 and the release in step 7. While the session-start note says capture is manual, outside the vault folder, the vault takes nothing from this session: route each lesson as usual, then put the pages and rules you would write in your report, for the user to take in with `/ingest`, in place of steps 4 to 6 and the release.
 
 1. **Harvest.** List every lesson the session holds, one line each:
    - a fix: something that worked only after a failure, with the error as printed and the fix;
@@ -28,7 +28,7 @@ Turn what this session learned into vault knowledge a later session can use. The
 
    Rules and pages go in a domain this session reaches, which the vault's `status` tool names, or in `global` when they hold in every project. A lesson for another domain is filed later from the vault folder.
 4. **Write the pages** with your edit tool, for an agent reading them later: what to know, by subject. Cite each claim a URL or a file under `raw/` backs with a footnote that names it and its date, give what you saw run as the command, its result and the day, and label the rest as your reading. Give each page `keywords`, and `applies_to` when it is about certain files, so the hooks bring it up. Set `updated` to today on each page you change, and link each new page from its topic page, starting the topic page when its topic has none. A page the user closed with `open: false` takes a page change instead: `propose` with `page`, `text` and `hold: true`.
-5. **Hold the rules.** Propose each through the vault's `propose` tool with `hold: true`. When it refuses, fix what it names and propose again; when it lists rules the lesson may repeat, propose again with `repeats`, or as it is if the lesson says something new. When `status` shows `proposals: off` and the session is outside the vault folder, list the rules in your report instead, and propose the ones the user then asks you to keep.
+5. **Hold the rules.** Propose each through the vault's `propose` tool with `hold: true`. When it refuses, fix what it names and propose again; when it lists rules the lesson may repeat, propose again with `repeats`, or as it is if the lesson says something new.
 6. **Log and lint.** Call the vault's `log` tool once for each page you wrote, with `pages` that page. Run `node <vault folder>/tools/lint.mjs`, and fix each error and warning it reports on a page you wrote.
 7. **Report and release.** Reply with the pages you wrote, each lesson routed elsewhere with where it goes, the lessons already covered, the lessons for another domain, and what compaction hid. Then call `propose` with `release: true`, end your reply with what it returns, and do what it says, so the user allows each rule.
 

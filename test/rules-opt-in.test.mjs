@@ -53,7 +53,7 @@ test('with rules off, propose refuses a rule and every rule change, and still ta
   }
   const p = v.propose(sid, { page: 'wiki/glim/entities/zq-lib.md', text: zqEntityPage() });
   assert.equal(p.code, 0, p.stderr);
-  assert.ok(offerOf(p.stdout));
+  assert.ok(v.exists('wiki/glim/entities/zq-lib.md'), p.stdout);
 });
 
 test('keep refuses a rule offered while rules were on once they are off', t => {
@@ -81,13 +81,13 @@ test('proposals with rules on writes "rules": true once the user allows it, and 
   const v = rulesOff(t);
   const { sid } = started(v);
   const input = { rules: 'on' };
-  const r = v.run('proposals.mjs', [sid, recordedCall(v, sid, { tool: 'proposals', input })], { input });
+  const r = v.run('autonomy.mjs', [sid, recordedCall(v, sid, { tool: 'autonomy', input })], { input });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /\*\*Rules\*\* on:/);
   assert.equal(JSON.parse(v.read('vault.local.json')).rules, true);
   assert.match(v.startSession(sessionId()).systemMessage, /proposals: corrections$/);
 
-  const both = v.run('proposals.mjs', [sid, recordedCall(v, sid, { tool: 'proposals', input: { rules: 'off', mode: 'ask' } })], { input: { rules: 'off', mode: 'ask' } });
+  const both = v.run('autonomy.mjs', [sid, recordedCall(v, sid, { tool: 'autonomy', input: { rules: 'off', mode: 'ask' } })], { input: { rules: 'off', mode: 'ask' } });
   assert.equal(both.code, 1);
   assert.match(both.stderr, /rules goes alone/);
 

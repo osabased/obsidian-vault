@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { makeVault, sessionId, userTurn, assistantTurn, ruleNote, zqEntityPage as entityPage, recordedCall, keepAllowed, offerOf, lintFound, prompt, pageNote, denied, editVault } from './fixture.mjs';
 import { codexInput, codexRollout } from './codex.mjs';
 
-// Outside the vault folder in ask and off, propose.mjs, domain.mjs and proposals.mjs only offer, and keep.mjs writes the
+// Outside the vault folder in ask and off, propose.mjs, domain.mjs and autonomy.mjs only offer, and keep.mjs writes the
 // offer once the user agreed: at the prompt for an agent whose consent is the prompt, by typing the offer's code in
 // their next message for one whose consent is a code.
 const inboxRows = v => (fs.existsSync(v.at('raw', 'inbox'))
@@ -19,6 +19,9 @@ const rule = (o = {}) => ({
 });
 const QUILL = { name: 'quill', title: 'Quill', topics: ['code'], marker: 'quill.project' };
 const keep = (v, sid, call, input) => v.run('keep.mjs', call ? [sid, call] : [sid], { input });
+// Pages and rule changes write at once unless askFirst names them, so the tests of their offers say it does.
+const ASK_PAGES = { capture: 'auto', askFirst: ['rules', 'rule-changes', 'pages', 'domains'] };
+const ASK_CHANGES = { capture: 'auto', askFirst: ['rule-changes'] };
 
 function started(v, said = ['call them by their screen'], { cwd = v.project } = {}) {
   const sid = sessionId();
@@ -174,16 +177,14 @@ test('evidence through repeats is offered and kept the same way', t => {
   assert.equal(inboxRows(v)[0].consent, 'prompt');
 });
 
-test('in off, propose needs the user\'s words asking as asked, then offers', t => {
+test('in off, propose refuses a rule in a project session even with the user\'s words asking as asked', t => {
   const v = makeVault(t, { config: { proposals: 'off' } });
   const sid = started(v, ['call them by their screen', 'make a rule of that']);
-  const no = v.propose(sid, rule());
-  assert.equal(no.code, 1);
-  assert.equal(no.stderr, 'Not proposed: proposals is off for glim: propose a rule only when the user asks you to keep one, with their words asking as asked.\n');
-  assert.match(v.propose(sid, rule({ asked: 'keep that please' })).stderr, /^Not proposed: asked isn't in the user's latest message\./);
-  const o = offered(v.propose(sid, rule({ asked: 'make a rule of that' })));
-  assert.equal(keepAllowed(v, sid, o.id, o.text).code, 0);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  for (const r of [v.propose(sid, rule()), v.propose(sid, rule({ asked: 'make a rule of that' }))]) {
+    assert.equal(r.code, 1);
+    assert.equal(r.stderr, "Not proposed: capture is manual for glim: the vault grows only through /ingest in the vault folder and the user's own edits in Obsidian, so this session leaves it as it is.\n");
+  }
+  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
 });
 
 test('a later offer of the same rule supersedes the earlier one', t => {
@@ -195,8 +196,8 @@ test('a later offer of the same rule supersedes the earlier one', t => {
   assert.equal(keepAllowed(v, sid, second.id, second.text).code, 0);
 });
 
-test('a new domain is offered in every mode, the vault folder too, and written only through keep', t => {
-  const v = makeVault(t);
+test('a new domain is offered where domains ask first, the vault folder too, and written only through keep', t => {
+  const v = makeVault(t, { config: { proposals: 'ask' } });
   const dir = fs.mkdtempSync(`${v.root}-quill-`);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(`${dir}/quill.project`, '');
@@ -223,19 +224,19 @@ test('proposals sets the mode only with an allowed call for it', t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
   const sid = started(v, null);
   const before = v.read('vault.local.json');
-  const bare = v.run('proposals.mjs', [sid], { input: { mode: 'off' } });
+  const bare = v.run('autonomy.mjs', [sid], { input: { mode: 'off' } });
   assert.equal(bare.code, 1);
-  assert.equal(bare.stderr, "Not set: proposals changes the mode only from the vault's `proposals` tool, once the user allows it at the prompt.\n");
-  const denied = v.run('proposals.mjs', [sid, recordedCall(v, sid, { tool: 'proposals', allow: false })], { input: { mode: 'off' } });
+  assert.equal(bare.stderr, "Not set: autonomy changes the setting only from the vault's `autonomy` tool, once the user allows it at the prompt.\n");
+  const denied = v.run('autonomy.mjs', [sid, recordedCall(v, sid, { tool: 'autonomy', allow: false })], { input: { mode: 'off' } });
   assert.equal(denied.code, 1);
-  const wrongTool = v.run('proposals.mjs', [sid, recordedCall(v, sid, { tool: 'keep' })], { input: { mode: 'off' } });
+  const wrongTool = v.run('autonomy.mjs', [sid, recordedCall(v, sid, { tool: 'keep' })], { input: { mode: 'off' } });
   assert.equal(wrongTool.code, 1);
   assert.equal(v.read('vault.local.json'), before);
-  const call = recordedCall(v, sid, { tool: 'proposals', input: { mode: 'off' } });
-  const r = v.run('proposals.mjs', [sid, call], { input: { mode: 'off' } });
+  const call = recordedCall(v, sid, { tool: 'autonomy', input: { mode: 'off' } });
+  const r = v.run('autonomy.mjs', [sid, call], { input: { mode: 'off' } });
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(JSON.parse(v.read('vault.local.json')).proposals, 'off');
-  assert.equal(v.run('proposals.mjs', [sid, call], { input: { mode: 'ask' } }).code, 1, 'a call is used once');
+  assert.deepEqual(JSON.parse(v.read('vault.local.json')).autonomy, { capture: 'manual', askFirst: [] });
+  assert.equal(v.run('autonomy.mjs', [sid, call], { input: { mode: 'ask' } }).code, 1, 'a call is used once');
 });
 
 // Codex: the user agrees by typing the offer's code in the message right after the reply that showed it.
@@ -320,25 +321,35 @@ ${o.text}`), `keep ${codeOf(o.text)}`]);
   assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
 });
 
-test('Codex: proposals and domain go offer then code', t => {
+test('Codex: autonomy and domain go offer then code', t => {
   const v = codexVault(t);
   const s = codexStarted(v, ['switch rules to off']);
-  const m = offered(v.run('proposals.mjs', [s.sid], { input: { mode: 'off' } }));
-  assert.match(m.text, /^\*\*Set proposals\?\*\* off: agents propose a rule only when you ask for one\.\nReply "keep [A-Z2-9]{4}" to keep it, or say how to word it otherwise\.$/);
-  assert.equal(JSON.parse(v.read('vault.local.json')).proposals, undefined);
+  const m = offered(v.run('autonomy.mjs', [s.sid], { input: { mode: 'off' } }));
+  assert.match(m.text, /^\*\*Set autonomy\?\*\* off: sessions outside the vault folder capture nothing, and the vault grows only through \/ingest\.\nReply "keep [A-Z2-9]{4}" to keep it, or say how to word it otherwise\.$/);
+  assert.equal(JSON.parse(v.read('vault.local.json')).autonomy, undefined);
   s.said(['switch rules to off', agentSays(m.text), codeOf(m.text)]);
   assert.equal(keep(v, s.sid, null, { id: m.id, offer: m.text }).code, 0);
-  assert.equal(JSON.parse(v.read('vault.local.json')).proposals, 'off');
+  assert.deepEqual(JSON.parse(v.read('vault.local.json')).autonomy, { capture: 'manual', askFirst: [] });
 
-  const dir = fs.mkdtempSync(`${v.root}-quill-`);
+  // Under manual the way back is still offered, and a code keeps it.
+  const b = codexStarted(v, ['turn captures back on']);
+  const back = offered(v.run('autonomy.mjs', [b.sid], { input: { mode: 'corrections' } }));
+  b.said(['turn captures back on', agentSays(back.text), codeOf(back.text)]);
+  const kb = keep(v, b.sid, null, { id: back.id, offer: back.text });
+  assert.equal(kb.code, 0, kb.stderr);
+  assert.deepEqual(JSON.parse(v.read('vault.local.json')).autonomy, { capture: 'auto', askFirst: [] });
+
+  // Under manual a project session starts no domain, so the domain is offered in a vault left at its default.
+  const w = codexVault(t);
+  const dir = fs.mkdtempSync(`${w.root}-quill-`);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(`${dir}/quill.project`, '');
-  const d = codexStarted(v, ['start a quill domain'], { cwd: dir });
-  const o = offered(v.run('domain.mjs', [d.sid], { input: QUILL }));
+  const d = codexStarted(w, ['start a quill domain'], { cwd: dir });
+  const o = offered(w.run('domain.mjs', [d.sid], { input: QUILL }));
   d.said(['start a quill domain', agentSays(o.text), `go ${codeOf(o.text)}`]);
-  const k = keep(v, d.sid, null, { id: o.id, offer: o.text });
+  const k = keep(w, d.sid, null, { id: o.id, offer: o.text });
   assert.equal(k.code, 0, k.stderr);
-  assert.ok(JSON.parse(v.read('vault.local.json')).domains.quill);
+  assert.ok(JSON.parse(w.read('vault.local.json')).domains.quill);
 });
 
 test('Codex: lines that are not the offer leave it pending, so a keep with the right lines then writes it', t => {
@@ -380,7 +391,7 @@ test('Codex: every code is four characters with at least one digit', async t => 
 const ENTITY_REL = 'wiki/glim/entities/zq-lib.md';
 
 test('propose with page and text offers a page change, and keep writes the page and its log line', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   const sid = started(v);
   const o = offered(v.propose(sid, { page: ENTITY_REL, text: entityPage() }));
   assert.match(o.text, /^\*\*Keep this page change\?\*\* wiki\/glim\/entities\/zq-lib\.md · new\n/);
@@ -394,7 +405,7 @@ test('propose with page and text offers a page change, and keep writes the page 
 });
 
 test('a page change offers a diff, and keep refuses once the page changed since the offer', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   v.write(ENTITY_REL, entityPage());
   const sid = started(v);
   const o = offered(v.propose(sid, { page: ENTITY_REL, text: entityPage('Zq-lib parses screens and themes.') }));
@@ -409,7 +420,7 @@ test('a page change offers a diff, and keep refuses once the page changed since 
 });
 
 test('a page change keeps the line endings of the page it changes', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   v.write(ENTITY_REL, entityPage().replace(/\n/g, '\r\n'));
   const sid = started(v);
   const o = offered(v.propose(sid, { page: ENTITY_REL, text: entityPage('Zq-lib parses screens and themes.') }));
@@ -419,7 +430,7 @@ test('a page change keeps the line endings of the page it changes', t => {
 });
 
 test('a page change keeps the byte order mark of the page it changes', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   v.write(ENTITY_REL, `\uFEFF${entityPage()}`);
   const sid = started(v);
   const o = offered(v.propose(sid, { page: ENTITY_REL, text: entityPage('Zq-lib parses screens and themes.') }));
@@ -431,7 +442,7 @@ const opened = (text, value = 'true') => text.replace('updated: 2026-10-01\n', `
 const OPENS = ' · opens it: agents may then write this page without asking';
 
 test('a page offer that takes open: false off a page names the opening in its head line, and keep writes it', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   const sid = started(v);
   for (const [rel, text] of [[ENTITY_REL, entityPage()], ['wiki/glim/entities/zq-other.md', opened(entityPage())]]) {
     v.write(rel, opened(entityPage(), 'false'));
@@ -443,7 +454,7 @@ test('a page offer that takes open: false off a page names the opening in its he
 });
 
 test('a page offer names no opening for a new page, a page that is open already, or a text that keeps open: false', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   v.write(ENTITY_REL, entityPage());
   const sid = started(v);
   const o = offered(v.propose(sid, { page: ENTITY_REL, text: entityPage('Zq-lib parses screens and themes.') }));
@@ -460,7 +471,7 @@ test('a page offer names no opening for a new page, a page that is open already,
 });
 
 test('a held page offer that opens a page names the opening when released', t => {
-  const v = makeVault(t);
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   v.write(ENTITY_REL, opened(entityPage(), 'false'));
   const sid = started(v);
   v.propose(sid, { page: ENTITY_REL, text: entityPage(), hold: true });
@@ -471,10 +482,12 @@ test('a held page offer that opens a page names the opening when released', t =>
 });
 
 test('an agent writing a page directly makes an offer on that page made before it stale', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   v.write(ENTITY_REL, entityPage());
   const sid = started(v);
   const o = offered(v.propose(sid, { page: ENTITY_REL, text: entityPage('Zq-lib parses screens and fonts.') }));
+  // The user lets agents write pages again while the offer waits.
+  v.write('vault.config.json', `${JSON.stringify({ ...JSON.parse(v.read('vault.config.json')), autonomy: { capture: 'auto', askFirst: [] } }, null, 2)}\n`);
   const free = { old_string: 'Zq-lib parses screens.', new_string: 'Zq-lib parses screens and themes.' };
   assert.equal(denied(editVault(v, sid, ENTITY_REL, 'Edit', free, v.project)), null, 'the free write is allowed');
   v.write(ENTITY_REL, entityPage('Zq-lib parses screens and themes.'));
@@ -485,7 +498,7 @@ test('an agent writing a page directly makes an offer on that page made before i
 });
 
 test("propose's text field says a text that drops open: false asks the user to open the page", t => {
-  const v = makeVault(t);
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   const s = JSON.parse(v.run('propose.mjs', ['--schema']).stdout);
   assert.match(s.inputSchema.properties.text.description, /A text that drops open: false asks the user to let agents write that page directly\.?$/);
 });
@@ -493,7 +506,7 @@ test("propose's text field says a text that drops open: false asks the user to o
 const WHERE = 'Not proposed: page must be a page under wiki/, like wiki/<domain>/<folder>/<slug>.md.\n';
 
 test('a page path with a backslash or a . or .. segment is refused, so nothing is written outside wiki/<domain>/', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   const sid = started(v);
   for (const page of ['wiki/glim/..\\..\\tools/evil.md', 'wiki/glim/entities\\..\\..\\..\\evil.md', 'wiki/glim/../glim/evil.md', 'wiki/glim/./evil.md']) {
     const r = v.propose(sid, { page, text: entityPage() });
@@ -505,7 +518,7 @@ test('a page path with a backslash or a . or .. segment is refused, so nothing i
 });
 
 test("a page change is refused when another note already has the page's key", t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   v.write('wiki/glim/rules/zq-lib.md', ruleNote({ keywords: ['zq'] }));
   const sid = started(v);
   const r = v.propose(sid, { page: ENTITY_REL, text: entityPage() });
@@ -515,7 +528,7 @@ test("a page change is refused when another note already has the page's key", t 
 });
 
 test('a page change is refused when a line it adds ends in white space, which the offer would not show', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   const sid = started(v);
   const fresh = v.propose(sid, { page: ENTITY_REL, text: entityPage('Zq-lib parses screens.  ') });
   assert.equal(fresh.code, 1, fresh.stdout);
@@ -528,7 +541,7 @@ test('a page change is refused when a line it adds ends in white space, which th
 });
 
 test('a changed page whose diff must pass pages.maxOfferChars is refused before the diff is built', t => {
-  const v = makeVault(t, { config: { proposals: 'ask', pages: { maxOfferChars: 600 } } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES, pages: { maxOfferChars: 600 } } });
   v.write(ENTITY_REL, entityPage());
   const sid = started(v);
   const r = v.propose(sid, { page: ENTITY_REL, text: entityPage(Array.from({ length: 40 }, (_, i) => `Reading line ${i}.`).join('\n')) });
@@ -537,7 +550,7 @@ test('a changed page whose diff must pass pages.maxOfferChars is refused before 
 });
 
 test('a page change is refused when it would be a rule, has a note error, or its lines pass pages.maxOfferChars', t => {
-  const v = makeVault(t, { config: { proposals: 'ask', pages: { maxOfferChars: 600 } } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES, pages: { maxOfferChars: 600 } } });
   const sid = started(v);
   assert.match(v.propose(sid, { page: ENTITY_REL, text: ruleNote() }).stderr, /^Not proposed: .*rule/);
   assert.match(v.propose(sid, { page: 'notes/x.md', text: entityPage() }).stderr, /^Not proposed: page must be a page under wiki\//);
@@ -548,7 +561,7 @@ test('a page change is refused when it would be a rule, has a note error, or its
 });
 
 test('a page change is refused for the links lint reports: one by key, a slug two notes share, and one to no note', t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thing'] }));
   v.write('wiki/glim/rules/twin.md', ruleNote({ keywords: ['twin'] }));
   v.write('wiki/global/rules/twin.md', ruleNote({ domain: 'global', keywords: ['twin'] }));
@@ -564,7 +577,7 @@ test('a page change is refused for the links lint reports: one by key, a slug tw
 });
 
 test("a page change may link a note this session holds an offer for, and isn't refused for a link the page already had", t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   v.write(ENTITY_REL, entityPage('Zq-lib parses screens, as [[glim/old-rule]] said.'));
   const sid = started(v);
   assert.match(v.propose(sid, { ...rule(), hold: true }).stdout, /^Held `o-[0-9a-f]{8}`/);
@@ -583,7 +596,7 @@ test("a page change may link a note this session holds an offer for, and isn't r
 });
 
 test("a link already in a user's page doesn't stop an Agent notes line, but one the line adds is refused", t => {
-  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   const page = entityPage('Zq-lib parses screens, as [[glim/old-rule]] said.').replace('created:', 'author: user\ncreated:');
   v.write(ENTITY_REL, page);
   const sid = started(v);
@@ -592,8 +605,8 @@ test("a link already in a user's page doesn't stop an Agent notes line, but one 
   assert.equal(v.propose(sid, { page: ENTITY_REL, text: notes('See [[glim/gone]].') }).stderr, 'Not proposed: wiki/glim/entities/zq-lib.md links [[glim/gone]], which has no note.\n');
 });
 
-test('a page change is an offer under corrections and held until release', t => {
-  const v = makeVault(t);
+test('a page change is an offer when pages ask first, and held until release', t => {
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   const sid = started(v);
   const held = v.propose(sid, { page: ENTITY_REL, text: entityPage(), hold: true });
   assert.match(held.stdout, /^Held `o-[0-9a-f]{8}`/);
@@ -602,6 +615,19 @@ test('a page change is an offer under corrections and held until release', t => 
   const o = offerOf(out.stdout.slice(out.stdout.indexOf('Offered')));
   assert.ok(o, out.stdout);
   assert.ok(!v.exists(ENTITY_REL));
+});
+
+test('a page change writes at once when pages do not ask first, but one to a page the user closed is still an offer', t => {
+  const v = makeVault(t, { config: { autonomy: { capture: 'auto', askFirst: [] } } });
+  const sid = started(v);
+  const out = v.propose(sid, { page: ENTITY_REL, text: entityPage() });
+  assert.equal(out.code, 0, out.stderr);
+  assert.equal(offerOf(out.stdout), null, out.stdout);
+  assert.equal(v.read(ENTITY_REL), entityPage());
+  const shut = 'wiki/glim/entities/zq-shut.md';
+  v.write(shut, opened(entityPage(), 'false'));
+  offered(v.propose(sid, { page: shut, text: opened(entityPage('Zq-lib parses screens and themes.'), 'false') }));
+  assert.equal(v.read(shut), opened(entityPage(), 'false'));
 });
 
 const OLD_RULE = 'wiki/glim/rules/the-thing.md';
@@ -694,7 +720,7 @@ const linkingPage = () => `---\ntype: page\nkind: topic\ndomain: glim\ntopic: co
 const thingRow = { id: 'a-00000001', at: '2026-10-01T10:00:00.000Z', source: 'agent', kind: 'stated', text: 'do the thing', note: 'glim/the-thing', session: '1a2b3c4d-0000-4000-8000-000000000001', transcript: null, cwd: null, domain: 'glim' };
 
 test('a retire offer, once kept, writes retired and why, the rule stops reaching sessions, and index.md marks it', async t => {
-  const v = makeVault(t, { config: { proposals: 'corrections' } });
+  const v = makeVault(t, { config: { autonomy: ASK_CHANGES } });
   v.write(OLD_RULE, ruleNote({ keywords: ['thing'] }));
   v.write('wiki/glim/rules/the-thing-two.md', ruleNote({ keywords: ['thing'], doLine: 'Do the newer thing.' }));
   v.write(TOPIC_PAGE, linkingPage());
@@ -719,7 +745,7 @@ test('a retire offer, once kept, writes retired and why, the rule stops reaching
 });
 
 test('a move offer, once kept, moves the note, rewrites the links to it and writes moved_from, and its old key still resolves', async t => {
-  const v = makeVault(t, { config: { proposals: 'corrections' }, domains: { quill: { title: 'Quill', topics: ['code'], markers: ['quill.project'] }, shelf: { title: 'Shelf', vaultOnly: true } } });
+  const v = makeVault(t, { config: { autonomy: ASK_CHANGES }, domains: { quill: { title: 'Quill', topics: ['code'], markers: ['quill.project'] }, shelf: { title: 'Shelf', vaultOnly: true } } });
   v.write(OLD_RULE, ruleNote({ keywords: ['thing'] }));
   v.write(TOPIC_PAGE, linkingPage());
   v.write('raw/inbox/2026-10-01-1a2b3c4d.jsonl', `${JSON.stringify(thingRow)}\n`);
@@ -745,7 +771,7 @@ test('a move offer, once kept, moves the note, rewrites the links to it and writ
 });
 
 test('a moved rule can move back, a session shown it before the move is not shown it again, and lint points a user page at its new path', async t => {
-  const v = makeVault(t, { config: { proposals: 'corrections' }, domains: { quill: { title: 'Quill', topics: ['code'], markers: ['quill.project'] } } });
+  const v = makeVault(t, { config: { autonomy: ASK_CHANGES }, domains: { quill: { title: 'Quill', topics: ['code'], markers: ['quill.project'] } } });
   fs.writeFileSync(path.join(v.project, 'quill.project'), '');
   v.write(OLD_RULE, ruleNote({ keywords: ['thing'] }));
   const MINE = 'wiki/glim/concepts/mine.md';
@@ -771,7 +797,7 @@ test('a moved rule can move back, a session shown it before the move is not show
 
 const QUILL_DOMAIN = { quill: { title: 'Quill', topics: ['code'], markers: ['quill.project'] } };
 function quillVault(t, said) {
-  const v = makeVault(t, { config: { proposals: 'corrections' }, domains: QUILL_DOMAIN });
+  const v = makeVault(t, { config: { autonomy: ASK_CHANGES }, domains: QUILL_DOMAIN });
   fs.writeFileSync(path.join(v.project, 'quill.project'), '');
   return { v, sid: started(v, said) };
 }
@@ -843,7 +869,7 @@ test('a move that relinks another rule leaves that rule shown to the sessions it
 });
 
 test("a move carries the moved rule's delivered and repeat-list markers to its new key", t => {
-  const v = makeVault(t, { config: { proposals: 'corrections' } });
+  const v = makeVault(t, { config: { autonomy: ASK_CHANGES } });
   const sid = started(v);
   v.write(OLD_RULE, ruleNote({ keywords: ['thing'], applies_to: ['src/new/**'] }));
   const shown = started(v);

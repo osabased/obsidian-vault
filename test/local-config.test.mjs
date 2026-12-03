@@ -26,7 +26,7 @@ function folder(t, files = []) {
 }
 
 test('the domain tool writes a new domain to vault.local.json and leaves vault.config.json as it was', t => {
-  const v = makeVault(t);
+  const v = makeVault(t, { config: { proposals: 'ask' } });
   const shared = v.read('vault.config.json');
   const dir = folder(t, ['quill.project']);
   const sid = started(v, dir, ['yes, start a quill domain']);
@@ -50,14 +50,14 @@ test('the proposals tool writes the mode to vault.local.json, for every domain o
   const v = makeVault(t, { config: { proposals: 'ask' } });
   const shared = v.read('vault.config.json');
   const sid = started(v, v.project, ['switch rules to off', 'glim, corrections']);
-  const set = input => v.run('proposals.mjs', [sid, recordedCall(v, sid, { tool: 'proposals', input })], { input });
+  const set = input => v.run('autonomy.mjs', [sid, recordedCall(v, sid, { tool: 'autonomy', input })], { input });
   const off = set({ mode: 'off' });
   assert.equal(off.code, 0, off.stderr);
   const glim = set({ mode: 'corrections', domain: 'glim' });
   assert.equal(glim.code, 0, glim.stderr);
   assert.equal(v.read('vault.config.json'), shared);
-  assert.equal(local(v).proposals, 'off');
-  assert.equal(local(v).domains.glim.proposals, 'corrections');
+  assert.deepEqual(local(v).autonomy, { capture: 'manual', askFirst: [] });
+  assert.deepEqual(local(v).domains.glim.autonomy, { capture: 'auto', askFirst: [] });
   assert.match(off.stdout, /vault\.local\.json/);
   assert.deepEqual(lintErrors(v), []);
 });
@@ -73,7 +73,7 @@ test('vault.local.json wins over vault.config.json, and a domain it declares is 
     do: 'Name widgets after their screen.', not: 'Leave widget names bare.', keywords: ['widgetz'],
   });
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /only when the user asks/);
+  assert.match(r.stderr, /capture is manual for glim/);
   assert.deepEqual(lintErrors(v), []);
   assert.doesNotMatch(lintLines(v).join('\n'), /solo isn't a domain/);
 });

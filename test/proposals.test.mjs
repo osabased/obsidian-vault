@@ -5,7 +5,7 @@ import { makeVault, ruleNote, sessionId, userTurn, assistantTurn, recordedCall, 
 import { codexInput } from './codex.mjs';
 
 // The proposals setting: in ask and off, propose.mjs only offers a rule, or evidence for one, outside the vault folder,
-// and keep.mjs writes it once the user allows it; tools/proposals.mjs changes the setting only from an allowed call.
+// and keep.mjs writes it once the user allows it; tools/autonomy.mjs changes the setting only from an allowed call.
 const context = out => out?.hookSpecificOutput?.additionalContext ?? '';
 const typed = said => said.flatMap(s => [userTurn(s), assistantTurn('Noted.')]);
 const inboxRows = v => (fs.existsSync(v.at('raw', 'inbox'))
@@ -31,22 +31,21 @@ const offered = r => {
   assert.ok(o, r.stdout);
   return o;
 };
-const setMode = (v, sid, input, { allow = true } = {}) => v.run('proposals.mjs', [sid, recordedCall(v, sid, { tool: 'proposals', allow, input })], { input });
+const setMode = (v, sid, input, { allow = true } = {}) => v.run('autonomy.mjs', [sid, recordedCall(v, sid, { tool: 'autonomy', allow, input })], { input });
 
 const rule = (o = {}) => ({
   domain: 'glim', slug: 'tidy-names', topic: 'code', basis: 'stated', quote: 'call them by their screen',
   do: 'Name widgets after their screen.', not: 'Leave widget names bare.', keywords: ['widgetz'], ...o,
 });
 
-test('with no proposals setting, a project session needs the user to agree: propose.mjs offers the rule and writes nothing', t => {
+test('with no proposals setting, a project session writes a proposed rule at once', t => {
   const v = vaultIn(t, undefined);
   const { sid, out } = started(v, ['call them by their screen']);
-  assert.match(context(out), /nothing is written until the user agrees/i);
+  assert.doesNotMatch(context(out), /nothing is written until the user agrees/i);
   const r = v.propose(sid, rule());
-  const o = offered(r);
-  assert.match(o.text, /glim\/tidy-names: Do: Name widgets after their screen\. Not: Leave widget names bare\./);
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
-  assert.deepEqual(inboxRows(v), []);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(offerOf(r.stdout), null);
+  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
 });
 
 test('in ask, keep with the call the user allowed lets the rule through, and the row says the prompt agreed', t => {
@@ -74,24 +73,16 @@ test('in ask, approved is no field, and a session with no transcript is offered 
   assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
 });
 
-test('in off, propose.mjs refuses without asked and shows no rule to offer, and offers with the user asking', t => {
+test('off reads as capture manual: a project session hears so, and propose.mjs refuses a rule, asked for or not, showing none', t => {
   const v = vaultIn(t, 'off');
-  const { sid, out } = started(v, ['call them by their screen']);
-  assert.match(context(out), /only when the user asks/i);
-  const r = v.propose(sid, rule());
-  assert.equal(r.code, 1);
-  assert.match(r.stderr, /only when the user asks/);
-  assert.doesNotMatch(r.stderr, /Do: Name widgets/);
-  const early = started(v, ['make a rule of that', 'call them by their screen']);
-  const e = v.propose(early.sid, rule({ asked: 'make a rule of that' }));
-  assert.equal(e.code, 1);
-  assert.match(e.stderr, /latest message/);
-  const ok = started(v, ['call them by their screen', 'make a rule of that']);
-  const o = offered(v.propose(ok.sid, rule({ asked: 'make a rule of that' })));
+  const { sid, out } = started(v, ['call them by their screen', 'make a rule of that']);
+  assert.match(context(out), /capture is manual.*\/ingest/);
+  for (const r of [v.propose(sid, rule()), v.propose(sid, rule({ asked: 'make a rule of that' }))]) {
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /capture is manual for glim/);
+    assert.doesNotMatch(r.stderr, /Do: Name widgets/);
+  }
   assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
-  assert.equal(keepAllowed(v, ok.sid, o.id, o.text).code, 0);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
-  assert.ok(!Object.hasOwn(JSON.parse(v.read(`.state/offers/${o.id}.json`)).fields, 'asked'));
 });
 
 test('a domain sets its own mode over the top-level one, and global takes the top-level one', t => {
@@ -117,8 +108,14 @@ test('in ask, adding evidence to a rule through repeats is offered too', t => {
   assert.equal(v.read('wiki/glim/rules/name-widgets.md'), before);
 });
 
-test('a session in the vault folder is offered each rule, under corrections and under off without asked', t => {
-  for (const mode of ['corrections', 'off']) {
+test('a session in the vault folder follows the setting: corrections writes a rule at once, ask and off offer it without asked', t => {
+  const fresh = vaultIn(t, 'corrections');
+  const at = started(fresh, ['call them by their screen'], { cwd: fresh.root });
+  const w = fresh.propose(at.sid, rule());
+  assert.equal(w.code, 0, w.stderr);
+  assert.equal(offerOf(w.stdout), null, w.stdout);
+  assert.ok(fresh.exists('wiki/glim/rules/tidy-names.md'));
+  for (const mode of ['ask', 'off']) {
     const v = vaultIn(t, mode);
     const { sid } = started(v, ['call them by their screen'], { cwd: v.root });
     const o = offered(v.propose(sid, rule()));
@@ -135,21 +132,21 @@ test('a session no domain reaches hears the mode for global', t => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const { out } = started(v, ['hi'], { cwd: dir });
   assert.match(context(out), /this project is in no domain/);
-  assert.match(context(out), /only when the user asks/i);
+  assert.match(context(out), /capture is manual/);
 });
 
 test('every project session hears how to change the mode', t => {
   const v = vaultIn(t, 'corrections');
   const { out } = started(v, ['hi']);
-  assert.match(context(out), /the vault's `proposals` tool/);
+  assert.match(context(out), /the vault's `autonomy` tool/);
 });
 
-test('proposals.mjs sets the mode in vault.local.json from a call the user allowed, keeping the rest of the config as it was', t => {
+test('autonomy.mjs sets the mode in vault.local.json from a call the user allowed, keeping the rest of the config as it was', t => {
   const v = vaultIn(t, 'ask');
   const before = v.read('vault.config.json');
   const local = v.read('vault.local.json');
   const { sid } = started(v, ['call them by their screen', 'switch rules to off']);
-  const refused = v.run('proposals.mjs', [sid], { input: { mode: 'off' } });
+  const refused = v.run('autonomy.mjs', [sid], { input: { mode: 'off' } });
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /allows it at the prompt/);
   assert.equal(setMode(v, sid, { mode: 'off', approved: 'switch rules to off' }).code, 1, 'approved is no field');
@@ -159,15 +156,15 @@ test('proposals.mjs sets the mode in vault.local.json from a call the user allow
   assert.equal(r.code, 0, r.stderr);
   assert.equal(v.read('vault.config.json'), before);
   const after = JSON.parse(v.read('vault.local.json'));
-  assert.equal(after.proposals, 'off');
-  assert.deepEqual({ ...after, proposals: undefined }, { ...JSON.parse(local), proposals: undefined });
+  assert.deepEqual(after.autonomy, { capture: 'manual', askFirst: [] });
+  assert.deepEqual({ ...after, autonomy: undefined }, { ...JSON.parse(local), autonomy: undefined });
   assert.match(r.stdout, /off/);
   const off = v.propose(sid, rule());
   assert.equal(off.code, 1);
-  assert.match(off.stderr, /only when the user asks/);
+  assert.match(off.stderr, /capture is manual for glim/);
 });
 
-test('proposals.mjs sets one domain\'s mode, and refuses an unknown mode or domain', t => {
+test('autonomy.mjs sets one domain\'s mode, and refuses an unknown mode or domain', t => {
   const v = vaultIn(t, 'ask');
   const { sid } = started(v, ['only glim, corrections']);
   const bad = setMode(v, sid, { mode: 'sometimes' });
@@ -179,12 +176,12 @@ test('proposals.mjs sets one domain\'s mode, and refuses an unknown mode or doma
   const r = setMode(v, sid, { mode: 'corrections', domain: 'glim' });
   assert.equal(r.code, 0, r.stderr);
   const c = JSON.parse(v.read('vault.local.json'));
-  assert.equal(c.domains.glim.proposals, 'corrections');
-  assert.equal(c.proposals, undefined);
+  assert.deepEqual(c.domains.glim.autonomy, { capture: 'auto', askFirst: [] });
+  assert.equal(c.autonomy, undefined);
   assert.equal(JSON.parse(v.read('vault.config.json')).proposals, 'ask');
   const again = setMode(v, sid, { mode: 'off', domain: 'glim' });
   assert.equal(again.code, 0, again.stderr);
-  assert.equal(JSON.parse(v.read('vault.local.json')).domains.glim.proposals, 'off');
+  assert.deepEqual(JSON.parse(v.read('vault.local.json')).domains.glim.autonomy, { capture: 'manual', askFirst: [] });
 });
 
 test('setting the top-level mode names the domains that keep their own', t => {
@@ -212,13 +209,14 @@ test('in ask, a session whose consent is a code and has no transcript is refused
   assert.doesNotMatch(r.stderr, /Keep this rule/);
 });
 
-test('a session in the vault folder that a domain reaches hears that it offers rules, and its status says ask', t => {
-  const v = vaultIn(t, 'corrections');
-  v.write('vault.local.json', JSON.stringify({ domains: { glim: { paths: [v.root] } } }));
-  const { out } = started(v, ['hi'], { cwd: v.root });
-  assert.match(context(out), /offer a rule through the vault's `propose` tool/);
-  assert.doesNotMatch(context(out), /propose a rule when the user corrects you/);
-  assert.match(out?.systemMessage ?? '', /proposals: ask/);
+test('a session in the vault folder hears the setting: to propose under corrections, to offer under off, and its status says which', t => {
+  for (const [mode, hears, status] of [['corrections', /propose a rule when the user corrects you/, /proposals: corrections$/], ['off', /offer a rule through the vault's `propose` tool/, /proposals: ask$/]]) {
+    const v = vaultIn(t, mode);
+    v.write('vault.local.json', JSON.stringify({ domains: { glim: { paths: [v.root] } } }));
+    const { out } = started(v, ['hi'], { cwd: v.root });
+    assert.match(context(out), hears, mode);
+    assert.match(out?.systemMessage ?? '', status, mode);
+  }
 });
 
 test('a domain session hears to write pages directly, and a session in the vault folder, whose instructions cover pages, does not', t => {
@@ -242,14 +240,14 @@ test('a proposals call refused for its fields is spent, so a shell rerun of that
   const { sid } = started(v, ['switch it off']);
   const before = v.read('vault.local.json');
   const sent = { mode: 'off', domain: 'nope' };
-  const call = recordedCall(v, sid, { tool: 'proposals', input: sent });
-  const first = v.run('proposals.mjs', [sid, call], { input: sent });
+  const call = recordedCall(v, sid, { tool: 'autonomy', input: sent });
+  const first = v.run('autonomy.mjs', [sid, call], { input: sent });
   assert.equal(first.code, 1);
   assert.match(first.stderr, /^Not set: the vault has no domain nope\./);
   assert.ok(JSON.parse(v.read(`.state/calls/${call}.json`)).used, 'the refused run spent its call');
-  const rerun = v.run('proposals.mjs', [sid, call], { input: { mode: 'corrections' } });
+  const rerun = v.run('autonomy.mjs', [sid, call], { input: { mode: 'corrections' } });
   assert.equal(rerun.code, 1, rerun.stdout);
-  assert.equal(rerun.stderr, "Not set: proposals changes the mode only from the vault's `proposals` tool, once the user allows it at the prompt.\n");
+  assert.equal(rerun.stderr, "Not set: autonomy changes the setting only from the vault's `autonomy` tool, once the user allows it at the prompt.\n");
   assert.equal(v.read('vault.local.json'), before);
 });
 
@@ -258,7 +256,7 @@ test('/vault off as a slash command sets the mode through the proposals call the
   const { sid } = started(v, ['<command-message>vault</command-message>\n<command-name>/vault</command-name>\n<command-args>off</command-args>']);
   const r = setMode(v, sid, { mode: 'off' });
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(JSON.parse(v.read('vault.local.json')).proposals, 'off');
+  assert.deepEqual(JSON.parse(v.read('vault.local.json')).autonomy, { capture: 'manual', askFirst: [] });
   assert.equal(setMode(v, sid, { mode: 'ask' }, { allow: false }).code, 1, 'a denied call sets nothing');
-  assert.equal(JSON.parse(v.read('vault.local.json')).proposals, 'off');
+  assert.deepEqual(JSON.parse(v.read('vault.local.json')).autonomy, { capture: 'manual', askFirst: [] });
 });

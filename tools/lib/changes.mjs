@@ -1,0 +1,148 @@
+import fs from 'node:fs';
+import {
+  vaultPath, vaultRel, changesFile, changeRows, today, appendJsonl, appendLog, newId, plainText, plainLayout, restore, writeText, writeSettled,
+  removeFile, readJsonSafe, writeJson, statePath, withLock, clock, LOCAL_CONFIG, reloadConfig,
+} from './vault.mjs';
+import { refuse } from './input.mjs';
+import { deleteIn } from './json.mjs';
+
+// What agents change in the vault without the user's click: one row per change in raw/changes/<day>-<session>.jsonl, with
+// each file's plain text before and after, so the user can read it in changes.md and undo it. wiki/ isn't in git, so
+// these rows are the only way back. An undo is a row too, naming the change it took back.
+
+const JOURNALED = rel => /^wiki\/.+\.md$/i.test(rel) || rel.toLowerCase() === 'vault.local.json';
+const readOrNull = file => {
+  try { return plainText(fs.readFileSync(file, 'utf8')); } catch { return null; }
+};
+
+
+const LOCK = () => statePath('changes.lock');
+
+// before maps each absolute path a tool wrote to its text before, as recordWrites gives it, or files lists them as plain
+// text already. A change that leaves every file as it was is no change.
+export function journal({ kind, key, name, sid, before, files, said, pick, unattended }) {
+  const plain = x => (x === null || x === undefined ? null : plainText(x));
+  const list = files?.map(f => ({ rel: f.rel, before: plain(f.before), after: plain(f.after) })) ?? [...before].flatMap(([abs, was]) => {
+    const rel = vaultRel(abs);
+    return rel === null ? [] : [{ rel, before: plain(was), after: readOrNull(abs) }];
+  });
+  const kept = list.filter(f => JOURNALED(f.rel) && f.before !== f.after);
+  if (!kept.length) return null;
+  const row = {
+    id: newId('c'), at: new Date().toISOString(), kind, key, session: String(sid ?? ''), files: kept,
+    ...(said ? { said } : {}), ...(pick ? { pick } : {}), ...(unattended ? { unattended: true } : {}),
+  };
+  withLock(LOCK(), () => {
+    appendJsonl(changesFile(name), [row]);
+    writeChanges();
+  });
+  return row.id;
+}
+
+const undoneIds = rows => new Set(rows.filter(r => r.undoes).map(r => r.undoes));
+
+// The change the user undid that wrote this key from these words, so propose doesn't write it again from them.
+export function undoneFrom(key, { said, pick }) {
+  if (!said && !pick) return null;
+  const rows = changeRows();
+  const undone = undoneIds(rows);
+  return rows.find(r => undone.has(r.id) && r.key === key && ((said && r.said === said) || (pick && r.pick === pick)))?.id ?? null;
+}
+
+const SEEN = () => statePath('changes-seen.json');
+// The edit hook journals a page edit before the agent applies it, so a change whose files all still hold their text from
+// before it never landed, or was put back by hand, and isn't listed.
+const landed = r => r.files.some(f => readOrNull(vaultPath(...f.rel.split('/'))) !== f.before);
+export function unseenChanges() {
+  const seen = String(readJsonSafe(SEEN())?.at ?? '');
+  // Files are named for the local day their rows were written, so none from before the day of seen holds an unseen row.
+  const rows = changeRows(Number.isNaN(Date.parse(seen)) ? '' : today(new Date(seen)));
+  const undone = undoneIds(rows);
+  return rows.filter(r => !r.undoes && !undone.has(r.id) && String(r.at) > seen && landed(r));
+}
+
+export function markSeen() {
+  withLock(LOCK(), () => {
+    writeJson(SEEN(), { at: new Date().toISOString() });
+    writeChanges();
+  });
+}
+
+// For a build: changes.md is written under changes.lock, so a build never overwrites a newer one a journal row left.
+export const changesLocked = (fn, waitMs) => withLock(LOCK(), fn, { waitMs });
+
+const VERB = { rule: 'new rule', evidence: 'evidence for', reword: 'reworded', retire: 'retired', move: 'moved', page: 'page', domain: 'new domain' };
+
+export function renderChanges() {
+  const open = unseenChanges().reverse();
+  return [
+    '# Changes',
+    '',
+    'What agents changed in the vault on their own since you last marked changes seen, newest first. To take one back, ask an agent to undo its id, or run `node tools/undo.mjs <id>`. To mark them all seen, run `node tools/undo.mjs --seen`.',
+    '',
+    ...(open.length
+      ? open.map(r => `- ${clock(new Date(r.at))} · \`${r.id}\` · ${VERB[r.kind] ?? r.kind} ${r.key}${r.unattended ? ' · unattended' : ''} · ${r.files.map(f => f.rel).join(', ')}`)
+      : ['Nothing new.']),
+    '',
+  ].join('\n');
+}
+
+export const writeChanges = () => writeText(vaultPath('changes.md'), renderChanges());
+
+// The user may change vault.local.json after a domain is added, such as by setting a mode, so a domain's undo takes out
+// just its entry while that still holds what the change wrote; null when it doesn't, or the file won't parse.
+function withoutDomain(f, name) {
+  if (f.rel !== LOCAL_CONFIG || f.after === null) return null;
+  let raw;
+  let added;
+  try {
+    raw = fs.readFileSync(f.abs, 'utf8');
+    added = JSON.parse(f.after).domains?.[name];
+    const entry = JSON.parse(raw.replace(/^﻿/, '')).domains?.[name];
+    if (added === undefined || JSON.stringify(entry) !== JSON.stringify(added)) return null;
+  } catch {
+    return null;
+  }
+  return deleteIn(raw, ['domains', name]);
+}
+
+// Every file must still hold what the change wrote, but for a domain's entry in vault.local.json, which is taken out alone, so an undo never loses an edit made since. A file the change made
+// is removed; the rest get their text back in the layout the file has now.
+export function undoChange(id, { sid, name }) {
+  return withLock(statePath('propose.lock'), () => withLock(LOCK(), () => {
+    const rows = changeRows();
+    const row = rows.find(r => r.id === id && !r.undoes);
+    if (!row) refuse(`there's no change \`${id}\` in raw/changes/.`);
+    if (undoneIds(rows).has(id)) refuse(`\`${id}\` is already undone.`);
+    const now = row.files.map(f => ({ ...f, abs: vaultPath(...f.rel.split('/')) }));
+    for (const f of now) {
+      if (readOrNull(f.abs) === f.after) continue;
+      f.without = row.kind === 'domain' ? withoutDomain(f, row.key) : null;
+      if (f.without === null) refuse(`${f.rel} changed since \`${id}\`, so undoing it would lose the newer text. Leave it, or change it back by hand.`);
+    }
+    for (const f of now) {
+      if (f.without) {
+        writeText(f.abs, f.without);
+        continue;
+      }
+      if (f.before === null) {
+        removeFile(f.abs);
+        continue;
+      }
+      let raw = null;
+      try { raw = fs.readFileSync(f.abs, 'utf8'); } catch {}
+      const text = restore(f.before, raw === null ? { eol: '\n', bom: false } : plainLayout(raw));
+      (f.rel.startsWith('wiki/') ? writeSettled : writeText)(f.abs, text);
+    }
+    if (now.some(f => f.rel === LOCAL_CONFIG)) reloadConfig();
+    appendJsonl(changesFile(name), [{ id: newId('c'), at: new Date().toISOString(), undoes: id, session: String(sid ?? '') }]);
+    appendLog([`undid ${id} (${VERB[row.kind] ?? row.kind} ${row.key}) · session ${name}`]);
+    writeChanges();
+    return { row, files: now.map(f => f.rel) };
+  }));
+}
+
+export const changeCount = () => {
+  const n = unseenChanges().length;
+  return n ? `changes ${n}` : '';
+};

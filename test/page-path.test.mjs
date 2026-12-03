@@ -8,7 +8,7 @@ function started(v) {
   v.startSession(sid, { transcript: v.transcript(sid, typed(['hi'])) });
   return sid;
 }
-const askVault = t => makeVault(t, { config: { proposals: 'ask' } });
+const askVault = t => makeVault(t, { config: { autonomy: { capture: 'auto', askFirst: ['rules', 'rule-changes', 'pages', 'domains'] } } });
 
 test('a page change goes only in the folder its kind goes in', t => {
   const v = askVault(t);

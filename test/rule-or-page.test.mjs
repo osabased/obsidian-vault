@@ -81,8 +81,8 @@ test('a rule\'s page link leaves its delivery hash alone, so adding a page redel
 const startNote = (v, re = /`propose` tool/) => (v.startSession(sessionId())?.hookSpecificOutput?.additionalContext ?? '')
   .split('\n\n').filter(b => re.test(b)).join('\n\n');
 
-test('every mode\'s start note draws the rule line, sends the rest to pages and asks for a pages line', t => {
-  for (const proposals of ['corrections', 'ask', 'off']) {
+test('every mode that captures draws the rule line in its start note, sends the rest to pages and asks for a pages line', t => {
+  for (const proposals of ['corrections', 'ask']) {
     const text = startNote(makeVault(t, { config: { proposals } }));
     assert.match(text, /silent or costly/, proposals);
     assert.match(text, /vault page/, proposals);

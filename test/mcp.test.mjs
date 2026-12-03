@@ -9,7 +9,7 @@ import { parse } from '../tools/lib/frontmatter.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LAUNCH = path.join(ROOT, 'mcp', 'launch.mjs');
-const ROWS = ['propose', 'keep', 'proposals', 'domain', 'pick', 'log', 'search', 'status'];
+const ROWS = ['propose', 'keep', 'autonomy', 'domain', 'pick', 'log', 'undo', 'search', 'status'];
 const MARKER = { 'anthropic/requiresUserInteraction': true };
 const CC = { name: 'claude-code', version: '2.1.309' };
 const CODEX = { name: 'codex-mcp-client', version: '0.153.4' };
@@ -140,7 +140,7 @@ test('tools/list for a current client marks keep and proposals, gives each schem
   const c = await open(t, v, CC);
   const tools = await list(c);
   assert.deepEqual(tools.map(x => x.name), ROWS);
-  assert.deepEqual(tools.filter(x => x._meta).map(x => [x.name, x._meta]), [['keep', MARKER], ['proposals', MARKER]]);
+  assert.deepEqual(tools.filter(x => x._meta).map(x => [x.name, x._meta]), [['keep', MARKER], ['autonomy', MARKER]]);
   assert.deepEqual(tools.filter(x => x.annotations).map(x => [x.name, x.annotations]), [['search', { readOnlyHint: true }], ['status', { readOnlyHint: true }]]);
   assert.equal(tools[0].description, 'propose for prompt');
   assert.deepEqual(Object.keys(tools.find(x => x.name === 'keep').inputSchema.properties), ['id', 'offer']);
@@ -281,14 +281,14 @@ test('a marked tool this connection never listed with its marker is refused, run
   const sid = sessionId();
   await registered(v, sid);
   await recorded(v, { call: 'toolu_m1', session: sid, tool: 'keep', offer: 'o-1a2b3c4d' });
-  await recorded(v, { call: 'toolu_m2', session: sid, tool: 'proposals' });
+  await recorded(v, { call: 'toolu_m2', session: sid, tool: 'autonomy' });
   const c = await open(t, v, CC);
   assert.deepEqual((await list(c)).filter(x => x._meta), [], 'listed before claude-code is in vault.config.json, so unmarked');
   const conf = JSON.parse(v.read('vault.config.json'));
   v.write('vault.config.json', JSON.stringify({ ...conf, agents: ['claude-code', 'codex'] }));
   assert.deepEqual(await call(c, 'keep', { id: 'o-1a2b3c4d', offer: 'line' }, ccMeta('toolu_m1')), { content: [{ type: 'text', text: UNPROMPTED }], isError: true });
   const fresh = await open(t, v, CC);
-  assert.deepEqual(await call(fresh, 'proposals', { mode: 'off' }, ccMeta('toolu_m2')), { content: [{ type: 'text', text: UNPROMPTED }], isError: true }, 'a connection that never listed');
+  assert.deepEqual(await call(fresh, 'autonomy', { mode: 'off' }, ccMeta('toolu_m2')), { content: [{ type: 'text', text: UNPROMPTED }], isError: true }, 'a connection that never listed');
   assert.deepEqual(runs(v), []);
   const { readCall } = await v.import('lib/calls.mjs');
   assert.equal(readCall('toolu_m1').allowed, null);

@@ -155,7 +155,7 @@ test('domain.mjs refuses each bad field with one line and writes nothing', t => 
 });
 
 test('domain.mjs writes nothing until the offer is kept, and a session with no transcript is offered it too', t => {
-  const v = makeVault(t);
+  const v = makeVault(t, { config: { proposals: 'ask' } });
   const dir = folder(t, ['quill.project']);
   const config = v.read('vault.config.json');
   const { sid } = started(v, dir, null);
@@ -281,7 +281,7 @@ test('from the vault folder, vaultOnly is written, a marker is taken without loo
 });
 
 test('two keeps of domain offers at once both land', async t => {
-  const v = makeVault(t);
+  const v = makeVault(t, { config: { proposals: 'ask' } });
   const a = started(v, folder(t, ['quill.project'])).sid;
   const b = started(v, folder(t, ['brook.project']), ['yes, a brook domain']).sid;
   const keepOf = (sid, input) => {
@@ -362,7 +362,7 @@ test('a path that holds the vault folder is refused', t => {
 });
 
 test('a domain the user denied at the prompt is refused when offered again in that session, and not after an allowed keep', t => {
-  const v = makeVault(t);
+  const v = makeVault(t, { config: { proposals: 'ask' } });
   const { sid } = started(v, folder(t, ['quill.project']));
   const o = offerOf(offerDomain(v, sid, QUILL).stdout);
   recordedCall(v, sid, { offer: o.id, input: { id: o.id, offer: o.text }, allow: false });

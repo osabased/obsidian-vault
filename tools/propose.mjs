@@ -35,7 +35,7 @@ const fields = () => [
   { name: 'triggers', type: 'string[]', help: ['regexes tested against the new text of an edit; when given, the rule applies only if one matches', 'A rule needs keywords or applies_to.', "always: true is the user's to set in Obsidian, so propose.mjs refuses it."] },
   { name: 'always', type: 'boolean', describe: 'see triggers' },
   { name: 'repeats', type: S, help: ['optional, the key of the rule in the vault this one repeats, like example-ui/flat-buttons:', "propose.mjs adds this rule's Evidence line to that note and writes no new one"] },
-  { name: 'asked', type: S, help: ["the user's words asking you to keep the rule, as they typed them in their latest message. Needed outside", 'the vault folder when proposals is off for the domain.'] },
+  { name: 'asked', type: S, help: ["the user's words asking for a change they took back with undo, as they typed them in their latest message.", 'Needed only to propose that change again.'] },
   { name: 'hold', type: 'boolean', help: ['true holds the offer until you release it'] },
   { name: 'release', type: 'boolean', help: ['true, alone: returns every offer this session holds'] },
   { name: 'queued', type: S, help: ['the id of a review queue entry (u-) to offer again; besides it, only asked, and repeats or slug for a rule entry'] },

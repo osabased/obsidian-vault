@@ -103,7 +103,7 @@ if (update) {
 
 process.stdout.write([
   done.length ? `setup: ${done.join('; ')}.` : 'setup: already set up; nothing changed.',
-  'Restart Claude Code. Each session then starts with a line such as `vault: no domain here · 0 global rules · proposals: ask`.',
+  'Restart Claude Code. Each session then starts with a line such as `vault: no domain here · 0 global rules · proposals: corrections`.',
   'Open this folder in Obsidian to read and edit the notes.',
   '',
 ].join('\n'));
