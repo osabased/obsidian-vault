@@ -58,7 +58,7 @@ const RULES_MEANS = {
 
 function rulesReply({ rules }) {
   return [
-    `Set rules to ${rules} in vault.local.json. It applies from the next session.`,
+    `Set rules to ${rules} in vault.local.json. Hooks follow it from now on, and new sessions hear it at their start.`,
     'End your reply with this line as it is:',
     '',
     `**Rules** ${rules}: ${RULES_MEANS[rules]}. To change it, ask again or edit ${toPosix(vaultPath(LOCAL_CONFIG))}.`,

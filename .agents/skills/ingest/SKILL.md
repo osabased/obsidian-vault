@@ -7,7 +7,7 @@ argument-hint: "[file | URL | batch]"
 
 # Ingest
 
-Work in the vault root. `reference/notes.md` has the page and rule formats. With `batch`, follow Batch at the end. Otherwise take one source through these steps with the user.
+Work in the vault root. `reference/notes.md` has the page and rule formats. With `batch`, follow Batch at the end. Otherwise take one source through these steps with the user. While the vault's `status` tool shows `rules off`, the source becomes pages only: skip step 5 and the rule links in steps 6 and 7, and keep the user's words and the new facts on the source page.
 
 1. **Source.** Take the source the user named. If they named none, run `node tools/review.mjs sources`, which lists the files in `raw/refs/` no source page names, and ask which. If a source page already covers it, update that page in step 4 rather than start another: one whose `source` is any copy of it or its URL. Every copy saved from one URL, or from one file of a repo, is one source, so a newer copy updates the page already on it, whose `source` moves to that copy; lint warns on two source pages on one source.
 2. **Save it** in `raw/refs/`, so pages and rules cite a copy whose words the `propose` tool can check:

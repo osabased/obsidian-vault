@@ -7,7 +7,7 @@ argument-hint: "[subject]"
 
 # Distill
 
-Turn what this session learned into vault knowledge a later session can use. The vault folder is the one the session-start note names; its `reference/notes.md` has the formats, and its Pages section is what you need before writing a page. If the user named a subject, distill only that.
+Turn what this session learned into vault knowledge a later session can use. The vault folder is the one the session-start note names; its `reference/notes.md` has the formats, and its Pages section is what you need before writing a page. If the user named a subject, distill only that. While the vault's `status` tool shows `rules off`, every lesson goes on a page: skip step 5 and the release in step 7.
 
 1. **Harvest.** List every lesson the session holds, one line each:
    - a fix: something that worked only after a failure, with the error as printed and the fix;
