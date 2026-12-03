@@ -1,6 +1,6 @@
 # Autonomy: design
 
-Status: approved 2026-12-03 (§6). Not built yet.
+Status: approved 2026-12-03 (§6). Phases 1 to 4 built; phase 5 not yet.
 
 ## 1. The user's answers (2026-12-03)
 

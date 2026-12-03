@@ -145,7 +145,7 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
   return v;
 }
 
-const gitIn = cwd => {
+export const gitIn = cwd => {
   const env = cleanEnv({ GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' });
   return (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, env, stdio: 'pipe' }).toString('utf8').trim();
 };

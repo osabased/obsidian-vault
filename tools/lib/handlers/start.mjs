@@ -134,7 +134,11 @@ export async function start(event, agent) {
     if (doms.length) {
       propose = rulesOn() ? proposeNote(doms, vaultFolder) : vaultFolder ? '' : pagesNote(doms);
       pick = pickNote();
-    } else if (!vaultFolder) uncovered = uncoveredNote({ quiet: isQuiet(event.cwd) });
+    } else if (!vaultFolder) {
+      const quiet = isQuiet(event.cwd);
+      uncovered = uncoveredNote({ quiet });
+      if (!quiet) pick = pickNote();
+    }
   }
   // Compaction and /clear start the context again within one session, which already heard these lines.
   const again = ['compact', 'clear'].includes(event.reason);

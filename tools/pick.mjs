@@ -7,9 +7,10 @@ import {
 import { KEBAB, settledRules, ruleLine, normTopic, joinList, byKey, byFit, cmp, domainOrder, deliverable, deliveryFor } from './lib/rules.mjs';
 import { build } from './lib/build.mjs';
 import { IMAGE, hashPath, derivedText } from './lib/sources.mjs';
-import { subjectRows, laterRows, liveRows, endedBy, newestFirst, entry, projectName, sameProject } from './lib/picks.mjs';
+import { subjectRows, laterRows, liveRows, endedBy, newestFirst, entry, projectName, sameProject, projectKey } from './lib/picks.mjs';
 import { UsageError, readInput, refuse, failure, line, renderHelp, schemaOf, schemaArg } from './lib/input.mjs';
 import { callerEntry, markShown, sessionRoots, PASS } from './lib/sessions.mjs';
+import { rootOutside } from './lib/versions.mjs';
 import { saidIn } from './lib/quotes.mjs';
 import { currentSession, typedFor, shortName } from './lib/agents.mjs';
 
@@ -21,8 +22,8 @@ const row = (label, help) => ({ label, help });
 
 // One list drives --help and --schema. A pick, a confirmation and a comment are one flat list with text blocks between.
 const FIELDS = [
-  { name: 'domain', type: 'string', help: ['optional when the session is in one domain, which the row then takes; otherwise the domain this is for,', "one the session is in. A session at a monorepo root is in each package's domain."] },
-  { name: 'project', type: 'string', help: ['optional when the domain has one project folder in this session, which the row then takes; otherwise the', 'project this is for, as the full path or the folder name of one of the projects the refusal lists. A', 'monorepo root has a project for each package.'] },
+  { name: 'project', type: 'string', help: ['optional when the session is in one project, which the row then takes; otherwise the project this is for,', 'as the full path or the folder name of one of the projects the refusal lists. A monorepo root has a project', "for each package. A folder no domain reaches is its git repository's project, or its own."] },
+  { name: 'domain', type: 'string', help: ['optional, one of the session\'s domains: picks only the projects in it, and labels the row with it'] },
   { text: ['', 'A pick, when the user chose between options you showed them, or you chose alone while they were away:'] },
   { name: 'subject', type: 'string', help: ['the piece of work, lowercase-kebab-case, like shop or style-tile; reuse the one its earlier picks have'] },
   { name: 'question', type: 'string', help: ['the question the options answered, one line'] },
@@ -44,7 +45,7 @@ const FIELDS = [
   { name: 'show', type: 'string', describe: 'Instead of recording: the subject (lowercase-kebab-case) to show the picks of, newest first, then the rules of the project. Run it before building or reviewing the piece and keep to what it returns. Takes only domain and project, with the same meaning.' },
 ];
 
-const SUMMARY = "Records the user's pick between options you showed them, your provisional pick, a confirmation of one, or their comment on one piece of work. With show and a subject it returns that subject's picks and the rules instead. domain and project are needed only when the session has several.";
+const SUMMARY = "Records the user's pick between options you showed them, your provisional pick, a confirmation of one, or their comment on one piece of work, for this project only. With show and a subject it returns that subject's picks and the rules instead. project is needed only when the session has several.";
 
 const help = () => renderHelp([
   RUN,
@@ -53,16 +54,19 @@ const help = () => renderHelp([
   'pick.json is one of three objects. Each records a row in raw/picks/ for a project this session is in, and takes:',
 ], FIELDS, [
   '',
-  "show prints the subject's live picks, newest first, then the rules of the domain and of the other",
-  "domains whose projects hold its project. Run it before building or reviewing the piece, and paste what it prints into the",
-  "reviewer's prompt. Give the domain when the session is in more than one, and the project when the domain has more than one.",
+  "show prints the subject's live picks in the project, newest first, then the rules of the",
+  "domains whose projects hold it. Run it before building or reviewing the piece, and paste what it prints into the",
+  "reviewer's prompt. Give the project when the session has more than one.",
 ], 13);
 
 function sessionOf(sid) {
   const entryRow = callerEntry(sid, { noId: `there's no session id to record for. ${PASS}`, optional: true });
-  const hits = [...sessionRoots(entryRow)].sort((a, b) => cmp(a.domain, b.domain) || cmp(a.root, b.root));
-  if (!hits.length) refuse(`the vault has no session ${sid} from a domain's project folder. The vault's tools pass the session id themselves; from a shell, pass this session's own id.`);
-  return { ...entryRow, hits };
+  if (!entryRow?.cwd) refuse(`the vault has no session ${sid}. The vault's tools pass the session id themselves; from a shell, pass this session's own id.`);
+  const roots = [...sessionRoots(entryRow)].sort((a, b) => cmp(a.domain, b.domain) || cmp(a.root, b.root));
+  if (roots.length) return { ...entryRow, hits: roots };
+  // A folder no domain reaches is a project of its own, as global rules read it.
+  const cwd = entryRow.reach?.cwd ?? entryRow.cwd;
+  return { ...entryRow, hits: [{ domain: null, root: toPosix(rootOutside([], cwd) ?? cwd) }] };
 }
 
 // A project is named by its path, or by its folder name when that names one of the roots alone.
@@ -72,23 +76,27 @@ function rootNamed(roots, project) {
   return named.length === 1 ? named[0] : null;
 }
 
-// A confirmation names no domain or project of its own, so it takes those of the pick it confirms.
-function inDomain(s, { domain, project, from } = {}) {
-  const names = [...new Set(s.hits.map(h => h.domain))];
-  const want = domain ?? (names.includes(from?.domain) ? from.domain : names.length === 1 ? names[0] : null);
-  if (!want) refuse(`this session is in more than one domain: ${joinList(names, 'and')}. Add domain with the one this is for.`);
-  if (!names.includes(want)) refuse(`${want} isn't a domain of this session. It has: ${joinList(names, 'and')}.`);
-  const roots = s.hits.filter(h => h.domain === want).map(h => h.root);
+// Picks are keyed by project alone. domain narrows the session's projects to that domain's and labels the row; without
+// it, the row takes the project's domain when it has one alone. A confirmation names no project or domain of its own, so
+// it takes those of the pick it confirms.
+function projectOf(s, { domain, project, from } = {}) {
+  const names = [...new Set(s.hits.map(h => h.domain).filter(Boolean))];
+  if (domain && !names.includes(domain)) refuse(`${domain} isn't a domain of this session. ${names.length ? `It has: ${joinList(names, 'and')}.` : 'It is in none.'}`);
+  const hits = domain ? s.hits.filter(h => h.domain === domain) : s.hits;
+  const roots = [...new Map(hits.map(h => [projectKey(h.root), h.root])).values()];
   const all = joinList(roots, 'and');
   let root;
   if (project) {
     root = rootNamed(roots, project);
-    if (!root) refuse(`${project} isn't a project of this session in ${want}. It has: ${all}.`);
+    if (!root) refuse(`${project} isn't a project of this session${domain ? ` in ${domain}` : ''}. It has: ${all}.`);
   } else {
-    root = roots.length === 1 ? roots[0] : from?.domain === want ? roots.find(r => sameProject(r, from.project)) : undefined;
-    if (!root) refuse(`${want} has more than one project in this session: ${all}. Add project with the one this is for.`);
+    root = roots.length === 1 ? roots[0] : from ? roots.find(r => sameProject(r, from.project)) : undefined;
+    if (!root) refuse(`this session has more than one project${domain ? ` in ${domain}` : ''}: ${all}. Add project with the one this is for.`);
   }
-  return { ...s, domain: want, project: root };
+  const own = hits.filter(h => h.domain && sameProject(h.root, root));
+  const ownNames = new Set(own.map(h => h.domain));
+  const label = domain ?? (ownNames.has(from?.domain) ? from.domain : ownNames.size === 1 ? [...ownNames][0] : null);
+  return { ...s, domain: label, project: root, own };
 }
 
 const optional = (p, name) => line(p, name, false) || null;
@@ -144,7 +152,6 @@ function sheetOf(p) {
 function target(rows, later, id, s, subject) {
   const row = subjectRows(rows).find(r => r.id === id);
   if (!row) refuse(`there's no pick row ${id} in raw/picks/.`);
-  if (row.domain !== s.domain) refuse(`${id} is for ${row.subject} in ${row.domain}, not ${s.domain}.`);
   if ((subject && row.subject !== subject) || !sameProject(row.project, s.project)) {
     refuse(`${id} is for ${row.subject} in ${projectName(row.project)}, not ${subject ?? row.subject} in ${projectName(s.project)}.`);
   }
@@ -228,7 +235,7 @@ function record(sid, input) {
   const stray = Object.keys(p).find(k => p[k] !== undefined && ALL_FIELDS.has(k) && !kind.fields.includes(k));
   if (stray) refuse(`${stray} doesn't go with a ${kind.name}. The \`pick\` tool's schema lists each one's fields.`);
   const from = kind.name === 'confirmation' ? pickRows().find(r => r.id === p.confirms) : undefined;
-  const s = inDomain(session, { domain: optional(p, 'domain'), project: optional(p, 'project'), from });
+  const s = projectOf(session, { domain: optional(p, 'domain'), project: optional(p, 'project'), from });
   const { make, sheet = null, replaces = '' } = kind.read(p, s);
   const base = {
     at: new Date().toISOString(), source: 'pick',
@@ -266,9 +273,9 @@ function record(sid, input) {
 }
 
 function show(sid, subject, domain, project) {
-  const s = inDomain(sessionOf(sid), { domain, project });
+  const s = projectOf(sessionOf(sid), { domain, project });
   if (!KEBAB.test(subject)) refuse('subject must be lowercase-kebab-case.');
-  const rows = subjectRows().filter(r => r.domain === s.domain && sameProject(r.project, s.project));
+  const rows = subjectRows().filter(r => sameProject(r.project, s.project));
   const live = newestFirst(liveRows(rows).filter(r => r.subject === subject));
   const name = projectName(s.project);
   const sheet = r => `Sheet: ${toPosix(vaultPath(r.sheet))}`;
@@ -277,14 +284,14 @@ function show(sid, subject, domain, project) {
     ? [`Picks for ${subject} in ${name}, newest first:`, ...live.flatMap(r => entry(r, { sheet, indent: '  ' }))]
     : [`No picks for ${subject} in ${name} yet.`, ...(others.length ? [`Subjects with picks: ${others.join(', ')}.`] : [])];
   // An edit in the project takes the rules of every domain whose project holds it, so the reviewer hears them all.
-  const reach = domainsFor(s.project);
-  const near = domainOrder(reach.map(d => d.domain)).filter(d => d !== s.domain);
-  const all = deliverable(settledRules(), deliveryFor([{ domain: s.domain, root: s.project }, ...reach]));
-  for (const d of [s.domain, ...near]) {
+  const { own } = s;
+  const reach = [...own, ...domainsFor(s.project)];
+  const all = deliverable(settledRules(), deliveryFor(reach));
+  for (const d of domainOrder([...new Set(reach.map(h => h.domain))])) {
     const skipped = [config().domains[d]?.showSkipTopics ?? []].flat().filter(t => typeof t === 'string');
     const skip = skipped.map(normTopic);
     const rules = Object.entries(all).filter(([, r]) => r.domain === d && !skip.includes(r.topic)).sort((a, b) => byFit(a[1], b[1]) || byKey(a, b));
-    if (d !== s.domain && !rules.length) continue;
+    if (!own.some(h => h.domain === d) && !rules.length) continue;
     out.push('', skipped.length ? `${d} rules, leaving out ${joinList(skipped, 'and')}:` : `${d} rules:`);
     out.push(...(rules.length ? rules.map(([k, r]) => ruleLine(k, r)) : ['None.']));
     markShown(sid, rules.map(([k]) => k));

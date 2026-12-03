@@ -180,7 +180,7 @@ test('keep and autonomy print their fields as pinned, and no script asks for app
     'go through each change with the user there.',
     '',
   ].join('\n'));
-  assert.match(help('propose.mjs'), /\n {2}asked {8}the user's words asking for a change they took back with undo, as they typed them in their latest message\.\n {15}Needed only to propose that change again\.\n/);
+  assert.match(help('propose.mjs'), /\n {2}asked {8}the user's words asking for this, as they typed them in their latest message\. Needed for basis pick,\n {15}and to propose again a change they took back with undo\.\n/);
   for (const script of TOOLS) assert.doesNotMatch(help(script), /approved/, script);
 });
 

@@ -22,6 +22,7 @@ function monorepo(t) {
 
 // pick.mjs checks comments and notes against what the user typed, so each session starts with them typed.
 const SAID = 'keep the cards roomy. first words, second words, alpha words, beta words, words for the other domain, words for glim, about a, about b. flat reads calmer';
+const ASK = 'make that a rule for beta and alpha too';
 function vault(t, opts) {
   const v = makeVault(t, opts);
   const start = v.startSession;
@@ -70,11 +71,11 @@ test('two sessions on one day write to two files, and decisions.md lists both', 
   assert.ok(decisions.indexOf('second words') < decisions.indexOf('first words'), 'newest first, whichever file holds it');
 });
 
-test('a session at a monorepo root picks for a package\'s domain, and must name one when it has several', t => {
+test('a session at a monorepo root picks for a package, and must name one when it has several', t => {
   const { v, sid, root } = setup(t, { mono: true });
   const none = pick(v, sid, comment());
   assert.equal(none.code, 1);
-  assert.equal(none.stderr, 'Not recorded: this session is in more than one domain: alpha and beta. Add domain with the one this is for.\n');
+  assert.equal(lower(none.stderr), lower(`Not recorded: this session has more than one project: ${root}/packages/a and ${root}/packages/b. Add project with the one this is for.\n`));
   const wrong = pick(v, sid, comment({ domain: 'glim' }));
   assert.equal(wrong.code, 1);
   assert.equal(wrong.stderr, "Not recorded: glim isn't a domain of this session. It has: alpha and beta.\n");
@@ -93,7 +94,7 @@ test('a session with one domain refuses another and lists the one it has', t => 
   assert.equal(pick(v, sid, comment({ domain: 'glim' })).code, 0);
 });
 
-test('a confirmation takes the domain of the pick it confirms, and a pick in one domain is not replaced from another', t => {
+test('a confirmation takes the domain of the pick it confirms, and a pick in one project is not replaced from another', t => {
   const { v, sid } = setup(t, { mono: true });
   assert.equal(pick(v, sid, provisional({ domain: 'alpha' })).code, 0);
   const [first] = rowsIn(v, 'picks');
@@ -104,30 +105,31 @@ test('a confirmation takes the domain of the pick it confirms, and a pick in one
   const [, , second] = rowsIn(v, 'picks');
   const across = pick(v, sid, provisional({ domain: 'alpha', replaces: second.id }));
   assert.equal(across.code, 1);
-  assert.match(across.stderr, new RegExp(`${second.id} is for cards in beta, not alpha\\.`));
+  assert.match(across.stderr, new RegExp(`${second.id} is for cards in b, not cards in a\\.`));
 });
 
-test('show takes the domain when the session has several', t => {
+test('show takes the project, or a domain that has one, when the session has several', t => {
   const { v, sid } = setup(t, { mono: true });
   assert.equal(pick(v, sid, provisional({ domain: 'alpha' })).code, 0);
   const none = v.run('pick.mjs', ['show', sid, 'cards']);
   assert.equal(none.code, 1);
-  assert.match(none.stderr, /^Not shown: this session is in more than one domain: alpha and beta\./);
+  assert.match(none.stderr, /^Not shown: this session has more than one project: /);
   assert.match(v.run('pick.mjs', ['show', sid, 'cards', 'alpha']).stdout, /^Picks for cards in a, newest first:/);
   assert.match(v.run('pick.mjs', ['show', sid, 'cards', 'beta']).stdout, /^No picks for cards in b yet\./);
 });
 
-test('propose cites a pick in its own domain, and a row with no domain in any', t => {
-  const { v, sid } = setup(t, { mono: true });
+test('propose cites a pick, from any domain or none, when the user asks', t => {
+  const v = vault(t, { domains: { alpha: ALPHA, beta: BETA } });
+  const sid = sessionId();
+  v.startSession(sid, { cwd: monorepo(t) });
+  v.transcript(sid, [userTurn(SAID), userTurn(ASK)]);
   assert.equal(pick(v, sid, comment({ domain: 'alpha', comment: 'alpha words' })).code, 0);
   const [row] = rowsIn(v, 'picks');
   v.write('raw/picks/2026-09-01.jsonl', `${JSON.stringify({ id: 'q-0000beef', at: '2026-09-01T10:00:00.000Z', source: 'pick', subject: 'cards', text: 'old words', status: 'user' })}\n`);
-  const rule = (domain, slug, id) => ({ domain, slug, topic: 'code', basis: 'pick', pick: id, do: `Zebra quartz ${slug}.`, not: `Plover lantern ${slug}.`, applies_to: [`src/${slug}/**`] });
-  const refused = v.propose(sid, rule('beta', 'one', row.id));
-  assert.equal(refused.code, 1);
-  assert.match(refused.stderr, new RegExp(`${row.id} was recorded in alpha, not beta\\.`));
-  assert.equal(v.propose(sid, rule('alpha', 'two', row.id)).code, 0);
-  const old = v.propose(sid, rule('beta', 'three', 'q-0000beef'));
+  const rule = (domain, slug, id) => ({ domain, slug, topic: 'code', basis: 'pick', pick: id, asked: ASK, do: `Zebra quartz ${slug}.`, not: `Plover lantern ${slug}.`, applies_to: [`src/${slug}/**`] });
+  const across = v.propose(sid, rule('beta', 'one', row.id));
+  assert.equal(across.code, 0, across.stderr);
+  const old = v.propose(sid, rule('alpha', 'three', 'q-0000beef'));
   assert.equal(old.code, 0, old.stderr);
   const files = fs.readdirSync(v.at('raw', 'inbox'));
   assert.deepEqual(files, [`${files[0].slice(0, 10)}-${sid.slice(0, 8)}.jsonl`]);
@@ -159,7 +161,7 @@ test('a rule in a package\'s domain counts the sessions at the monorepo root in 
   assert.deepEqual(block?.split('\n').slice(1), ['- alpha/roomy-cards: 1 session since 2026-10-01', '- beta/tight-cards: 1 session since 2026-10-01']);
 });
 
-test('show leaves out the picks of another domain in the same folder', t => {
+test('show lists the picks of every domain in the same folder', t => {
   const v = vault(t, { domains: { other: { title: 'Other', topics: ['code'], markers: ['other.marker'] } } });
   fs.writeFileSync(path.join(v.project, 'other.marker'), '');
   const sid = sessionId();
@@ -168,7 +170,7 @@ test('show leaves out the picks of another domain in the same folder', t => {
   assert.equal(pick(v, sid, comment({ domain: 'glim', comment: 'words for glim' })).code, 0);
   const glim = v.run('pick.mjs', ['show', sid, 'cards', 'glim']).stdout;
   assert.match(glim, /words for glim/);
-  assert.doesNotMatch(glim, /words for the other domain/);
+  assert.match(glim, /words for the other domain/);
   assert.match(v.run('pick.mjs', ['show', sid, 'cards', 'other']).stdout, /words for the other domain/);
 });
 
@@ -207,10 +209,10 @@ test('a domain with several projects in the session needs project, and names the
   const rule = `${root}/packages/a and ${root}/packages/b`;
   const none = pick(v, sid, comment());
   assert.equal(none.code, 1);
-  assert.equal(lower(none.stderr), lower(`Not recorded: mk has more than one project in this session: ${rule}. Add project with the one this is for.\n`));
+  assert.equal(lower(none.stderr), lower(`Not recorded: this session has more than one project: ${rule}. Add project with the one this is for.\n`));
   const wrong = pick(v, sid, comment({ project: `${root}/packages/c` }));
   assert.equal(wrong.code, 1);
-  assert.equal(lower(wrong.stderr), lower(`Not recorded: ${root}/packages/c isn't a project of this session in mk. It has: ${rule}.\n`));
+  assert.equal(lower(wrong.stderr), lower(`Not recorded: ${root}/packages/c isn't a project of this session. It has: ${rule}.\n`));
   assert.deepEqual(fs.existsSync(v.at('raw', 'picks')) ? fs.readdirSync(v.at('raw', 'picks')) : [], []);
   assert.equal(pick(v, sid, comment({ project: `${root}/packages/b`, comment: 'about b' })).code, 0);
   assert.equal(pick(v, sid, comment({ project: 'a', comment: 'about a' })).code, 0);
@@ -221,7 +223,7 @@ test('a project is refused when it is not one of the domain\'s, even when the do
   const { v, sid } = setup(t);
   const r = pick(v, sid, comment({ project: 'elsewhere' }));
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /^Not recorded: elsewhere isn't a project of this session in glim\. It has: /);
+  assert.match(r.stderr, /^Not recorded: elsewhere isn't a project of this session\. It has: /);
   assert.equal(pick(v, sid, comment({ project: v.project })).code, 0);
 });
 
@@ -233,7 +235,7 @@ test('a confirmation and show take the project too, and a confirmation keeps the
   assert.equal(lower(rowsIn(v, 'picks')[1].project), lower(`${root}/packages/b`));
   const none = v.run('pick.mjs', ['show', sid, 'cards']);
   assert.equal(none.code, 1);
-  assert.match(none.stderr, /^Not shown: mk has more than one project in this session: /);
+  assert.match(none.stderr, /^Not shown: this session has more than one project: /);
   assert.match(v.run('pick.mjs', ['show', sid, 'cards', 'mk', `${root}/packages/b`]).stdout, /^Picks for cards in b, newest first:/);
   assert.match(v.run('pick.mjs', ['show', sid, 'cards', 'mk', 'a']).stdout, /^No picks for cards in a yet\./);
 });

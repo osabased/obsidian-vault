@@ -4,12 +4,12 @@ import { joinList, cmp, domainOrder, domainTitle } from './rules.mjs';
 
 export const projectName = root => path.basename(String(root ?? '')) || 'unknown project';
 // Resolved only when absolute, so a row with no project, or a relative one, reads the same from any folder.
-const projectKey = root => (typeof root === 'string' && path.isAbsolute(root) ? toPosix(root) : String(root ?? '')).toLowerCase();
+export const projectKey = root => (typeof root === 'string' && path.isAbsolute(root) ? toPosix(root) : String(root ?? '')).toLowerCase();
 export const sameProject = (a, b) => projectKey(a) === projectKey(b);
 
 const day = r => localDay(r.at);
 
-export const subjectRows = (rows = pickRows()) => rows.filter(r => typeof r.subject === 'string' && r.subject && typeof r.domain === 'string');
+export const subjectRows = (rows = pickRows()) => rows.filter(r => typeof r.subject === 'string' && r.subject);
 
 // A row stops being live once a later row replaces or confirms it.
 export function laterRows(rows) {
@@ -58,9 +58,12 @@ export function renderDecisions(rows = subjectRows()) {
   if (!rows.length) out.push('', 'No picks yet.');
   const later = laterRows(rows);
   const embed = r => `![${r.subject}](${r.sheet})`;
-  for (const d of domainOrder(rows.map(r => r.domain))) {
-    out.push('', `## ${d} · ${domainTitle(d)}`);
-    const mine = rows.filter(r => r.domain === d);
+  // A pick from a project no domain reaches, or one that two domains reach, has none.
+  const domOf = r => (typeof r.domain === 'string' ? r.domain : null);
+  const domains = domainOrder(rows.map(domOf).filter(Boolean));
+  for (const d of rows.some(r => !domOf(r)) ? [...domains, null] : domains) {
+    out.push('', d === null ? '## No domain' : `## ${d} · ${domainTitle(d)}`);
+    const mine = rows.filter(r => domOf(r) === d);
     const projects = [...new Map(mine.map(r => [projectKey(r.project), r.project])).entries()]
       .sort(([a, x], [b, y]) => cmp(projectName(x), projectName(y)) || cmp(a, b));
     for (const [key, root] of projects) {

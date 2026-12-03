@@ -133,7 +133,7 @@ What the source shows, by topic, in the agent's words.
 
 ## Picks
 
-A pick is the user's choice between options the agent showed them for one piece of work in a domain's project, such as a screen's layout. It holds for that piece; a rule comes from it only when it says something for every piece, through `basis: pick`. `tools/pick.mjs` writes the rows; `node tools/pick.mjs --help` lists the fields.
+A pick is the user's choice between options the agent showed them for one piece of work in a project, such as a screen's layout. It holds for that piece in that project; a rule comes from it only when the user asks, through `basis: pick` with their words in `asked`, to `global` or any domain. `tools/pick.mjs` writes the rows; `node tools/pick.mjs --help` lists the fields.
 
 ```json
 {"id":"q-1a2b3c4d","at":"2026-10-21T10:00:00.000Z","source":"pick","session":"…","transcript":"…","cwd":"…","domain":"example-ui",
@@ -142,13 +142,13 @@ A pick is the user's choice between options the agent showed them for one piece 
  "pick":"B, Featured shelf","notes":"the featured rod reads first on phone","reason":null,"status":"user","sheet":"raw/picks/2026-10-21-shop.png"}
 ```
 
-- `domain`: the domain the pick is for. A session in one domain gets it by default; one in several, such as a session at a monorepo root, must give it, and it must be one of the session's.
-- `project`: that domain's project root, its marker folder or path, by default. When the domain has several roots in the session, as at a monorepo root, give it: the full path, or a folder name that names one root alone. A confirmation takes its pick's domain and project; a replacement must give the same ones.
+- `project`: the project the pick holds for, and the key picks are read by: a domain's project root, its marker folder or path, or for a folder no domain reaches, the top of its git work tree, else the folder. When the session has several projects, as at a monorepo root, give it: the full path, or a folder name that names one alone. A confirmation takes its pick's project; a replacement must give the same one.
+- `domain`: a label for `decisions.md`, the project's domain when it has one alone, else `null`, listed under `## No domain`. Giving one of the session's domains narrows its projects to that domain's and sets the label.
 - `subject`: the piece of work, lowercase-kebab-case.
 - `status`: `user` when the user picked, `provisional` when the agent picked alone while they were away. `notes` is the user's words verbatim, so a provisional pick has none; `reason` is the agent's own. `tools/pick.mjs` refuses `notes`, on a pick or a confirmation, and a comment's `text` that the user didn't type in this session, and refuses both when the session has no transcript.
 - `replaces`: the id of the pick this one reverses. A provisional pick can replace only another provisional pick. `confirms`: the id of the provisional pick the user agreed with; the row repeats its question, options, pick and sheet, and its reason unless it gives one. Either one ends the earlier row's turn: a row is live until a later row names it, and only a live row can be named.
 - A comment row has `subject` and `text`, the user's words about the piece, and no options.
-- The `pick` tool called with `show` the subject, and `domain` and `project` when needed, returns the live picks and comments on the subject in that project, newest first, then the delivered rules of the domain and of every other domain whose project holds that one, each leaving out the topics in its `showSkipTopics` in `vault.config.json`. The rules it prints count as shown to the session. The builder runs it before building or reviewing the piece and pastes its output into the reviewer's prompt.
+- The `pick` tool called with `show` the subject, and `project` when needed, returns the live picks and comments on the subject in that project, newest first, whatever their domain, then the delivered rules of every domain whose project holds it, each leaving out the topics in its `showSkipTopics` in `vault.config.json`. The rules it prints count as shown to the session. The builder runs it before building or reviewing the piece and pastes its output into the reviewer's prompt.
 - A sheet, a `.png`, `.jpg`, `.jpeg` or `.webp` image or a file with derived text (one saved in `raw/refs/` and extracted), is copied into `raw/picks/`, refused over `picks.maxSheetBytes` (3 MB by default, in `vault.config.json`).
 - A provisional, replaced or confirmed pick backs no rule; propose from the live row instead.
 - `review.mjs status` lists provisional picks not yet confirmed. Lint warns on a `replaces` or `confirms` that names no row, and on a sheet that doesn't exist.

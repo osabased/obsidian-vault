@@ -51,7 +51,12 @@ function evidence(f, p) {
   const page = line(p, 'page', false);
   if (page && f.basis !== 'stated') refuse('page is only for basis stated.');
   if (page) return pageEvidence(page, line(p, 'quote'));
-  if (f.basis === 'pick') return pickEvidence(line(p, 'pick'), f.domain);
+  if (f.basis === 'pick') {
+    const e = pickEvidence(line(p, 'pick'));
+    // A pick holds for the project it was made in; the user alone takes it further. An offer was asked for when made.
+    if (!f.kept && !askedNow(f)) refuse("a pick holds for its own project, so it backs a rule only when the user asks for one: give their words asking, as they typed them in their latest message, as asked.");
+    return e;
+  }
   if (f.basis === 'failure') {
     const [error, fix, file] = ['error', 'fix', 'file'].map(name => line(p, name));
     return { kind: 'failure', said: error, fix, cite: `${file} · "${error}" · fixed by: ${fix}` };
@@ -115,12 +120,12 @@ function checkQuote(session, e, queued, newRule = false) {
 
 // A pick's label is the user's answer verbatim, and a comment row holds their words; either backs a rule on its own,
 // so the row's text is cited and nothing has to be typed again.
-function pickEvidence(id, domain) {
-  const row = pickRows().find(r => r.id === id);
+function pickEvidence(id) {
+  const rows = pickRows();
+  const row = rows.find(r => r.id === id);
   if (!row) refuse(`there's no row ${id} in raw/picks/.`);
-  if (row.domain && row.domain !== domain && domain !== 'global') refuse(`${id} was recorded in ${row.domain}, not ${domain}.`);
   // A reversed or confirmed pick no longer stands on its own, and a provisional one is the agent's choice, not the user's.
-  const by = laterRows(subjectRows()).get(id);
+  const by = laterRows(subjectRows(rows)).get(id);
   if (by?.how === 'replaces') refuse(`${id} was replaced by ${by.id}, so it no longer stands.`);
   if (by) refuse(`${id} was ${endedBy(by)}. Propose from that row.`);
   if (row.status === 'provisional') refuse(`${id} is provisional: an agent picked it, not the user. Propose from the row that confirms it.`);
@@ -486,9 +491,12 @@ const inboxRow = ({ f, e, at, session, sid, kept, queued, rules, change }) => no
 
 // The user undid a change these words made, so they don't make it again unless the user's latest message asks for it,
 // given as asked.
+// The user's words asking, given as asked, are in their latest message.
+const askedNow = f => Boolean(f.asked && inLatest(f.session, f.asked));
+
 function notUndone(key, f) {
   const undid = f.e ? undoneFrom(key, f.e) : null;
-  if (!undid || (f.asked && inLatest(f.session, f.asked))) return;
+  if (!undid || askedNow(f)) return;
   refuse(`the user undid \`${undid}\`, which changed ${key} from these same words. Propose it again only if the user asks, with their words asking as asked.`);
 }
 
@@ -874,7 +882,9 @@ export function proposeRule(sid, p, { kept = null, queueAs = null, mainWorktree 
   // Slugs compare in NFC, so a slug typed with combining accents names the same note as its composed spelling.
   const f = { ...baseOf(sid, session, p, opts), domain: line(p, 'domain').normalize('NFC'), slug: line(p, 'slug').normalize('NFC') };
   // A vault-only domain isn't offered, and the note's own check says why it takes no rule.
-  if (!domains.includes(f.domain) && !isVaultOnly(f.domain)) {
+  // A pick the user asks to take beyond its project may go to any domain.
+  const anywhere = p.basis === 'pick' && knownDomain(f.domain);
+  if (!domains.includes(f.domain) && !isVaultOnly(f.domain) && !anywhere) {
     refuse(`domain must be ${joinList(domains, 'or')}. For a rule that holds only in projects of a kind no domain covers, suggest a new domain to the user, and once they agree start it with the vault's \`domain\` tool.`);
   }
   const key = `${f.domain}/${f.slug}`;
