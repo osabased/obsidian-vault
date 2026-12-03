@@ -22,8 +22,8 @@ const row = (label, help) => ({ label, help });
 
 // One list drives --help and --schema. A pick, a confirmation and a comment are one flat list with text blocks between.
 const FIELDS = [
-  { name: 'project', type: 'string', help: ['optional when the session is in one project, which the row then takes; otherwise the project this is for,', 'as the full path or the folder name of one of the projects the refusal lists. A monorepo root has a project', "for each package. A folder no domain reaches is its git repository's project, or its own."] },
-  { name: 'domain', type: 'string', help: ['optional, one of the session\'s domains: picks only the projects in it, and labels the row with it'] },
+  { name: 'project', type: 'string', help: ['optional when the session is in one project, which the row then takes; otherwise the project this is for,', 'as the full path or the folder name of one of the projects the refusal lists. A monorepo root has a project', 'for each package.'] },
+  { name: 'domain', type: 'string', help: ['optional, one of the session\'s domains: narrows the projects to that domain\'s, and labels the row with it'] },
   { text: ['', 'A pick, when the user chose between options you showed them, or you chose alone while they were away:'] },
   { name: 'subject', type: 'string', help: ['the piece of work, lowercase-kebab-case, like shop or style-tile; reuse the one its earlier picks have'] },
   { name: 'question', type: 'string', help: ['the question the options answered, one line'] },

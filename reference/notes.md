@@ -133,7 +133,7 @@ What the source shows, by topic, in the agent's words.
 
 ## Picks
 
-A pick is the user's choice between options the agent showed them for one piece of work in a project, such as a screen's layout. It holds for that piece in that project; a rule comes from it only when the user asks, through `basis: pick` with their words in `asked`, to `global` or any domain. `tools/pick.mjs` writes the rows; `node tools/pick.mjs --help` lists the fields.
+A pick is the user's choice between options the agent showed them for one piece of work in a project, such as a screen's layout. It holds for that piece in that project; Take a pick beyond its project in `AGENTS.md` says when one backs a rule. `tools/pick.mjs` writes the rows; `node tools/pick.mjs --help` lists the fields.
 
 ```json
 {"id":"q-1a2b3c4d","at":"2026-10-21T10:00:00.000Z","source":"pick","session":"…","transcript":"…","cwd":"…","domain":"example-ui",
