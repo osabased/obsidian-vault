@@ -84,8 +84,8 @@ function sourcesNote(scope, derived) {
   return `Vault: ${plural(stale.size, 'source')} the ${joinList(named, 'and')} notes cite ${verb} been checked in ${plural(Math.min(...limits), 'day')}. Remind the user to run /lint in \`${toPosix(vaultPath())}\`, which refreshes them.`;
 }
 
-// A vault that never set when agents capture moved from offers to writes without a click, so the first session after says
-// so, once per vault. A vault with no log.md has never had a write to change, so it is marked told without a word.
+// A vault that sets no autonomy has agents write without a click, which the first session tells the user once per vault.
+// A vault with no log.md has never had a write, so it is marked told without a word.
 const TOLD_DEFAULT = () => statePath('told', 'autonomy-default');
 const TOLD_OFF = () => statePath('told', 'proposals-off');
 const markTold = (file = TOLD_DEFAULT()) => writeText(file, `${new Date().toISOString()}\n`);
@@ -100,9 +100,9 @@ function defaultNote() {
   return `Vault: agents now write ${rulesOn() ? 'rules, rule changes and new domains' : 'new domains'} at once, where they used to offer them first. Each write is listed in \`changes.md\`, and the vault's \`undo\` tool takes one back. Tell the user once, and that /vault ask brings the offers back.`;
 }
 
-// proposals: off used to let sessions write pages and keep a rule the user asked for; it now reads as capture manual,
-// which stops both outside the vault folder, so the first session after says so, once per vault. In one file autonomy
-// wins over proposals, at the top level and in each domain, and an off the other file overrides isn't heard of.
+// proposals: off reads as capture manual, which stops page writes and kept rules outside the vault folder, and the first
+// session tells the user once per vault. In one file autonomy wins over proposals, at the top level and in each domain,
+// and an off the other file overrides isn't heard of.
 function offNote() {
   const { shared, local } = configView();
   const off = level => level?.proposals === 'off' && !Object.hasOwn(level, 'autonomy');

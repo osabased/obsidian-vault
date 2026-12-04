@@ -376,11 +376,13 @@ const lastLint = () => readJsonSafe(vaultPath('.state', 'lint.json')) ?? {};
 const fileSize = file => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 
 // /lint's status step records how far errors.log went, so session start repeats the errors after that until the user
-// runs /lint again, and a session nobody reads can't use them up.
-export const lintRan = () => writeJson(vaultPath('.state', 'lint.json'), { at: new Date().toISOString(), errors: fileSize(errorsLog()) });
+// runs /lint again, and a session nobody reads can't use them up. The day's upkeep claim stays, so upkeep starts once a day.
+export const lintRan = () => withLock(statePath('lint.lock'), () => writeJson(vaultPath('.state', 'lint.json'), {
+  at: new Date().toISOString(), errors: fileSize(errorsLog()), ...(lastLint().nudged ? { nudged: lastLint().nudged } : {}),
+}));
 
 // /lint marks its end too, so the notes it changed itself don't count toward the next reminder.
-export const lintDone = () => writeJson(vaultPath('.state', 'lint.json'), { ...lastLint(), done: new Date().toISOString() });
+export const lintDone = () => withLock(statePath('lint.lock'), () => writeJson(vaultPath('.state', 'lint.json'), { ...lastLint(), done: new Date().toISOString() }));
 
 // Upkeep marks its end, which resets the reminder's clock like /lint, but not the errors /lint has seen: the hook-error
 // line stays until the user runs /lint.

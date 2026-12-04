@@ -1,9 +1,10 @@
 import { readJsonSafe, safeId, guarded } from './lib/vault.mjs';
 import { build } from './lib/build.mjs';
 import { undoChange, markSeen } from './lib/changes.mjs';
-import { UsageError, readInput, schemaOf, schemaArg, failure } from './lib/input.mjs';
+import { UsageError, readInput, schemaOf, schemaArg, failure, refuse } from './lib/input.mjs';
 import { currentSession, shortName } from './lib/agents.mjs';
 import { registry } from './lib/sessions.mjs';
+import { readCall } from './lib/calls.mjs';
 
 const USAGE = `usage: node tools/undo.mjs <id>
        node tools/undo.mjs --seen
@@ -52,8 +53,10 @@ try {
     process.exit(0);
   }
   const json = args[0] === '--json';
-  if (json && args.length > 2) throw new UsageError();
+  if (json && args.length > 3) throw new UsageError();
   const sid = json ? args[1] : undefined;
+  // A subagent's caller isn't the user, who alone takes back a change or marks changes seen.
+  if (json && args[2] && readCall(args[2])?.subagent) refuse("a subagent can't undo changes or mark them seen. Tell your caller which change to undo, for the user to ask.");
   const own = sid ? { id: sid, agent: readJsonSafe(registry(safeId(sid)))?.agent } : currentSession();
   console.log(run(json ? actionOf(readInput()) : actionOfArgs(args), own));
 } catch (e) {

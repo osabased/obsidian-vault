@@ -56,10 +56,11 @@ export function retirementsAsked(rows = queueRows()) {
   return new Set(rows.filter(r => !r.decides && r.kind === 'retire' && closed.get(r.id) !== 'kept').map(r => r.key));
 }
 
-export function queueEntry({ id, kind, why, unattended, from, session, entry, agent = null, domain, key, fields, text, quote, checked }) {
+export function queueEntry({ id, kind, why, unattended, from, session, entry, agent = null, domain, key, fields, text, quote, checked, asked = false }) {
   return {
     id, at: new Date().toISOString(), kind, why, unattended, from, session: String(session), agent: entry?.agent ?? agent,
     transcript: entry?.transcript ?? null, cwd: entry?.cwd ?? null, domain, key, fields, text, quote: quote ?? null, checked,
+    ...(asked ? { asked: true } : {}),
   };
 }
 
@@ -142,7 +143,7 @@ export function sweep(self, { waitMs = 5000 } = {}) {
         const file = shortName(o.session, entry?.agent ?? o.agent);
         added.set(file, [...(added.get(file) ?? []), queueEntry({
           id, kind: o.kind, why: reason, unattended, from: o.id, session: o.session, entry, agent: o.agent ?? null, domain, key: o.key, fields: o.fields,
-          text: plainText(o), quote: o.quote, checked: o.checked ?? (localDay(o.at) || today()),
+          text: plainText(o), quote: o.quote, checked: o.checked ?? (localDay(o.at) || today()), asked: o.asked === true,
         })]);
         ids.add(id);
       }

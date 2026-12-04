@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeVault, sessionId, userTurn, assistantTurn, offerOf, keepAllowed, editVault, denied, pageNote, ruleNote, prompt } from './fixture.mjs';
+import { makeVault, sessionId, userTurn, assistantTurn, offerOf, keepAllowed, editVault, denied, pageNote, ruleNote, prompt, recordedCall } from './fixture.mjs';
 
 // What agents change on their own is journaled in raw/changes/, listed in changes.md until the user marks it seen, and
 // undone by id.
@@ -354,4 +354,42 @@ test("undoing a domain waits for config.lock, which the autonomy and domain tool
   const u = await running;
   assert.equal(u.code, 0, u.stderr);
   assert.equal(JSON.parse(v.read('vault.local.json')).domains?.quill, undefined);
+});
+
+test('undoing one lint --fix that moved same-slug notes in two domains gives each its own line endings back', t => {
+  const v = makeVault(t, { domains: { zed: { title: 'Zed', topics: ['code', 'layout'], vaultOnly: true } }, topics: ['code', 'layout'] });
+  const crlf = `\uFEFF${pageNote({ domain: 'glim', topic: 'code', body: ['Glim body.'] }).replace(/\n/g, '\r\n')}`;
+  const lf = pageNote({ domain: 'zed', topic: 'code', body: ['Zed body.'] });
+  v.write('wiki/glim/layout/dup.md', crlf, { misplaced: true });
+  v.write('wiki/zed/layout/dup.md', lf, { misplaced: true });
+  assert.equal(v.run('lint.mjs', ['--fix']).code, 0);
+  const c = changes(v).find(r => r.kind === 'fix');
+  const u = undo(v, { id: c.id });
+  assert.equal(u.code, 0, u.stderr);
+  assert.equal(v.read('wiki/glim/layout/dup.md'), crlf);
+  assert.equal(v.read('wiki/zed/layout/dup.md'), lf);
+});
+
+test("a subagent can't undo a change or mark changes seen", t => {
+  const v = makeVault(t);
+  const sid = started(v, [QUOTE]);
+  assert.equal(v.propose(sid, rule()).code, 0);
+  const c = changes(v)[0];
+  for (const input of [{ id: c.id }, { seen: true }]) {
+    const r = v.run('undo.mjs', ['--json', sid, recordedCall(v, sid, { tool: 'undo', input, subagent: 'agent-1' })], { input });
+    assert.equal(r.code, 1, JSON.stringify(input));
+    assert.match(r.stderr, /a subagent can't undo changes or mark them seen/);
+  }
+  assert.ok(v.exists(RULE));
+  const own = v.run('undo.mjs', ['--json', sid, recordedCall(v, sid, { tool: 'undo', input: { id: c.id } })], { input: { id: c.id } });
+  assert.equal(own.code, 0, own.stderr);
+});
+
+test('a move into a domain whose rule changes ask first is offered, though the rule\'s own domain writes at once', t => {
+  const v = makeVault(t, { domains: { quill: { title: 'Quill', topics: ['code'], markers: ['quill.project'], autonomy: { capture: 'auto', askFirst: ['rule-changes'] } } } });
+  v.write('wiki/glim/code/the-thing.md', ruleNote({ keywords: ['thing'] }));
+  const out = v.propose(started(v, []), { change: 'move', key: 'glim/the-thing', domain: 'quill' });
+  assert.equal(out.code, 0, out.stderr);
+  assert.ok(offerOf(out.stdout), out.stdout);
+  assert.ok(v.exists('wiki/glim/code/the-thing.md') && !v.exists('wiki/quill/code/the-thing.md'));
 });

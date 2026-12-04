@@ -121,8 +121,8 @@ export function serve({ input, output, run }) {
   }
 
   async function callTool(params) {
-    const row = (await rowsOf(currentTools())).toolNamed(params.name);
-    if (!row) throw new RpcError(-32602, `No vault tool is named ${JSON.stringify(params.name)}.`);
+    const listed = (await rowsOf(currentTools())).toolNamed(params.name);
+    if (!listed) throw new RpcError(-32602, `No vault tool is named ${JSON.stringify(params.name)}.`);
     const a = clientOf(info);
     if (!a) return refused(UNLISTED);
     if (!atLeast(info.version, a.mcp.minVersion)) return refused(tooOld(info, a.mcp.minVersion));
@@ -132,9 +132,11 @@ export function serve({ input, output, run }) {
     if (!rec) return refused(NO_RECORD);
     // A subagent's thread isn't the session's, so only a call from the session's own thread is checked against it.
     const thread = a.mcp.thread(params._meta);
-    if (rec.tool !== row.name || (thread != null && rec.subagent == null && rec.session !== thread)) return refused(MISMATCH);
+    if (rec.tool !== listed.name || (thread != null && rec.subagent == null && rec.session !== thread)) return refused(MISMATCH);
     const entry = readJsonSafe(registry(safeId(rec.session)));
     const dir = inVaultFolder(entry?.cwd) ? vaultPath('tools') : currentTools();
+    // The list is the committed one, which has no session to tell, but a call runs its script with that script's own row.
+    const row = dir === currentTools() ? listed : (await rowsOf(dir)).toolNamed(params.name) ?? listed;
     // The client ran a marked call only once the user allowed it at its prompt.
     if (row.marked && markerFor(a, info.version)) {
       if (!sentMarked.has(row.name)) return refused(UNPROMPTED);

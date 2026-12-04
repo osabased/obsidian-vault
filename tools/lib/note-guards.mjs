@@ -8,6 +8,10 @@ import {
 
 const PAGE_PATH = /^wiki\/([^/]+)\/([^/]+)\/([^/]+)\.md$/i;
 
+// An edit that leaves a page less than this share of its length is more likely a slip than a choice.
+export const PAGE_KEEPS = 0.7;
+export const pageKept = (before, after) => after.trim().length / Math.max(1, before.trim().length);
+
 // A page goes in a folder of its domain, in a domain the session reaches unless it runs in the vault folder, under a key
 // no other note holds: two notes with one key are both left undelivered. The page's place, or why it can't go there.
 export function pagePlace(rel, { domains, vault, notes }) {

@@ -201,3 +201,22 @@ test('setting one field over a broken autonomy keeps only the held fields lint a
   assert.match(r.stdout, /\*\*Autonomy\*\* ask first for pages: sessions outside the vault folder capture nothing/);
   assert.deepEqual(lintErrors(v), []);
 });
+
+test('a proposals value that names an Object property asks first for everything, like any other value lint reports', t => {
+  for (const proposals of ['constructor', 'toString', '__proto__']) {
+    const v = vaultWith(t, { proposals });
+    assert.equal(outcome(v, started(v, SAID)), 'offered', proposals);
+  }
+});
+
+test('with nothing asking first, a proposed page change that cuts most of the page is an offer', t => {
+  const v = vaultWith(t, { autonomy: AUTO });
+  const rel = 'wiki/glim/code/code.md';
+  const long = pageNote({ body: ['Body.', '', ...Array.from({ length: 12 }, (_, i) => `Line ${i} of what we learned about widgets.`)] });
+  v.write(rel, long);
+  const sid = started(v, SAID);
+  const out = v.propose(sid, { page: rel, text: pageNote({ body: ['Body.'] }) });
+  assert.equal(out.code, 0, out.stderr);
+  assert.ok(offerOf(out.stdout), out.stdout);
+  assert.equal(v.read(rel), long);
+});

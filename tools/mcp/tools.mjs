@@ -8,7 +8,7 @@ export const TOOLS = [
   { name: 'domain', script: 'domain.mjs', argv: (sid, call) => [sid, call] },
   { name: 'pick', script: 'pick.mjs', argv: sid => [sid] },
   { name: 'log', script: 'log.mjs', argv: sid => ['--json', sid] },
-  { name: 'undo', script: 'undo.mjs', argv: sid => ['--json', sid] },
+  { name: 'undo', script: 'undo.mjs', argv: (sid, call) => ['--json', sid, call] },
   { name: 'search', script: 'search.mjs', argv: () => ['--json'], readOnly: true },
   { name: 'status', script: 'status.mjs', argv: sid => [sid], readOnly: true },
 ];

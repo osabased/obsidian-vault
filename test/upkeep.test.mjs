@@ -191,3 +191,13 @@ test("a session whose output budget leaves out the upkeep line claims no upkeep,
   assert.deepEqual(lintLines(v), []);
   assert.equal(JSON.parse(v.read('.state/lint.json')).nudged, undefined);
 });
+
+test("/lint's status step keeps the day's upkeep claim, so upkeep starts once a day", t => {
+  const v = makeVault(t);
+  overdue(v);
+  const claimed = JSON.parse(v.read('.state/lint.json'));
+  v.write('.state/lint.json', `${JSON.stringify({ ...claimed, nudged: new Date().toLocaleDateString('en-CA') })}\n`);
+  const nudged = JSON.parse(v.read('.state/lint.json')).nudged;
+  assert.equal(v.run('review.mjs', ['status']).code, 0);
+  assert.equal(JSON.parse(v.read('.state/lint.json')).nudged, nudged);
+});

@@ -157,8 +157,9 @@ export function undoChange(id, { sid, name }) {
       f.without = row.kind === 'domain' ? withoutDomain(f, row.key) : null;
       if (f.without === null) refuse(`${f.rel} changed since \`${id}\`, so undoing it would lose the newer text. Leave it, or change it back by hand.`);
     }
-    const base = rel => rel.slice(rel.lastIndexOf('/') + 1);
-    const movedTo = f => now.find(g => g.before === null && base(g.rel) === base(f.rel) && fs.existsSync(g.abs));
+    // A note moves within its domain, and a slug is used once in a domain.
+    const noteKey = rel => `${rel.split('/')[1]}/${rel.slice(rel.lastIndexOf('/') + 1)}`;
+    const movedTo = f => now.find(g => g.before === null && noteKey(g.rel) === noteKey(f.rel) && fs.existsSync(g.abs));
     // A file the change made goes last, so a note moved back can still take its layout and day from it.
     for (const f of [...now.filter(g => g.before !== null || g.without), ...now.filter(g => g.before === null && !g.without)]) {
       if (f.without) {

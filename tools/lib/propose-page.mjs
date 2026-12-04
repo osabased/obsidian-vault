@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { vaultPath, writeSettled, appendLog, config, plainText, plainLayout, restore, inside } from './vault.mjs';
 import { PAGE_WHERE, parseNote, noteErrors, noteLinks, vaultFile, joinList, loadNotes, rulePath, isOpen, QUOTED } from './rules.mjs';
-import { userNoteGuard, pagePlace, placeProblem } from './note-guards.mjs';
+import { userNoteGuard, pagePlace, placeProblem, PAGE_KEEPS, pageKept } from './note-guards.mjs';
 import { lintLinks, linkIndex, markdownFiles } from './lint.mjs';
 import { openOffers } from './offers.mjs';
 import { entryOf } from './queue.mjs';
@@ -205,9 +205,10 @@ export function pageChange(p, { sid, domains, vault, kept, queued = null, base: 
   if (err) refuse(`${err}.`);
   const link = newLinkProblem(n, was, notes, sid);
   if (link) refuse(`${rel} ${link}.`);
-  // The user agrees to a page they closed, or to losing their words, through the offer whatever the setting.
+  // The user agrees to a page they closed, to losing their words, or to a cut of most of a page, through the offer
+  // whatever the setting.
   const stays = new Set(quotedLines(n));
-  const waits = (was?.type === 'page' && !isOpen(was)) || (was !== null && quotedLines(was).some(l => !stays.has(l)));
+  const waits = (was?.type === 'page' && (!isOpen(was) || pageKept(before, after) < PAGE_KEEPS)) || (was !== null && quotedLines(was).some(l => !stays.has(l)));
   return { rel, key, domain, file, text: after, base, layout, waits, lines: offerLines(rel, before, after, was?.type === 'page' && !isOpen(was) && isOpen(n)) };
 }
 

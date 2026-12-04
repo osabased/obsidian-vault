@@ -6,7 +6,7 @@ import { routesOf, routesFor } from '../reach.mjs';
 import {
   keyOf, loadNotes, loadNotesAsync, settledNotes, liveRules, livePages, deliverable, deliveryFor, byFit, ruleLine, rulePointer, pageLine, fitContext, cmp, clip, QUOTED, isMap, wroteByUser, isOpen,
 } from '../rules.mjs';
-import { usersOwn, userNoteGuard, ruleChange, changeOf, frontmatter, pageProblem } from '../note-guards.mjs';
+import { usersOwn, userNoteGuard, ruleChange, changeOf, frontmatter, pageProblem, PAGE_KEEPS, pageKept } from '../note-guards.mjs';
 import { matchTarget, targetNames, specificity, bySpecificity } from '../glob.mjs';
 import { matcher, fileScope, fires, dueRules, gatedFile } from '../scope.mjs';
 import { extension } from '../ext.mjs';
@@ -113,8 +113,6 @@ function wikiGuard(rel, c, inVault, event, cwd) {
 const quotedLines = n => n.body.split(/^## /m).slice(1).filter(s => QUOTED.includes(s.split('\n')[0].trim().toLowerCase()))
   .flatMap(s => s.split('\n').slice(1).map(l => l.trim()).filter(Boolean));
 
-const PAGE_KEEPS = 0.7;
-
 // Notes are rewritten in place, so an edit that drops the user's words or most of a page is more likely a slip than a
 // choice. The same edit sent again goes through, for when the user asked for it.
 function noteGuard(event, rel, c, inVault) {
@@ -137,7 +135,7 @@ function noteGuard(event, rel, c, inVault) {
     why.push(...lines, 'Lines under ## You said and ## Evidence stay as written. Add a line instead.');
   }
   if (was.type === 'page') {
-    const ratio = after.trim().length / Math.max(1, before.trim().length);
+    const ratio = pageKept(before, after);
     if (ratio < PAGE_KEEPS) why.push(`This edit cuts ${rel} to ${Math.round(ratio * 100)}% of its length. Add to the page or fix it in place instead.`);
   }
   if (!why.length || !mark('notes', event.session, agentKey(event, `${rel.toLowerCase()}|${shortHash(after)}`))) return null;

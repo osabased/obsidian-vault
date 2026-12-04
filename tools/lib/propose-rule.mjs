@@ -53,8 +53,9 @@ function evidence(f, p) {
   if (page) return pageEvidence(page, line(p, 'quote'));
   if (f.basis === 'pick') {
     const e = pickEvidence(line(p, 'pick'));
-    // A pick holds for the project it was made in; the user alone takes it further. An offer was asked for when made.
-    if (!f.kept && !askedNow(f)) refuse("a pick holds for its own project, so it backs a rule only when the user asks for one: give their words asking, as they typed them in their latest message, as asked.");
+    // A pick holds for the project it was made in; the user alone takes it further. An offer, and a queue entry made from
+    // one, was asked for when made.
+    if (!f.kept && !f.queuedAsked && !askedNow(f)) refuse("a pick holds for its own project, so it backs a rule only when the user asks for one: give their words asking, as they typed them in their latest message, as asked.");
     return e;
   }
   if (f.basis === 'failure') {
@@ -569,7 +570,7 @@ const baseOf = (sid, session, p, { kept, queueAs, queued }) => {
   if (typeof hold !== 'boolean') refuse('hold must be true or false.');
   // folder is where the session started, which decides how it proposes; here is where it is now, as /vault status reads it.
   const here = session.last_cwd ?? session.reach?.cwd ?? session.cwd;
-  return { sid, name: shortName(sid, session.agent), session, folder: session.cwd, here, asked, kept, queueAs, queued: queued?.id ?? null, hold };
+  return { sid, name: shortName(sid, session.agent), session, folder: session.cwd, here, asked, kept, queueAs, queued: queued?.id ?? null, queuedAsked: queued?.asked === true, hold };
 };
 
 // The rebuild takes seconds at thousands of notes, so it runs after the lock is released rather than hold up the other
@@ -655,12 +656,14 @@ function offerFields(p, queued) {
 // What follows a retirement or a move: it is written, or returned as an offer. Neither takes evidence, so neither is
 // recorded in raw/inbox/; keep records the user's agreement on the offer, and log.md the change. The notes are read once
 // under the lock, for the check and the write.
-function changeNote(sid, session, p, opts, { kind, check, lines, write }) {
+// A move takes the rule into the domain it names, so it writes at once only where that domain's setting would too.
+function changeNote(sid, session, p, opts, { kind, check, lines, write, to = null }) {
   const f = { ...baseOf(sid, session, p, opts), day: opts.kept?.day || today() };
   const out = locked(f, opts.queued, session, done => {
     const notes = loadNotes();
     const rule = check(notes);
-    const offer = consent(f, rule.domain, kind, rule.key, lines(rule));
+    const offerOnly = to !== null && !writesAtOnce(to, capabilityOf(kind), { subagent: Boolean(f.queueAs?.writes) });
+    const offer = consent(f, rule.domain, kind, rule.key, lines(rule), { offerOnly });
     return offer ? { offer } : done(write(rule, f, notes));
   });
   return settle(f, session, out, { fields: offerFields(p, opts.queued), quote: null, queued: opts.queued, noun: `rule ${kind === 'move' ? 'move' : 'retirement'}` });
@@ -767,7 +770,7 @@ function move(sid, session, p, opts) {
     return rule;
   };
   return changeNote(sid, session, p, opts, {
-    kind: 'move', check,
+    kind: 'move', check, to,
     lines: rule => [`**Move this rule?** ${key} to ${next}: ${ruleText(rule)}`],
     write(rule, f, notes) {
       const resolve = resolver(notes);

@@ -186,3 +186,18 @@ test('a pick rule the user undid can be proposed again when they ask', t => {
   assert.equal(again.code, 0, again.stderr);
   assert.ok(v.exists('wiki/glim/code/roomy.md'));
 });
+
+test('a pick offer the sweep queued is offered again from the queue without the ask typed again', t => {
+  const v = vault(t, { config: { proposals: 'ask' } });
+  assert.equal(pick(v, started(v), comment()).code, 0);
+  const [row] = rows(v);
+  const a = started(v, v.project, [SAID, ASK]);
+  const o = offerOf(v.propose(a, pickRule(row.id, 'glim', 'roomy', { asked: ASK })).stdout);
+  assert.ok(o, 'offered under ask');
+  const entry = JSON.parse(v.read(`.state/sessions/${a}.json`));
+  v.write(`.state/sessions/${a}.json`, JSON.stringify({ ...entry, last_seen: new Date(Date.now() - 13 * 3600e3).toISOString() }));
+  const b = started(v, v.root, ['walk the queue']);
+  const again = v.propose(b, { queued: `u-${o.id.slice(2)}` });
+  assert.equal(again.code, 0, again.stderr);
+  assert.ok(offerOf(again.stdout), again.stdout);
+});

@@ -301,7 +301,7 @@ export function autonomyProblem(x) {
 function levelAutonomy(level) {
   if (!isMap(level)) return {};
   if (Object.hasOwn(level, 'autonomy')) return autonomyProblem(level.autonomy) ? ASK_ALL : level.autonomy;
-  if (Object.hasOwn(level, 'proposals')) return ALIASES[level.proposals] ?? ASK_ALL;
+  if (Object.hasOwn(level, 'proposals')) return Object.hasOwn(ALIASES, level.proposals) ? ALIASES[level.proposals] : ASK_ALL;
   return {};
 }
 
