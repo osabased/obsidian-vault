@@ -112,7 +112,7 @@ What the source shows, by topic, in the agent's words.
 - `## Agent's reading`: source pages, the agent's description. It backs no new rule; a reword on `basis: reading` may draw on it, and the rule's note labels it as the agent's.
 - `## Rules`: the rules the page draws on. A source page's rules link back under their `## Examples`. A topic page may have none.
 - The other pages' bodies are free: write what a session working on the topic should know.
-- Cite each claim a source backs with a footnote that names the source: a file under `raw/` or a URL, then its date when it has one. A source page's own source needs none. `index.md` counts the sources a page's footnotes name and the source pages it links. Lint warns on a footnote that names neither, a citation with no footnote, and a footnote nothing cites.
+- Cite each claim a source backs with a footnote that names the source: a file under `raw/` or a URL, then its date when it has one. A source page's own source needs none. A claim no saved source backs takes a trust label in its footnote instead, in lowercase: `measured <date> · <how>`, `rule of thumb` or `unverified`. A label names no source, so it backs no rule. `index.md` counts the sources a page's footnotes name and the source pages it links, and the claims that cite a measured label. Lint warns on a footnote that is neither a source nor a label, a citation with no footnote, a footnote nothing cites, and a measured label without its how, and errors on one without its date.
 
   ```markdown
   The tab bar packs six tabs into the top strip.[^1] A flex container spaces them with its `gap`.[^2]

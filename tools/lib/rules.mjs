@@ -937,22 +937,49 @@ export function relink(rel, picks, note) {
 }
 
 // A footnote's target is a file under raw/ or a URL, in backticks or not, then ` · ` and its date when it has one.
-// It may end in a #locator, which fragment holds without the #, or null when the target has none.
+// It may end in a #locator, which fragment holds without the #, or null when the target has none. A footnote may give a
+// trust label instead, which names no source, so it goes in labels rather than defs: { id, kind, day, how } with kind
+// measured, rule of thumb or unverified. Labels are read in lowercase only, so each is spelled one way.
 // Definitions are read with inline code kept, so a target in backticks survives. A citation may sit before a colon,
 // so only a definition's own [^id]: at the start of its line is left out of the citations.
+export const CITATION = /\[\^([^\]\s]+)\]/g;
+const footnotesOf = new WeakMap();
 export function footnotes(n) {
-  const defs = [...proseBody(n).matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)].map(m => {
+  if (footnotesOf.has(n)) return footnotesOf.get(n);
+  const defs = [];
+  const labels = [];
+  for (const m of proseBody(n).matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)) {
+    const label = trustLabel(m[2]);
+    if (label) {
+      labels.push({ id: m[1], ...label });
+      continue;
+    }
     const raw = m[2].split(' · ')[0].trim();
     const target = raw.replace(/^`([^`]*)`$/, '$1');
     const hash = target.indexOf('#');
-    return {
+    defs.push({
       id: m[1], target, raw, at: m.index + m[0].length - m[2].length,
       base: hash < 0 ? target : target.slice(0, hash), fragment: hash < 0 ? null : target.slice(hash + 1),
-    };
-  });
-  const cited = new Set([...unquoted(n).replace(/^\[\^[^\]\s]+\]:/gm, '').matchAll(/\[\^([^\]\s]+)\]/g)].map(m => m[1]));
-  return { defs, cited };
+    });
+  }
+  const citations = [...unquoted(n).replace(/^\[\^[^\]\s]+\]:/gm, '').matchAll(CITATION)].map(m => m[1]);
+  footnotesOf.set(n, { defs, labels, cited: new Set(citations), citations });
+  return footnotesOf.get(n);
 }
+
+function trustLabel(text) {
+  const [head, ...rest] = text.split(' · ').map(s => s.trim());
+  if (head === 'rule of thumb' || head === 'unverified') return { kind: head, day: null, how: null };
+  // A footnote that goes on in words after measured names its source in them, so only one word may follow: the date.
+  const m = /^measured(?:\s+(\S+))?$/.exec(head);
+  if (!m) return null;
+  return { kind: 'measured', day: m[1] ?? null, how: rest.join(' · ') || null };
+}
+
+// A measured label counts, and shows, only with a date.
+export const validLabel = l => l.kind !== 'measured' || validDay(l.day);
+
+export const labelText = l => (l.kind === 'measured' ? ['measured', l.day, l.how && `· ${l.how}`].filter(Boolean).join(' ') : l.kind);
 
 // A file whose name holds a # is taken whole, so only a target that names no such file is split at it. A caller that
 // locates many footnotes passes a memo of rawFile, since each lookup costs a realpath.
@@ -1054,7 +1081,11 @@ function drawsOn(notes, resolve) {
   return n => {
     if (isSourcePage(n)) return '';
     const count = cited(n).sources.size;
-    return ` · ${count ? plural(count, 'source') : 'no sources'}`;
+    // Measured claims are the citations of measured labels, so one footnote cited by two sentences counts twice.
+    const { labels, citations } = footnotes(n);
+    const ids = new Set(labels.filter(l => l.kind === 'measured' && validLabel(l)).map(l => l.id));
+    const measured = citations.filter(id => ids.has(id)).length;
+    return ` · ${[count && plural(count, 'source'), measured && `${measured} measured`].filter(Boolean).join(' · ') || 'no sources'}`;
   };
 }
 

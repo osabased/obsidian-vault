@@ -224,7 +224,7 @@ test('a footnote may cite a line range inside a bundle by its path', async t => 
   v.write('wiki/glim/lines.md', cite('raw/refs/lib/src/main.c#L1-L3', 'raw/refs/lib/src/main.c#L2-L9', 'raw/refs/lib/src/gone.c#L1'));
   assert.deepEqual(await footnoteMsgs(v), [
     'footnote [^2] cites lines 2-9 of raw/refs/lib/src/main.c, which has 3 lines',
-    'footnote [^3] names raw/refs/lib/src/gone.c#L1. Cite a URL or a file under raw/ that exists',
+    'footnote [^3] names raw/refs/lib/src/gone.c#L1. Cite a URL or a file under raw/ that exists, or give a label: measured <date> · <how>, rule of thumb or unverified',
   ]);
 });
 

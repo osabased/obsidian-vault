@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { vaultPath, toPosix, filesIn } from './lib/vault.mjs';
-import { loadNotes, undelivered, isRetired, kindLabel, normTopic, clip, cmp, PAGE_KINDS } from './lib/rules.mjs';
+import { loadNotes, undelivered, isRetired, kindLabel, normTopic, clip, cmp, PAGE_KINDS, footnotes, labelText, validLabel, CITATION } from './lib/rules.mjs';
 import { parse } from './lib/frontmatter.mjs';
 import { sourceTexts } from './lib/quotes.mjs';
 import { UsageError, failure, readInput, schemaOf, schemaArg } from './lib/input.mjs';
@@ -85,6 +85,7 @@ const label = n => (n.type === 'rule' ? (n.kind === 'knowledge' ? 'knowledge rul
 // section.
 const noteDoc = n => ({
   key: n.key, rel: n.rel, body: n.body, topic: n.topic, label: label(n), why: undelivered(n),
+  labels: new Map(footnotes(n).labels.filter(validLabel).map(l => [l.id, labelText(l)])),
   line: n.type === 'rule' ? (n.do ? `Do: ${clip(n.do, 150)}` : '') : clip(n.summary, 150),
   ...bag([
     [3, [n.slug.replace(/-/g, ' '), ...(n.keywords ?? [])].join(' ')], [2, [n.summary, n.topic, n.do, n.not, n.because].join(' ')],
@@ -104,19 +105,33 @@ function rawDocs() {
   });
 }
 
-// The sentence that holds the most of the words, unless its words only repeat the line shown above it.
-function snippet(body, terms, shown) {
+// The sentence that holds the most of the words, unless its words only repeat the line shown above it. A citation of a
+// trust label shows the label, so the reader can tell a measured claim from an unverified one.
+function snippet(body, terms, shown, labels = new Map()) {
   const seen = ` ${words(shown).join(' ')} `;
   let best = '';
   let most = 0;
-  for (const s of body.split(/\r?\n|(?<=[.!?])\s+/)) {
-    const text = s.trim().replace(/^(?:[-*+>]|#+|\d+\.)\s+/, '');
-    const ws = words(text);
-    if (!ws.length || seen.includes(` ${ws.join(' ')} `)) continue;
-    const n = new Set(ws.filter(w => terms.includes(w))).size;
-    if (n > most) [best, most] = [text, n];
+  let coded = false;
+  let fenced = false;
+  // A citation may follow a sentence's full stop, so a sentence ends after it.
+  for (const line of body.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    for (const s of line.split(/(?<=[.!?](?:\[\^[^\]\s]+\])*)\s+/)) {
+      const text = s.trim().replace(/^(?:[-*+>]|#+|\d+\.)\s+/, '');
+      const ws = words(text);
+      if (!ws.length || seen.includes(` ${ws.join(' ')} `)) continue;
+      const n = new Set(ws.filter(w => terms.includes(w))).size;
+      if (n > most) [best, most, coded] = [text, n, fenced || /^\s*(```|~~~)/.test(line)];
+    }
   }
-  return best && clip(best, 160);
+  // A footnote's own line already gives its label, and a [^id] in code cites nothing. Code is blanked in place, so a
+  // citation's offsets hold in the sentence. The sentence is clipped before its labels go in, so a long one keeps them.
+  const prose = coded || /^\[\^[^\]\s]+\]:/.test(best) ? '' : best.replace(/`[^`]*`/g, m => ' '.repeat(m.length));
+  const found = [...prose.matchAll(CITATION)].filter(m => labels.has(m[1]));
+  let text = best;
+  for (const m of found.toReversed()) text = text.slice(0, m.index) + text.slice(m.index + m[0].length);
+  const cites = new Set(found.map(m => m[1]));
+  return best && `${clip(text, 160)}${[...cites].map(id => ` (${labels.get(id)})`).join('')}`;
 }
 
 function fits(n, kind) {
@@ -135,7 +150,7 @@ function search(query, o) {
   const hits = terms.length ? rank([...notes.map(noteDoc), ...(o.raw && !filtered ? rawDocs() : [])], terms) : [];
   if (!hits.length) return `No notes${o.raw ? ' or files under raw/refs/' : ''} match "${query}".`;
   const out = hits.slice(0, limit).flatMap((h, i) => {
-    const snip = snippet(h.body, terms, h.line);
+    const snip = snippet(h.body, terms, h.line, h.labels);
     return [
       `${i + 1}. ${h.key} · ${h.label}${h.topic ? ` · topic ${h.topic}` : ''}${h.why ? ` · not delivered: ${h.why}` : ''}`,
       ...(h.line ? [`   ${h.line}`] : []),

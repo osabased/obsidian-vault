@@ -64,7 +64,7 @@ test('lint warns on a footnote that names no source, one cited but never written
   const found = await lintFound(v, /\[\^/);
   assert.deepEqual(found.map(f => f.msg).sort(), [
     'cites [^gone], which has no footnote',
-    'footnote [^3] names raw/refs/missing.png. Cite a URL or a file under raw/ that exists',
+    'footnote [^3] names raw/refs/missing.png. Cite a URL or a file under raw/ that exists, or give a label: measured <date> · <how>, rule of thumb or unverified',
     'footnote [^4] names ./raw/refs/shop.png. Write it as raw/refs/shop.png, the path from the vault root',
     'footnote [^spare] is never cited',
   ]);

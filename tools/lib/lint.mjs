@@ -7,7 +7,7 @@ import {
 } from './vault.mjs';
 import { editsFile, sentToHook, hookMatchers, listedAgents, typedFor, hasAgent, AGENT_NAME } from './agents.mjs';
 import {
-  vaultFile, loadNotes, noteErrors, ruleText, ruleTextParts, liveRules, knownDomain, alwaysSize, isUrl, validDay, normTopic, topicError, topicNotes, rawFile, toKey, resolver, linksUnder, noteLinks, byTopic, isTopicPage, isSourcePage, PAGE_KINDS, joinList,
+  vaultFile, loadNotes, noteErrors, ruleText, ruleTextParts, liveRules, knownDomain, alwaysSize, isUrl, validDay, validLabel, normTopic, topicError, topicNotes, rawFile, toKey, resolver, linksUnder, noteLinks, byTopic, isTopicPage, isSourcePage, PAGE_KINDS, joinList,
   hasSection, sectionLines, footnotes, youSaid, linkedKeys, clip, citedSources, evidenceQuotes, keyOf, noteFolder, notePlace, KEBAB, linkTo, maxChars, bundleOf, locate,
   filled, isMap, sourceItem, escapeRegExp, authoredByUser, rebase, diskRel, parseNote, isUserPage, parsedFile, notTextError, manifestNames, isRetired, packageId, editBody, relink, comparedKeys, PACKAGE_SHAPE, notesByKey,
 } from './rules.mjs';
@@ -497,7 +497,12 @@ function lintOrphans(notes, resolve, add) {
 
 // A locator is checked against the source only when the source can say: lines in a text file, pages and times in derived text.
 function lintFootnotes(n, { lines, anchors }, add) {
-  const { defs, cited } = footnotes(n);
+  const { defs, labels, cited } = footnotes(n);
+  for (const l of labels) {
+    if (!cited.has(l.id)) add('warn', n.rel, `footnote [^${l.id}] is never cited`);
+    if (!validLabel(l)) add('error', n.rel, `footnote [^${l.id}] is a measured label ${l.day ? `whose date ${l.day} isn't a day` : 'without its date'}. Write it as measured <YYYY-MM-DD> · <how it was measured>`);
+    else if (l.kind === 'measured' && !l.how) add('warn', n.rel, `footnote [^${l.id}] is a measured label without how it was measured. Add it: measured ${l.day} · <how>`);
+  }
   for (const d of defs) {
     const { id, target } = d;
     const { base, fragment } = locate(d);
@@ -509,7 +514,7 @@ function lintFootnotes(n, { lines, anchors }, add) {
     }
     const rel = rawFile(base) ?? bundleOf(base);
     if (!rel) {
-      add('warn', n.rel, `footnote [^${id}] names ${target || 'nothing'}. Cite a URL or a file under raw/ that exists`);
+      add('warn', n.rel, `footnote [^${id}] names ${target || 'nothing'}. Cite a URL or a file under raw/ that exists, or give a label: measured <date> · <how>, rule of thumb or unverified`);
       continue;
     }
     if (rel !== base) add('warn', n.rel, `footnote [^${id}] names ${target}. Write it as ${rel}${fragment === null ? '' : `#${fragment}`}, the path from the vault root`, refootnote(n.rel, id, target, base, rel));
@@ -528,7 +533,7 @@ function lintFootnotes(n, { lines, anchors }, add) {
       if (found && !found.times.has(locator.start)) add('warn', n.rel, `footnote [^${id}] cites ${clockTime(locator.start)} of ${rel}, and its derived text has no [t=${clockTime(locator.start)}]`);
     }
   }
-  const written = new Set(defs.map(d => d.id));
+  const written = new Set([...defs, ...labels].map(d => d.id));
   for (const id of cited) if (!written.has(id)) add('warn', n.rel, `cites [^${id}], which has no footnote`);
 }
 
