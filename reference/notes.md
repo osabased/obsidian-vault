@@ -110,7 +110,7 @@ What the source shows, by topic, in the agent's words.
 - A source page has `## You said`, `## Agent's reading` and `## Rules`, and a topic page `## Rules`, even when one is empty. Lint warns on a missing one.
 - `## You said`: source pages, the user's exact words about the source, one line each with the date and the session's short name. Empty when they said nothing. Lint warns on a line in another form, and on a line whose quote isn't in what the user typed in that session. A line whose session is no longer registered, or whose transcript is gone, can't be checked, and lint counts it in its tally of such quotes (see Evidence in `AGENTS.md`).
 - `## Agent's reading`: source pages, the agent's description. It backs no new rule; a reword on `basis: reading` may draw on it, and the rule's note labels it as the agent's.
-- `## Rules`: the rules the page draws on. A source page's rules link back under their `## Examples`. A topic page may have none yet, which says no taste is captured on its topic.
+- `## Rules`: the rules the page draws on. A source page's rules link back under their `## Examples`. A topic page may have none.
 - The other pages' bodies are free: write what a session working on the topic should know.
 - Cite each claim a source backs with a footnote that names the source: a file under `raw/` or a URL, then its date when it has one. A source page's own source needs none. `index.md` counts the sources a page's footnotes name and the source pages it links. Lint warns on a footnote that names neither, a citation with no footnote, and a footnote nothing cites.
 

@@ -1,6 +1,6 @@
 ---
 name: ingest
-description: "Take in a source with the user, or with `/ingest batch` every file in raw/refs/ no source page names yet. Each becomes a source page and updates to the pages it touches; what the user says and the source's dated facts become rules."
+description: "Take in a source with the user, or with `/ingest batch` every file in raw/refs/ no source page names yet. Each becomes a source page and updates to the pages it touches; with rules on, the dated facts the user keeps become rules."
 disable-model-invocation: true
 argument-hint: "[file | URL | batch]"
 ---
@@ -19,7 +19,6 @@ Work in the vault root. `reference/notes.md` has the page and rule formats. With
    Then read it in full, a binary in its derived text, and an image with none by viewing the image itself, which backs the source page but no rule (step 5).
 3. **Discuss** the main points with the user, a line or two per topic of the domain (the `propose` tool's schema lists the ones its rules and pages have and the ones it lists), labelled as your reading.
    - Name each **new fact** in it, a dated fact your training gets wrong or doesn't know, with its date, and ask which to keep as rules.
-   - Ask what they like and dislike in it and why, and wait for the answer.
    - How-tos (steps, setup, API usage) belong in the project's skills, such as an `example-ui-*` skill for `example-ui`: tell the user so.
 4. **Write the source page** `wiki/<domain>/sources/source-<slug>.md`, `kind: source`, with `source` the file in `raw/refs/`, `source_date` the day it was published or last updated, the topic it's mostly about and a one-line summary. Put their words verbatim under `## You said`, and your reading under `## Agent's reading`, quoting each new fact in the source's words. `## You said` stays an empty heading if they said nothing about it, and `## Rules` until step 7. Its domain is the one whose topics the source fits, or `global` if it fits every project. For a source that fits neither, offer the user a new domain in your reply: a name, a title, its topics, and `vaultOnly: true` when it will hold pages only, or the file that marks its projects. Once they agree, call the vault's `domain` tool (its schema lists the fields) and do what it returns, then write the page in it; if they decline, use `global`.
 5. **Propose rules**, the clearest first, with the vault's `propose` tool (its schema lists the fields).
@@ -38,7 +37,7 @@ Work in the vault root. `reference/notes.md` has the page and rule formats. With
    - Link the source page from the page of the topic it is mostly about, and the new rules under the topic page's `## Rules`. Set `updated` to today on every page you change.
 7. **Link and log.** Link each rule you proposed under the source page's `## Rules`, and the source page under the rule note's `## Examples`. Call the vault's `log` tool once with `ingest` the source and `pages` every page you wrote or changed, then run `node tools/lint.mjs --fix`, and fix any errors it leaves.
 
-Done when the source page holds their words, each preference they stated is a taste or practice rule, each dated fact they kept is a knowledge rule, every page the source bears on reflects it with a footnote, and lint shows no errors.
+Done when the source page holds their words, each dated fact they kept and each rule they asked for is proposed, every page the source bears on reflects it with a footnote, and lint shows no errors.
 
 ## Batch
 

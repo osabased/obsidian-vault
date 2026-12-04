@@ -1,6 +1,6 @@
 # obsidian-vault
 
-An Obsidian vault that an agent keeps, after Andrej Karpathy's [LLM wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) pattern. You collect sources and say what you think of them; the agent writes and maintains the wiki; you read and edit it in Obsidian. The agent also learns from you as it works: when you correct it, it keeps the correction as a rule, and hooks bring the rule back in later sessions.
+An Obsidian vault that an agent keeps, after Andrej Karpathy's [LLM wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) pattern. You collect sources and measurements; the agent writes and maintains the wiki; you read and edit it in Obsidian. If you turn rules on, the agent also learns from you as it works: when you correct it, it keeps the correction as a rule, and hooks bring the rule back in later sessions.
 
 ## What's in it
 
