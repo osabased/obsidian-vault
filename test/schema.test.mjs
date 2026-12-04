@@ -21,7 +21,7 @@ test('a page needs a kind from the list, and only a topic page is a topic page',
   v.write('wiki/glim/no-kind.md', page({ kind: null, topic: 'drafts' }));
   v.write('wiki/glim/rule-kind.md', page({ kind: 'taste' }));
   v.write('wiki/glim/listed-kind.md', page({ kind: null, extra: ['kind:', '  - concept'] }));
-  const unkinded = 'a page needs kind: topic, concept, entity, synthesis or source';
+  const unkinded = 'a page needs kind: topic, concept, entity, guide, synthesis or source';
   assert.deepEqual((await lintFound(v, /kind/)).map(f => [f.level, f.file, f.msg]), [
     ['warn', 'wiki/glim/no-kind.md', unkinded],
     ['warn', 'wiki/glim/rule-kind.md', unkinded],

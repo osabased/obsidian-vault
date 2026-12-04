@@ -21,7 +21,8 @@ Turn what this session learned into vault knowledge a later session can use. The
    - a preference or correction of the user's that an agent would breach unless told: a taste or practice rule, quoting their words;
    - a fix, or a dated source's fact your training gets wrong, where getting it wrong would be silent or costly: a knowledge rule, basis `failure` or `source`;
    - understanding, what you saw or generalized, and the background a rule's one line leaves out: a page. Extend the page on its subject if there is one, or start a concept, entity or synthesis page, one subject to a page;
-   - steps an agent follows: the skill they belong in;
+   - steps for building something in the domain: a guide page;
+   - steps an agent runs on a trigger: the skill they belong in;
    - a fact about this project, such as how it builds or where its files live: the session's auto memory, or a line for the project's `CLAUDE.md`;
    - friction with the tools or the workflow: name it in your report;
    - covered: a rule the user's words here restate takes them as evidence, through `propose` with `repeats`; anything else covered needs nothing.

@@ -17,7 +17,7 @@ const PREFERENCE_BASES = ['stated', 'inferred', 'pick', 'reading'];
 export const BASES = { taste: PREFERENCE_BASES, practice: PREFERENCE_BASES, knowledge: ['stated', 'failure', 'source'] };
 export const RULE_KINDS = Object.keys(BASES);
 export const PAGE_WHERE = 'page must be a page under wiki/, like wiki/<domain>/<topic>/<slug>.md.';
-export const PAGE_KINDS = ['topic', 'concept', 'entity', 'synthesis', 'source'];
+export const PAGE_KINDS = ['topic', 'concept', 'entity', 'guide', 'synthesis', 'source'];
 // A note sits in its domain's folder for its topic, and one with no topic in general/.
 const topicFolder = topic => normTopic(topic) || 'general';
 // The folder a note goes in, or null for a file that is neither a rule nor a page.

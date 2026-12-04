@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { vaultPath, toPosix, filesIn } from './lib/vault.mjs';
-import { loadNotes, undelivered, isRetired, kindLabel, normTopic, clip, cmp, PAGE_KINDS, footnotes, labelText, validLabel, CITATION } from './lib/rules.mjs';
+import { loadNotes, undelivered, isRetired, kindLabel, normTopic, clip, cmp, joinList, PAGE_KINDS, footnotes, labelText, validLabel, CITATION } from './lib/rules.mjs';
 import { parse } from './lib/frontmatter.mjs';
 import { sourceTexts } from './lib/quotes.mjs';
 import { UsageError, failure, readInput, schemaOf, schemaArg } from './lib/input.mjs';
@@ -16,8 +16,8 @@ the words a search for it would use that its text doesn't. Case, accents and plu
 words such as "the" and "with" match nothing.
 
   --domain <domain>  only notes in that domain
-  --kind <kind>      only rules (rule, or taste, practice or knowledge for one kind) or pages (page, or topic, concept, entity,
-                     synthesis or source for one kind)
+  --kind <kind>      only rules (rule, or taste, practice or knowledge for one kind) or pages
+                     (page, or ${joinList(PAGE_KINDS, 'or')} for one kind)
   --topic <topic>    only notes on that topic
   --raw              the files under raw/refs/ too, which --domain, --kind and --topic leave out
   --limit <n>        at most n results, 10 by default
@@ -27,7 +27,7 @@ Superseded rules are left out. A note the hooks don't deliver says why.`;
 const FIELDS = [
   { name: 'words', type: 'string', required: true, help: ['the words to look for'] },
   { name: 'domain', type: 'string', help: ['only notes in that domain'] },
-  { name: 'kind', type: 'string', enum: KINDS, help: ['only rules (rule, taste, practice or knowledge) or pages (page, topic, concept, entity, synthesis or source)'] },
+  { name: 'kind', type: 'string', enum: KINDS, help: [`only rules (rule, taste, practice or knowledge) or pages (page, ${joinList(PAGE_KINDS, 'or')})`] },
   { name: 'topic', type: 'string', help: ['only notes on that topic'] },
   { name: 'raw', type: 'boolean', help: ['true to search the files under raw/refs/ too, which domain, kind and topic leave out'] },
   { name: 'limit', type: 'number', help: ['at most this many results, 10 by default'] },
