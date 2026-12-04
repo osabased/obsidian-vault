@@ -34,7 +34,7 @@ function outcome(v, sid, r = rule()) {
   const out = v.propose(sid, r);
   if (out.code !== 0) return `refused: ${out.stderr.trim()}`;
   if (offerOf(out.stdout)) return 'offered';
-  assert.ok(v.exists(`wiki/${r.domain}/rules/${r.slug}.md`), out.stdout);
+  assert.ok(v.exists(`wiki/${r.domain}/code/${r.slug}.md`), out.stdout);
   return 'written';
 }
 
@@ -87,7 +87,7 @@ test('askFirst set alone keeps the capture a proposals value gave that level, an
   const sid = started(v, [...SAID, 'ask me about pages']);
   const r = setAutonomy(v, sid, { askFirst: ['pages'] });
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /\*\*Autonomy\*\* ask first for pages: agents ask you first for pages\./);
+  assert.match(r.stdout, /\*\*Autonomy\*\* ask first for pages: sessions outside the vault folder capture nothing/);
   const local = JSON.parse(v.read('vault.local.json'));
   assert.deepEqual(local.autonomy, { capture: 'manual', askFirst: ['pages'] });
   assert.equal(Object.hasOwn(local, 'proposals'), false);
@@ -150,7 +150,7 @@ test('the old proposals values still read as before: corrections writes, ask off
 
 test('pages in askFirst stop a project session writing a page directly and point it at propose, which offers the change', t => {
   const v = vaultWith(t, { autonomy: { capture: 'auto', askFirst: ['pages'] } });
-  const rel = 'wiki/glim/topics/code.md';
+  const rel = 'wiki/glim/code/code.md';
   v.write(rel, pageNote());
   const now = pageNote({ body: ['Body.', '', 'More we learned.'] });
   const sid = started(v, SAID);
@@ -164,7 +164,7 @@ test('pages in askFirst stop a project session writing a page directly and point
 
 test('with nothing asking first, a proposed page change that drops lines under ## Evidence is still an offer', t => {
   const v = vaultWith(t, { autonomy: AUTO });
-  const rel = 'wiki/glim/topics/code.md';
+  const rel = 'wiki/glim/code/code.md';
   v.write(rel, pageNote({ body: ['Body.', '', '## Evidence', '', '- 2026-11-01 · stated · "keep it short"'] }));
   const sid = started(v, SAID);
   const out = v.propose(sid, { page: rel, text: pageNote({ body: ['Body, shorter.'] }) });
@@ -181,4 +181,23 @@ test('an autonomy value lint can\'t read asks first for everything, and lint rep
   }
   const v = vaultWith(t, { autonomy: AUTO }, { domains: { glim: { autonomy: { capture: 'never' } } } });
   assert.ok(lintErrors(v).some(l => /glim/.test(l) && /never/.test(l)), lintErrors(v).join('\n'));
+});
+
+test('lint reports a broken autonomy in vault.config.json that vault.local.json overrides, at the top and for a domain', t => {
+  const v = vaultWith(t, { autonomy: { capture: 'manaul' } }, { local: { autonomy: AUTO }, domains: { glim: { autonomy: { capture: 'never' } } } });
+  const local = JSON.parse(v.read('vault.local.json'));
+  v.write('vault.local.json', `${JSON.stringify({ ...local, domains: { ...local.domains, glim: { ...local.domains?.glim, autonomy: AUTO } } }, null, 2)}\n`);
+  const errors = lintErrors(v);
+  assert.ok(errors.some(l => l.includes('vault.config.json') && /manaul/.test(l)), errors.join('\n'));
+  assert.ok(errors.some(l => l.includes('vault.config.json') && /glim/.test(l) && /never/.test(l)), errors.join('\n'));
+});
+
+test('setting one field over a broken autonomy keeps only the held fields lint accepts, and the reply says what the level now does', t => {
+  const v = vaultWith(t, {}, { local: { autonomy: { capture: 'manual', askFirst: ['ruels'] } } });
+  const sid = started(v, [...SAID, 'ask me about pages']);
+  const r = setAutonomy(v, sid, { askFirst: ['pages'] });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(JSON.parse(v.read('vault.local.json')).autonomy, { capture: 'manual', askFirst: ['pages'] });
+  assert.match(r.stdout, /\*\*Autonomy\*\* ask first for pages: sessions outside the vault folder capture nothing/);
+  assert.deepEqual(lintErrors(v), []);
 });

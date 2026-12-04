@@ -79,7 +79,7 @@ test('a knowledge rule takes keywords and always, and every rule needs a channel
 
 test("6.1b: a knowledge rule's keyword reaches a prompt and its always loads at session start", t => {
   const v = makeVault(t, { presets: ['almanac'] });
-  v.write('wiki/almanac/rules/pkg-major.md', knowledge({ domain: 'almanac', topic: 'ledger', always: true, doLine: 'Check the pkg major version first.', notLine: 'Assume pkg 3.' }));
+  v.write('wiki/almanac/ledger/pkg-major.md', knowledge({ domain: 'almanac', topic: 'ledger', always: true, doLine: 'Check the pkg major version first.', notLine: 'Assume pkg 3.' }));
   const sid = sessionId();
   const cwd = v.projects.almanac;
   assert.match(v.startSession(sid, { cwd }).hookSpecificOutput.additionalContext, /almanac\/pkg-major: Do: Check the pkg major version first\./);
@@ -90,21 +90,21 @@ test('rule length caps follow the kind', async t => {
   const v = makeVault(t);
   const rules = await v.import('lib/rules.mjs');
   const long = 'Word '.repeat(90);
-  const fact = rules.parseNote(knowledge({ keywords: ['w'], doLine: long }), 'wiki/glim/rules/fact.md');
-  const taste = rules.parseNote(ruleNote({ keywords: ['w'], doLine: long }), 'wiki/glim/rules/taste.md');
+  const fact = rules.parseNote(knowledge({ keywords: ['w'], doLine: long }), 'wiki/glim/code/fact.md');
+  const taste = rules.parseNote(ruleNote({ keywords: ['w'], doLine: long }), 'wiki/glim/code/taste.md');
   assert.equal(rules.maxChars('knowledge'), 600);
   assert.equal(rules.maxChars('taste'), 300);
   assert.equal(rules.ruleLine('k', { kind: 'knowledge', text: rules.ruleText(fact) }), `- k: ${rules.ruleText(fact)}`);
   const clipped = rules.ruleLine('k', { kind: 'taste', text: rules.ruleText(taste) });
   assert.ok(clipped.endsWith('…') && clipped.length <= '- k: '.length + 300, clipped);
 
-  v.write('wiki/glim/rules/fact.md', knowledge({ keywords: ['w'], doLine: 'Word '.repeat(130) }));
-  v.write('wiki/glim/rules/short-fact.md', knowledge({ keywords: ['w'], doLine: long }));
-  v.write('wiki/glim/rules/always-fact.md', knowledge({ always: true, doLine: long }));
+  v.write('wiki/glim/code/fact.md', knowledge({ keywords: ['w'], doLine: 'Word '.repeat(130) }));
+  v.write('wiki/glim/code/short-fact.md', knowledge({ keywords: ['w'], doLine: long }));
+  v.write('wiki/glim/code/always-fact.md', knowledge({ always: true, doLine: long }));
   const found = (await lintFound(v, /characters/)).map(f => [f.file, f.msg]);
   assert.deepEqual(found, [
-    ['wiki/glim/rules/always-fact.md', `always: true loads this rule at every session start, and its Do, Not, Because and the as_of date come to ${rules.ruleText(rules.parseNote(knowledge({ always: true, doLine: long }), 'x/y.md')).length} characters, over the 300 a taste or practice rule may have. Shorten it, or give it keywords instead`],
-    ['wiki/glim/rules/fact.md', `Do, Not, Because and the as_of date come to ${rules.ruleText(rules.parseNote(knowledge({ keywords: ['w'], doLine: 'Word '.repeat(130) }), 'x/y.md')).length} characters; the hooks cut them at 600`],
+    ['wiki/glim/code/always-fact.md', `always: true loads this rule at every session start, and its Do, Not, Because and the as_of date come to ${rules.ruleText(rules.parseNote(knowledge({ always: true, doLine: long }), 'x/y.md')).length} characters, over the 300 a taste or practice rule may have. Shorten it, or give it keywords instead`],
+    ['wiki/glim/code/fact.md', `Do, Not, Because and the as_of date come to ${rules.ruleText(rules.parseNote(knowledge({ keywords: ['w'], doLine: 'Word '.repeat(130) }), 'x/y.md')).length} characters; the hooks cut them at 600`],
   ]);
 });
 
@@ -171,18 +171,18 @@ test('author is user or agent on a page, and never on a rule', async t => {
 
 test("lint asks an author: user page for no topic or summary, and lint --fix leaves its file as it is", async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/other.md', pageNote({ kind: 'concept' }));
+  v.write('wiki/glim/code/other.md', pageNote({ kind: 'concept' }));
   const link = ['[[glim/other]]'];
-  const mine = v.write('wiki/glim/journal.md', pageNote({ kind: 'concept', topic: "''", summary: "''", extra: ['author: user'], body: link }));
-  v.write('wiki/glim/agent-page.md', pageNote({ kind: 'concept', topic: "''", summary: "''", body: link }));
+  const mine = v.write('wiki/glim/general/journal.md', pageNote({ kind: 'concept', topic: "''", summary: "''", extra: ['author: user'], body: link }));
+  v.write('wiki/glim/general/agent-page.md', pageNote({ kind: 'concept', topic: "''", summary: "''", body: link }));
   const found = (await lintFound(v, /^no (topic|summary)|^links/)).map(f => [f.file, f.msg.split('.')[0]]);
-  assert.deepEqual(found.filter(([f]) => f === 'wiki/glim/journal.md').map(([, m]) => m), ['links [[glim/other]], a note at wiki/glim/other']);
-  assert.equal(found.filter(([f]) => f === 'wiki/glim/agent-page.md').length, 3);
-  const before = v.read('wiki/glim/journal.md');
+  assert.deepEqual(found.filter(([f]) => f === 'wiki/glim/general/journal.md').map(([, m]) => m), ['links [[glim/other]], a note at wiki/glim/code/other']);
+  assert.equal(found.filter(([f]) => f === 'wiki/glim/general/agent-page.md').length, 3);
+  const before = v.read('wiki/glim/general/journal.md');
   const { lint, fix } = await v.import('lib/lint.mjs');
   const { written } = fix(lint());
-  assert.deepEqual(written, ['wiki/glim/agent-page.md']);
-  assert.equal(v.read('wiki/glim/journal.md'), before, mine);
+  assert.deepEqual(written, ['wiki/glim/general/agent-page.md']);
+  assert.equal(v.read('wiki/glim/general/journal.md'), before, mine);
 });
 
 test('applies_to takes globs over a declared namespace, and file matching never sees them', async t => {
@@ -193,8 +193,8 @@ test('applies_to takes globs over a declared namespace, and file matching never 
   assert.deepEqual(errs(['other-tree:Shop.**']), ["applies_to names namespace other-tree, which vault.config.json doesn't declare under namespaces"]);
   assert.deepEqual(errs(['glim-tree:Shop.{a']), ['bad glob in applies_to: glim-tree:Shop.{a']);
   assert.deepEqual(errs(['glim-tree:Shop\\.\\{a']), []);
-  v.write('wiki/glim/rules/both.md', ruleNote({ applies_to: ['src/**', '!src/gen/**', 'glim-tree:Shop.**', '!glim-tree:Shop.Debug'] }));
-  v.write('wiki/glim/rules/tree-only.md', ruleNote({ topic: 'layout', applies_to: ['glim-tree:**'] }));
+  v.write('wiki/glim/code/both.md', ruleNote({ applies_to: ['src/**', '!src/gen/**', 'glim-tree:Shop.**', '!glim-tree:Shop.Debug'] }));
+  v.write('wiki/glim/layout/tree-only.md', ruleNote({ topic: 'layout', applies_to: ['glim-tree:**'] }));
   v.write('wiki/glim/tree-page.md', pageNote({ applies_to: ['glim-tree:Shop.**', 'docs/**'] }));
   assert.deepEqual(rules.liveRules()['glim/both'].applies_to, ['src/**', '!src/gen/**', 'glim-tree:Shop.**', '!glim-tree:Shop.Debug']);
   assert.deepEqual(rules.livePages()['glim/tree-page'].applies_to, ['glim-tree:Shop.**', 'docs/**']);
@@ -212,7 +212,7 @@ test('a file glob is the file namespace, with or without file:, and a drive lett
   const errs = globs => check(rules, ruleNote({ applies_to: globs }));
   assert.deepEqual(errs(['file:src/**']), []);
   assert.deepEqual(errs(['C:/x/**', 'c:/y']), []);
-  v.write('wiki/glim/rules/prefixed.md', ruleNote({ applies_to: ['file:src/**', '!file:src/gen/**'] }));
+  v.write('wiki/glim/code/prefixed.md', ruleNote({ applies_to: ['file:src/**', '!file:src/gen/**'] }));
   const sid = sessionId();
   assert.match(editFile(v, sid, 'src/a.zq')?.hookSpecificOutput?.permissionDecisionReason ?? '', /glim\/prefixed/);
   assert.equal(editFile(v, sid, 'src/gen/b.zq'), null);
@@ -224,12 +224,12 @@ test('lint reports an undeclared namespace and an exclusion that comes first', a
   const errs = globs => check(rules, ruleNote({ applies_to: globs }));
   assert.deepEqual(errs(['!src/gen/**', 'src/**']), ['exclusion in applies_to comes before any entry that adds files: !src/gen/**']);
   assert.deepEqual(errs(['src/**', '!glim-tree:Shop.Debug', 'glim-tree:Shop.**']), ['exclusion in applies_to comes before any entry that adds glim-tree targets: !glim-tree:Shop.Debug']);
-  v.write('wiki/glim/rules/ghost.md', ruleNote({ applies_to: ['ghost-tree:A.**'] }));
-  v.write('wiki/glim/rules/first.md', ruleNote({ topic: 'layout', applies_to: ['!src/gen/**', 'src/**'] }));
-  const found = (await v.import('lib/lint.mjs')).lint().filter(f => f.level === 'error' && f.file.startsWith('wiki/glim/rules/')).map(f => [f.file, f.msg]);
+  v.write('wiki/glim/code/ghost.md', ruleNote({ applies_to: ['ghost-tree:A.**'] }));
+  v.write('wiki/glim/layout/first.md', ruleNote({ topic: 'layout', applies_to: ['!src/gen/**', 'src/**'] }));
+  const found = (await v.import('lib/lint.mjs')).lint().filter(f => f.level === 'error' && f.file.startsWith('wiki/glim/')).map(f => [f.file, f.msg]);
   assert.deepEqual(found, [
-    ['wiki/glim/rules/first.md', 'exclusion in applies_to comes before any entry that adds files: !src/gen/**'],
-    ['wiki/glim/rules/ghost.md', "applies_to names namespace ghost-tree, which vault.config.json doesn't declare under namespaces"],
+    ['wiki/glim/layout/first.md', 'exclusion in applies_to comes before any entry that adds files: !src/gen/**'],
+    ['wiki/glim/code/ghost.md', "applies_to names namespace ghost-tree, which vault.config.json doesn't declare under namespaces"],
   ]);
 });
 
@@ -364,7 +364,7 @@ test('propose quotes a topic YAML would read as something other than text', t =>
       do: 'Zebra quartz mango.', not: 'Plover lantern ember.', applies_to: ['src/new/**'],
     });
     assert.equal(r.code, 0, `${topic}: ${r.stderr}`);
-    assert.match(v.read('wiki/glim/rules/new-rule.md'), new RegExp(`^topic: '${topic}'$`, 'm'));
+    assert.match(v.read(`wiki/glim/${topic}/new-rule.md`), new RegExp(`^topic: '${topic}'$`, 'm'));
   }
 });
 

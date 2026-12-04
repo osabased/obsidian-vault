@@ -154,8 +154,8 @@ test('the readers take the old per-day files and the per-session ones, and nothi
 
 test('a rule in a package\'s domain counts the sessions at the monorepo root in review status\'s never-shown list', t => {
   const { v } = setup(t, { mono: true });
-  v.write('wiki/alpha/rules/roomy-cards.md', ruleNote({ domain: 'alpha', applies_to: ['src/**'] }));
-  v.write('wiki/beta/rules/tight-cards.md', ruleNote({ domain: 'beta', applies_to: ['src/**'] }));
+  v.write('wiki/alpha/code/roomy-cards.md', ruleNote({ domain: 'alpha', applies_to: ['src/**'] }));
+  v.write('wiki/beta/code/tight-cards.md', ruleNote({ domain: 'beta', applies_to: ['src/**'] }));
   const out = v.run('review.mjs', ['status']).stdout;
   const block = out.trimEnd().split('\n\n').find(b => b.startsWith('Rules no session was shown\n'));
   assert.deepEqual(block?.split('\n').slice(1), ['- alpha/roomy-cards: 1 session since 2026-10-01', '- beta/tight-cards: 1 session since 2026-10-01']);
@@ -252,7 +252,7 @@ test('pick --help describes project', t => {
 
 test('a pick in a domain reached by a path records that domain and the folder', t => {
   const v = vault(t, { presets: ['journal'] });
-  v.write('wiki/journal/rules/always-j.md', ruleNote({ domain: 'journal', topic: 'days', always: true, doLine: 'Date each entry.' }));
+  v.write('wiki/journal/days/always-j.md', ruleNote({ domain: 'journal', topic: 'days', always: true, doLine: 'Date each entry.' }));
   const sid = sessionId();
   const cwd = v.projects.journal;
   assert.match(v.startSession(sid, { cwd })?.hookSpecificOutput?.additionalContext ?? '', /journal\/always-j: Do: Date each entry\./);
@@ -336,7 +336,7 @@ test('--help says which sheets pick takes and how a file without an image type g
 
 test("review status leaves a reword's Evidence line out of the rules corrected again", t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/roomy-cards.md', ruleNote({ applies_to: ['src/**'], evidence: [
+  v.write('wiki/glim/code/roomy-cards.md', ruleNote({ applies_to: ['src/**'], evidence: [
     '- 2026-10-01 · stated · session 1a2b3c4d · "do the thing" (a-00000001)',
     "- 2026-10-02 · agent's reading · session 2b3c4d5e · Its keywords missed the request (a-00000002)",
     '- 2026-10-03 · correction · session 3c4d5e6f · "do the thing again" (a-00000003)',
@@ -348,12 +348,12 @@ test("review status leaves a reword's Evidence line out of the rules corrected a
 
 test('review status leaves sessions that only backed a rule with a source or a reading out of the rules corrected again', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/roomy-cards.md', ruleNote({ applies_to: ['src/**'], evidence: [
+  v.write('wiki/glim/code/roomy-cards.md', ruleNote({ applies_to: ['src/**'], evidence: [
     '- 2026-10-01 · stated · session 1a2b3c4d · "do the thing" (a-00000001)',
     '- 2026-10-02 · source · session 2b3c4d5e · raw/refs/guide.md · dated 2026-09-01 · "the thing" (a-00000002)',
     "- 2026-10-03 · agent's reading · session 2b3c4d5e · The guide makes the same case (a-00000003)",
   ] }));
-  v.write('wiki/glim/rules/sourced-cards.md', ruleNote({ applies_to: ['src/**'], evidence: [
+  v.write('wiki/glim/code/sourced-cards.md', ruleNote({ applies_to: ['src/**'], evidence: [
     '- 2026-10-01 · source · session 4d5e6f70 · raw/refs/guide.md · dated 2026-09-01 · "the thing" (a-00000004)',
     '- 2026-10-04 · stated · session 5e6f7081 · "do the thing, I said" (a-00000005)',
   ] }));
@@ -369,7 +369,7 @@ test('review status counts a rule as not shown only to the sessions seen after i
   const r = v.propose(writer, { domain: 'glim', slug: 'roomy-cards', topic: 'code', basis: 'stated', quote: 'give the cards more room', do: 'Zebra quartz cards.', not: 'Plover lantern cards.', applies_to: ['src/**'] });
   assert.equal(r.code, 0, r.stderr);
   const settled = new Date(Date.now() - 3600e3);
-  fs.utimesSync(v.at('wiki', 'glim', 'rules', 'roomy-cards.md'), settled, settled);
+  fs.utimesSync(v.at('wiki', 'glim', 'code', 'roomy-cards.md'), settled, settled);
   v.startSession(late);
   const [line] = sectionOf(v.run('review.mjs', ['status']).stdout, 'Rules no session was shown') ?? [];
   assert.match(line ?? '', /^- glim\/roomy-cards: 1 session since /);

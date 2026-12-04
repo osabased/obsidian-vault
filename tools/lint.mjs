@@ -1,4 +1,4 @@
-import { appendLog, guarded } from './lib/vault.mjs';
+import { appendLog, guarded, recordWrites } from './lib/vault.mjs';
 import { journal } from './lib/changes.mjs';
 import { keyOf } from './lib/rules.mjs';
 import { lint, tally, fix } from './lib/lint.mjs';
@@ -9,11 +9,13 @@ import { currentSession, shortName } from './lib/agents.mjs';
 const args = process.argv.slice(2);
 const LEVELS = ['error', 'warn'];
 const fixAt = args.indexOf('--fix');
-const rest = fixAt < 0 ? args : args.toSpliced(fixAt, 1);
+const unattended = fixAt >= 0 && args.includes('--unattended');
+const rest = args.filter((a, i) => i !== fixAt && !(unattended && a === '--unattended'));
 
 if (rest.length && !(rest.length === 2 && rest[0] === '--fail-on' && LEVELS.includes(rest[1]))) {
-  console.error(`usage: node tools/lint.mjs [--fix] [--fail-on error|warn]
---fix rewrites the link, footnote and source paths lint gives the spelling of, writes the skill copies in .agents/skills/ that are missing or differ, and rebuilds the generated files.`);
+  console.error(`usage: node tools/lint.mjs [--fix [--unattended]] [--fail-on error|warn]
+--fix moves each note outside its topic's folder there, unless a file is there already or the user undid that move, rewrites the link, footnote, source and Evidence paths lint gives the spelling of, writes the skill copies in .agents/skills/ that are missing or differ, and rebuilds the generated files.
+--unattended marks the fixes unattended in changes.md, for an upkeep run.`);
   process.exit(2);
 }
 const failOn = rest[1] ?? 'error';
@@ -26,14 +28,25 @@ try {
   const chains = sourceChains();
   let found = lint(undefined, chains);
   if (fixAt >= 0) {
-    const { fixed, written, was, rebuilt } = fix(found, chains, refs);
+    const own = currentSession();
+    // An unattended upkeep run fixes paths too, and wiki/ isn't in git, so the rewrites go in raw/changes/ for undo, those
+    // made before a fix failed included.
+    const record = before => guarded('journal', () => journal({
+      kind: 'fix', key: 'paths', name: own ? shortName(own.id, own.agent) : 'cli', sid: own?.id, before, unattended,
+    }));
+    let done;
+    try {
+      done = recordWrites(() => fix(found, chains, refs));
+    } catch (e) {
+      if (e?.before?.size) record(e.before);
+      throw e;
+    }
+    const { fixed, written, rebuilt } = done.out;
     for (const f of fixed) console.log(`fixed ${f.file}: ${f.msg}`);
     for (const name of rebuilt) console.log(`rebuilt ${name}`);
     if (written.length) {
-      const own = currentSession();
       appendLog([`fixed paths · notes ${written.map(keyOf).sort().join(', ')}${own ? ` · session ${shortName(own.id, own.agent)}` : ''}`]);
-      // An unattended upkeep run fixes paths too, and wiki/ isn't in git, so the rewrites go in raw/changes/ for undo.
-      guarded('journal', () => journal({ kind: 'fix', key: 'paths', name: own ? shortName(own.id, own.agent) : 'cli', sid: own?.id, before: was }));
+      record(done.before);
     }
     found = lint(undefined, chains);
   }

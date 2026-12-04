@@ -168,19 +168,19 @@ test('a compact or clear start clears the markers so the edit gate and prompt re
 
 test('session start names the notes in its domains that an error keeps from delivery', t => {
   const v = makeVault(t, { domains: { other: { title: 'Other', markers: ['other.project'], topics: [] } } });
-  v.write('wiki/glim/rules/bad.md', ruleNote({ basis: 'bogus', keywords: ['x'] }));
-  v.write('wiki/global/rules/no-not.md', ruleNote({ domain: 'global', notLine: '', keywords: ['x'] }));
-  v.write('wiki/other/rules/elsewhere.md', ruleNote({ domain: 'other', basis: 'bogus', keywords: ['x'] }));
-  v.write('wiki/glim/rules/retired.md', ruleNote({ basis: 'bogus', extra: ['superseded_by: glim/bad'] }));
-  v.write('wiki/glim/rules/typing.md', ruleNote({ basis: 'bogus' }), { settled: false });
+  v.write('wiki/glim/code/bad.md', ruleNote({ basis: 'bogus', keywords: ['x'] }));
+  v.write('wiki/global/code/no-not.md', ruleNote({ domain: 'global', notLine: '', keywords: ['x'] }));
+  v.write('wiki/other/code/elsewhere.md', ruleNote({ domain: 'other', basis: 'bogus', keywords: ['x'] }));
+  v.write('wiki/glim/code/retired.md', ruleNote({ basis: 'bogus', extra: ['superseded_by: glim/bad'] }));
+  v.write('wiki/glim/code/typing.md', ruleNote({ basis: 'bogus' }), { settled: false });
   const context = (cwd, source) => v.startSession(sessionId(), { cwd, source })?.hookSpecificOutput.additionalContext ?? '';
   const line = /^Vault: (.*)\. Tell the user; \/lint in `.*` lists the fixes\.$/m;
   assert.equal(context(v.project).match(line)?.[1],
     "2 notes have an error and aren't delivered: glim/bad (basis must be stated, inferred, pick or reading), global/no-not (no **Not:** line)");
   assert.match(context(v.root).match(line)?.[1], /^3 notes have an error and aren't delivered: glim\/bad .*, global\/no-not .*, other\/elsewhere /);
   assert.doesNotMatch(context(v.project, 'compact'), line);
-  v.write('wiki/glim/rules/bad.md', ruleNote({ keywords: ['x'] }));
-  v.write('wiki/global/rules/no-not.md', ruleNote({ domain: 'global', keywords: ['x'] }));
+  v.write('wiki/glim/code/bad.md', ruleNote({ keywords: ['x'] }));
+  v.write('wiki/global/code/no-not.md', ruleNote({ domain: 'global', keywords: ['x'] }));
   assert.doesNotMatch(context(v.project), line);
 });
 
@@ -253,11 +253,11 @@ test('6.5: 20 rules and 2 pages on one glob refuse the first edit of a file once
   const sid = sessionId();
   const keys = [];
   for (let i = 0; i < 20; i++) {
-    v.write(`wiki/glim/rules/rule-${i}.md`, ruleNote({ applies_to: ['**/*.zq'], doLine: `Rule ${i}.` }));
+    v.write(`wiki/glim/code/rule-${i}.md`, ruleNote({ applies_to: ['**/*.zq'], doLine: `Rule ${i}.` }));
     keys.push(`glim/rule-${i}`);
   }
   for (const slug of ['page-a', 'page-b']) {
-    v.write(`wiki/glim/concepts/${slug}.md`, pageNote({ kind: 'concept', applies_to: ['**/*.zq'], summary: `'About ${slug}.'` }));
+    v.write(`wiki/glim/code/${slug}.md`, pageNote({ kind: 'concept', applies_to: ['**/*.zq'], summary: `'About ${slug}.'` }));
     keys.push(`glim/${slug}`);
   }
   const first = denied(edit(v, sid, 'src/x.zq')) ?? '';
@@ -268,7 +268,7 @@ test('6.5: 20 rules and 2 pages on one glob refuse the first edit of a file once
 test('a refusal writes its markers in one file per kind however many rules are due, and markers older tools wrote still count', async t => {
   const v = makeVault(t);
   const sid = sessionId();
-  for (let i = 0; i < 30; i++) v.write(`wiki/glim/rules/rule-${i}.md`, ruleNote({ applies_to: ['**/*.txt'], doLine: `Rule ${i}.` }));
+  for (let i = 0; i < 30; i++) v.write(`wiki/glim/code/rule-${i}.md`, ruleNote({ applies_to: ['**/*.txt'], doLine: `Rule ${i}.` }));
   assert.ok(denied(edit(v, sid, 'src/x.txt')));
   for (const kind of ['gate', 'delivered', 'excerpts']) assert.deepEqual(fs.readdirSync(v.at('.state', kind, sid)), ['keys.jsonl'], kind);
 
@@ -285,7 +285,7 @@ test('a refusal writes its markers in one file per kind however many rules are d
 test('6.6c: a trigger with nested wildcards does not hold the edit hook up on a long line', async t => {
   const v = makeVault(t, { presets: ['glim'] });
   const trigger = 'make\\(.*,.*,.*,.*\\)';
-  v.write('wiki/glim/rules/slow.md', withTriggers(ruleNote({ applies_to: ['src/**/*.zq'] }), trigger));
+  v.write('wiki/glim/code/slow.md', withTriggers(ruleNote({ applies_to: ['src/**/*.zq'] }), trigger));
   assert.match(denied(edit(v, sessionId(), 'src/a.zq', { text: 'make(1,1,1,1)' })) ?? '', /glim\/slow:/, 'the trigger matches a short call');
   // Only the match is timed, in this process, so process start and a loaded machine don't count. A backtracking engine
   // takes seconds on this 820-character line, and the match runs synchronously, so nothing could stop it from outside.
@@ -304,7 +304,7 @@ test('6.6c: a trigger with nested wildcards does not hold the edit hook up on a 
 
 test('a file path with the long-path prefix is gated by the rules of its project', { skip: process.platform !== 'win32' && 'the prefix is a Windows spelling' }, t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
+  v.write('wiki/glim/code/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
   const file = path.join(v.project, 'src', 'a.txt');
   assert.ok(denied(edit(v, sessionId(), '', { abs: file })), 'the plain spelling is gated');
   assert.ok(denied(edit(v, sessionId(), '', { abs: `\\\\?\\${file}` })), 'the prefixed spelling is gated');
@@ -313,7 +313,7 @@ test('a file path with the long-path prefix is gated by the rules of its project
 test('a negated glob in applies_to excludes the files it names from the gate', t => {
   const v = makeVault(t);
   const sid = sessionId();
-  v.write('wiki/glim/rules/no-tests.md', ruleNote({ applies_to: ['src/**/*.zq', '!src/**/*.test.zq'] }));
+  v.write('wiki/glim/code/no-tests.md', ruleNote({ applies_to: ['src/**/*.zq', '!src/**/*.test.zq'] }));
   assert.ok(denied(edit(v, sid, 'src/a.zq')), 'a source file is gated');
   assert.equal(edit(v, sid, 'src/a.test.zq'), null, 'a test file is not');
 });
@@ -339,7 +339,7 @@ test('sections left out under one noun are counted together', async t => {
 
 test('the output budget is delivery.maxContextChars, and the topics are the first to go', t => {
   const v = makeVault(t, { config: { delivery: { maxContextChars: 3000 } }, topics: Array.from({ length: 200 }, (_, i) => `topic-${i}-padding`) });
-  v.write('wiki/glim/rules/brief.md', ruleNote({ always: true, doLine: 'Be brief.' }));
+  v.write('wiki/glim/code/brief.md', ruleNote({ always: true, doLine: 'Be brief.' }));
   const ctx = v.startSession(sessionId()).hookSpecificOutput.additionalContext;
   assert.ok(ctx.length <= 3000, `${ctx.length} characters`);
   assert.match(ctx, /glim\/brief: Do: Be brief\./, 'the always rule ranks above the topics');
@@ -351,9 +351,9 @@ test('the prompt hook fits the output budget, the always rules written since ses
   const v = makeVault(t);
   const sid = sessionId();
   v.startSession(sid);
-  for (let i = 0; i < 40; i++) v.write(`wiki/glim/rules/late-${i}.md`, ruleNote({ always: true, doLine: `Late rule ${i}. ${'Mind the detail. '.repeat(12)}` }));
-  v.write('wiki/glim/rules/kw.md', ruleNote({ keywords: ['strict'], doLine: 'Use strict.' }));
-  v.write('wiki/glim/concepts/strict-mode.md', pageNote({ kind: 'concept', keywords: ['strict'], summary: "'On strict mode.'" }));
+  for (let i = 0; i < 40; i++) v.write(`wiki/glim/code/late-${i}.md`, ruleNote({ always: true, doLine: `Late rule ${i}. ${'Mind the detail. '.repeat(12)}` }));
+  v.write('wiki/glim/code/kw.md', ruleNote({ keywords: ['strict'], doLine: 'Use strict.' }));
+  v.write('wiki/glim/code/strict-mode.md', pageNote({ kind: 'concept', keywords: ['strict'], summary: "'On strict mode.'" }));
   const ctx = prompt(v, sid, 'strict').hookSpecificOutput.additionalContext;
   assert.ok(ctx.length <= LIMIT, `${ctx.length} characters`);
   assert.match(ctx, /^Rules that apply for the rest of this session:\n- glim\/late-0:/);
@@ -371,8 +371,8 @@ test('the prompt hook fits the output budget, the always rules written since ses
 test('a page the output budget leaves out of a refusal does not refuse the retry, and comes up on the next file it covers', t => {
   const v = makeVault(t);
   const sid = sessionId();
-  for (let i = 0; i < 80; i++) v.write(`wiki/glim/rules/rule-${String(i).padStart(2, '0')}.md`, ruleNote({ applies_to: ['src/a.txt'], doLine: `Rule ${i}. ${'Mind the detail. '.repeat(8)}` }));
-  for (let i = 0; i < 3; i++) v.write(`wiki/glim/concepts/page-${i}.md`, pageNote({ kind: 'concept', applies_to: ['src/**'], summary: `'Page ${i}.'` }));
+  for (let i = 0; i < 80; i++) v.write(`wiki/glim/code/rule-${String(i).padStart(2, '0')}.md`, ruleNote({ applies_to: ['src/a.txt'], doLine: `Rule ${i}. ${'Mind the detail. '.repeat(8)}` }));
+  for (let i = 0; i < 3; i++) v.write(`wiki/glim/code/page-${i}.md`, pageNote({ kind: 'concept', applies_to: ['src/**'], summary: `'Page ${i}.'` }));
   const pagesIn = text => [...text.matchAll(/glim\/page-\d/g)].map(m => m[0]);
   const first = denied(edit(v, sid, 'src/a.txt')) ?? '';
   assert.match(first, /\(Left out to stay within 8000 characters: .*3 pages/);
@@ -385,7 +385,7 @@ test('a page the output budget leaves out of a refusal does not refuse the retry
 test('a refusal counts the rules it shows in full or as pointers as shown, and not those it leaves out', t => {
   const v = makeVault(t);
   const sid = sessionId();
-  for (let i = 0; i < 80; i++) v.write(`wiki/glim/rules/rule-${String(i).padStart(2, '0')}.md`, ruleNote({ applies_to: ['**/*.txt'], doLine: `Rule ${i}. ${'Mind the detail. '.repeat(8)}` }));
+  for (let i = 0; i < 80; i++) v.write(`wiki/glim/code/rule-${String(i).padStart(2, '0')}.md`, ruleNote({ applies_to: ['**/*.txt'], doLine: `Rule ${i}. ${'Mind the detail. '.repeat(8)}` }));
   const why = denied(edit(v, sid, 'src/a.txt')) ?? '';
   const named = [...new Set([...why.matchAll(/glim\/rule-\d\d/g)].map(m => m[0]))].sort();
   assert.ok(named.length > 3 && named.length < 80, `${named.length} rules named`);
@@ -396,10 +396,10 @@ test('a refusal counts the rules it shows in full or as pointers as shown, and n
 test('an always block that higher-ranked lines leave no room for at session start reaches the next prompt', t => {
   const v = makeVault(t, { config: { delivery: { maxContextChars: 2000 } } });
   for (let i = 0; i < 8; i++) {
-    v.write(`wiki/glim/rules/al-${i}.md`, ruleNote({ always: true, doLine: `Always do thing number ${i} with a fairly long sentence to fill the budget up nicely here.`, notLine: `Never skip thing ${i} whatever happens in the session today.` }));
+    v.write(`wiki/glim/code/al-${i}.md`, ruleNote({ always: true, doLine: `Always do thing number ${i} with a fairly long sentence to fill the budget up nicely here.`, notLine: `Never skip thing ${i} whatever happens in the session today.` }));
   }
   // Notes an error keeps from delivery are named in a line that ranks above the always block.
-  for (let i = 0; i < 3; i++) v.write(`wiki/glim/rules/bad-${i}.md`, ruleNote({ basis: 'bogus', keywords: ['x'] }));
+  for (let i = 0; i < 3; i++) v.write(`wiki/glim/code/bad-${i}.md`, ruleNote({ basis: 'bogus', keywords: ['x'] }));
   const sid = sessionId();
   const start = v.startSession(sid).hookSpecificOutput.additionalContext;
   assert.match(start, /glim\/bad-0/);
@@ -410,7 +410,7 @@ test('an always block that higher-ranked lines leave no room for at session star
 test('an edit that goes through carries no page pointer', t => {
   const v = makeVault(t);
   const sid = sessionId();
-  v.write('wiki/glim/concepts/grid.md', pageNote({ kind: 'concept', applies_to: ['**/*.txt'] }));
+  v.write('wiki/glim/code/grid.md', pageNote({ kind: 'concept', applies_to: ['**/*.txt'] }));
   assert.match(denied(edit(v, sid, 'src/a.txt')), /glim\/grid/);
   assert.equal(edit(v, sid, 'src/a.txt'), null);
   assert.equal(edit(v, sid, 'src/b.txt'), null);

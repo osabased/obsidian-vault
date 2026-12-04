@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { makeVault, pageNote, denied, lintFound, editVault } from './fixture.mjs';
 
 const SID = '9f8e7d6c-0000-4000-8000-000000000003';
-const REL = 'wiki/glim/concepts/journal.md';
-const AGENT_REL = 'wiki/glim/concepts/agent-journal.md';
+const REL = 'wiki/glim/general/journal.md';
+const AGENT_REL = 'wiki/glim/general/agent-journal.md';
 const SEEN = '- the shop screen packs six tabs into one strip';
 const BODY = ['Cards need room to breathe.', 'Tabs should never feel cramped.', '', '## Agent notes', SEEN];
 const mine = (body = BODY, extra = ['author: user']) => pageNote({ kind: 'concept', topic: "''", summary: "''", extra, body });
@@ -21,7 +21,7 @@ const edit = (v, tool, toolInput, rel = REL) => editVault(v, SID, rel, tool, too
 const change = (old_string, new_string) => ({ old_string, new_string });
 
 // The journal preset's page is the user's own, with an empty ## Agent notes section.
-const JOURNAL = 'wiki/journal/concepts/morning-pages.md';
+const JOURNAL = 'wiki/journal/days/morning-pages.md';
 const journal = t => {
   const v = makeVault(t, { presets: ['journal'] });
   v.startSession(SID, { cwd: v.root });
@@ -32,7 +32,7 @@ test("6.1f: an Edit that changes the body of a user's page is denied, with no re
   const v = journal(t);
   const bad = change('three pages before', 'two pages before');
   const out = edit(v, 'Edit', bad, JOURNAL);
-  assert.match(denied(out) ?? '', /wiki\/journal\/concepts\/morning-pages\.md is the user's own writing[\s\S]*new lines under ## Agent notes/);
+  assert.match(denied(out) ?? '', /wiki\/journal\/days\/morning-pages\.md is the user's own writing[\s\S]*new lines under ## Agent notes/);
   assert.doesNotMatch(denied(out), /retry/);
   assert.ok(denied(edit(v, 'Edit', bad, JOURNAL)));
 });
@@ -91,7 +91,7 @@ test("a Write that rewrites a user page's frontmatter is denied", t => {
 
 test('a Write that creates a page with author: user is denied, and so is an Edit that flips author: agent to user', t => {
   const v = vault(t, { text: mine(BODY, []), rel: AGENT_REL });
-  const created = denied(edit(v, 'Write', { content: mine() }, 'wiki/glim/concepts/new.md'));
+  const created = denied(edit(v, 'Write', { content: mine() }, 'wiki/glim/general/new.md'));
   assert.match(created ?? '', /sets author: user themselves/);
   const flipped = denied(edit(v, 'Edit', change('summary: \'\'', "summary: ''\nauthor: user"), AGENT_REL));
   assert.match(flipped ?? '', /sets author: user themselves/);
@@ -102,7 +102,7 @@ test('a page without author: user is edited as before', t => {
   const v = vault(t, { text: mine(BODY, []) });
   assert.equal(denied(edit(v, 'Edit', change('Tabs should never feel cramped.', 'Tabs may feel cramped.'))), null);
   assert.equal(denied(edit(v, 'Write', { content: mine(BODY, ['author: agent']) })), null);
-  assert.equal(denied(edit(v, 'Write', { content: mine(BODY, []) }, 'wiki/glim/concepts/new.md')), null);
+  assert.equal(denied(edit(v, 'Write', { content: mine(BODY, []) }, 'wiki/glim/general/new.md')), null);
 });
 
 const rule = (extra = {}) => ({
@@ -120,7 +120,7 @@ test("propose writes a rule quoting a user's page, naming the page's path in the
   const v = proposer(t);
   const r = v.propose(SID, rule());
   assert.equal(r.code, 0, r.stderr);
-  assert.match(v.read('wiki/glim/rules/roomy-cards.md'), /^- \d{4}-\d\d-\d\d · stated · wiki\/glim\/concepts\/journal\.md · "Cards need room to breathe" \(a-[0-9a-f]{8}\)$/m);
+  assert.match(v.read('wiki/glim/layout/roomy-cards.md'), /^- \d{4}-\d\d-\d\d · stated · wiki\/glim\/general\/journal\.md · "Cards need room to breathe" \(a-[0-9a-f]{8}\)$/m);
 });
 
 test('the quote may leave words out with … and is matched by the transcript rules', t => {
@@ -134,7 +134,7 @@ test('a knowledge rule may cite the page the same way', t => {
   const v = proposer(t);
   const r = v.propose(SID, rule({ kind: 'knowledge', slug: 'card-spacing', quote: 'Tabs should never feel cramped' }));
   assert.equal(r.code, 0, r.stderr);
-  assert.match(v.read('wiki/glim/rules/card-spacing.md'), / · stated · wiki\/glim\/concepts\/journal\.md · "Tabs should never feel cramped"/);
+  assert.match(v.read('wiki/glim/layout/card-spacing.md'), / · stated · wiki\/glim\/general\/journal\.md · "Tabs should never feel cramped"/);
 });
 
 test('6.1f: a quote the user note does not hold is refused', t => {
@@ -144,16 +144,17 @@ test('6.1f: a quote the user note does not hold is refused', t => {
   assert.equal(ok.code, 0, ok.stderr);
   const r = v.propose(SID, { ...mine, slug: 'no-mail', quote: 'I never open mail' });
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /the quote isn't in wiki\/journal\/concepts\/morning-pages\.md/);
-  assert.equal(v.exists('wiki/journal/rules/no-mail.md'), false);
+  assert.match(r.stderr, /the quote isn't in wiki\/journal\/days\/morning-pages\.md/);
+  assert.equal(v.exists('wiki/journal/days/no-mail.md'), false);
 });
 
 test("a quote only in ## Agent notes, or only in the page's frontmatter, is refused", t => {
-  const v = proposer(t, { text: pageNote({ kind: 'concept', topic: 'layout', summary: 'Shop notes', extra: ['author: user'], body: BODY }) });
+  const rel = 'wiki/glim/layout/journal.md';
+  const v = proposer(t, { rel, text: pageNote({ kind: 'concept', topic: 'layout', summary: 'Shop notes', extra: ['author: user'], body: BODY }) });
   for (const [slug, quote] of [['from-notes', 'packs six tabs'], ['from-summary', 'Shop notes'], ['from-topic', 'layout']]) {
-    const r = v.propose(SID, rule({ slug, quote }));
+    const r = v.propose(SID, rule({ slug, quote, page: rel }));
     assert.equal(r.code, 1, quote);
-    assert.match(r.stderr, /the quote isn't in wiki\/glim\/concepts\/journal\.md/);
+    assert.match(r.stderr, /the quote isn't in wiki\/glim\/layout\/journal\.md/);
   }
 });
 
@@ -162,9 +163,9 @@ test('a page that is not author: user, or is not there, is refused', t => {
   const agent = v.propose(SID, rule());
   assert.equal(agent.code, 1);
   assert.match(agent.stderr, /isn't an author: user page/);
-  v.write('wiki/glim/rules/some-rule.md', '---\ntype: rule\ndomain: glim\n---\n\nCards need room to breathe\n');
-  assert.match(v.propose(SID, rule({ page: 'wiki/glim/rules/some-rule.md' })).stderr, /isn't an author: user page/);
-  assert.match(v.propose(SID, rule({ page: 'wiki/glim/concepts/gone.md' })).stderr, /there's no file at wiki\/glim\/concepts\/gone\.md/);
+  v.write('wiki/glim/general/some-rule.md', '---\ntype: rule\ndomain: glim\n---\n\nCards need room to breathe\n');
+  assert.match(v.propose(SID, rule({ page: 'wiki/glim/general/some-rule.md' })).stderr, /isn't an author: user page/);
+  assert.match(v.propose(SID, rule({ page: 'wiki/glim/code/gone.md' })).stderr, /there's no file at wiki\/glim\/code\/gone\.md/);
   assert.match(v.propose(SID, rule({ page: 'raw/refs/x.md' })).stderr, /page must be a page under wiki\//);
 });
 
@@ -180,9 +181,9 @@ test('a repeat adds the Evidence line with the path to the rule it repeats', t =
   assert.equal(v.propose(SID, rule()).code, 0);
   const r = v.propose(SID, rule({ slug: 'again', quote: 'Tabs should never feel cramped', repeats: 'glim/roomy-cards' }));
   assert.equal(r.code, 0, r.stderr);
-  const text = v.read('wiki/glim/rules/roomy-cards.md');
-  assert.match(text, /· stated · wiki\/glim\/concepts\/journal\.md · "Cards need room to breathe"/);
-  assert.match(text, /· stated · wiki\/glim\/concepts\/journal\.md · "Tabs should never feel cramped"/);
+  const text = v.read('wiki/glim/layout/roomy-cards.md');
+  assert.match(text, /· stated · wiki\/glim\/general\/journal\.md · "Cards need room to breathe"/);
+  assert.match(text, /· stated · wiki\/glim\/general\/journal\.md · "Tabs should never feel cramped"/);
 });
 
 test('Evidence lines naming a page are read as lines without a session', async t => {
@@ -192,7 +193,7 @@ test('Evidence lines naming a page are read as lines without a session', async t
   const n = rules.readNote('glim/roomy-cards');
   assert.deepEqual(rules.evidenceSessions(n), []);
   const [{ id, ...quote }, ...more] = rules.evidenceQuotes(n);
-  assert.deepEqual([quote, ...more], [{ session: undefined, note: 'wiki/glim/concepts/journal.md', source: undefined, quote: 'Cards need room to breathe' }]);
+  assert.deepEqual([quote, ...more], [{ session: undefined, note: 'wiki/glim/general/journal.md', source: undefined, quote: 'Cards need room to breathe' }]);
   assert.match(id, /^a-[0-9a-f]{8}$/);
 });
 
@@ -203,15 +204,15 @@ test('lint checks the quote against the page and warns when the sentence is gone
   v.write(REL, mine(['Cards can be tight.', '', '## Agent notes', 'Cards need room to breathe, the user said.']));
   const found = await lintFound(v, /isn't in/);
   assert.equal(found.length, 1);
-  assert.equal(found[0].file, 'wiki/glim/rules/roomy-cards.md');
-  assert.match(found[0].msg, /"Cards need room to breathe" isn't in wiki\/glim\/concepts\/journal\.md/);
+  assert.equal(found[0].file, 'wiki/glim/layout/roomy-cards.md');
+  assert.match(found[0].msg, /"Cards need room to breathe" isn't in wiki\/glim\/general\/journal\.md/);
 });
 
 test('lint warns when the cited page is gone or is no longer the user\'s', async t => {
   const v = proposer(t);
   assert.equal(v.propose(SID, rule()).code, 0);
   v.write(REL, mine(BODY, []));
-  assert.match((await lintFound(v, /Evidence/))[0]?.msg ?? '', /cites wiki\/glim\/concepts\/journal\.md, which isn't an author: user page/);
+  assert.match((await lintFound(v, /Evidence/))[0]?.msg ?? '', /cites wiki\/glim\/general\/journal\.md, which isn't an author: user page/);
   v.write(REL, 'nothing');
   assert.equal((await lintFound(v, /Evidence/)).length, 1);
 });
@@ -262,7 +263,7 @@ test('a Write that only drops or adds a byte order mark, or adds a note too, is 
 test('a file in a worktree of the vault is guarded as the same file in the vault', t => {
   const rel = `.claude/worktrees/w1/${REL}`;
   const v = vault(t, { rel });
-  assert.match(denied(edit(v, 'Edit', change('Tabs should never feel cramped.', 'Tabs may feel cramped.'), rel)) ?? '', /^wiki\/glim\/concepts\/journal\.md is the user's own writing/);
+  assert.match(denied(edit(v, 'Edit', change('Tabs should never feel cramped.', 'Tabs may feel cramped.'), rel)) ?? '', /^wiki\/glim\/general\/journal\.md is the user's own writing/);
   v.write('.claude/worktrees/w1/raw/refs/a.md', 'x');
   assert.match(denied(edit(v, 'Write', { content: 'y' }, '.claude/worktrees/w1/raw/refs/a.md')) ?? '', /raw\/ is append-only: raw\/refs\/a\.md already exists/);
   assert.match(denied(edit(v, 'Write', { content: 'y' }, '.claude/worktrees/w1/index.md')) ?? '', /^index\.md is generated/);
@@ -307,5 +308,5 @@ test("a tool editTools maps to the file namespace is denied on a user's page rat
   const v = makeVault(t, { config: { editTools: { mcp__fixture__write_page: { namespace: 'file', path: 'tool_input.path', after: 'tool_input.text' } } } });
   v.write(REL, mine());
   const out = v.edit(SID, 'mcp__fixture__write_page', { path: v.at(...REL.split('/')), text: 'Cards may be cramped.\n' }, { cwd: v.root });
-  assert.match(denied(out) ?? '', /^wiki\/glim\/concepts\/journal\.md is the user's own writing/);
+  assert.match(denied(out) ?? '', /^wiki\/glim\/general\/journal\.md is the user's own writing/);
 });

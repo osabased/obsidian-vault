@@ -6,7 +6,7 @@ const DAY = 864e5;
 const ago = ms => new Date(Date.now() - ms);
 const stamp = (v, at) => v.write('.state/lint.json', `${JSON.stringify({ at: at.toISOString(), errors: 0 })}\n`);
 const note = (v, i, saved) => {
-  const rel = `wiki/glim/rules/r${i}.md`;
+  const rel = `wiki/glim/code/r${i}.md`;
   v.write(rel, ruleNote({ doLine: `Do thing ${i}.`, because: 'It reads better.' }), { saved });
 };
 const reminder = v => v.startSession(sessionId())?.hookSpecificOutput.additionalContext.split('\n\n').find(l => l.startsWith('Vault: /lint')) ?? null;
@@ -49,10 +49,10 @@ test('the notes /lint changes before review.mjs done don\'t count toward the nex
 
 test("the reminder counts the whole vault's notes, not only the session's domains", t => {
   const v = makeVault(t, { config: { lint: { upkeep: false } }, domains: { other: { title: 'Other', topics: ['x'] } } });
-  for (let i = 0; i < 12; i++) v.write(`wiki/other/rules/r${i}.md`, ruleNote({ domain: 'other', topic: 'x', doLine: `Do thing ${i}.` }), { saved: ago(2 * DAY) });
+  for (let i = 0; i < 12; i++) v.write(`wiki/other/x/r${i}.md`, ruleNote({ domain: 'other', topic: 'x', doLine: `Do thing ${i}.` }), { saved: ago(2 * DAY) });
   assert.equal(reminder(v), remind(v, "hasn't run yet, and the vault has 12 notes"));
   stamp(v, ago(DAY));
-  for (let i = 0; i < 10; i++) v.write(`wiki/other/rules/r${i}.md`, ruleNote({ domain: 'other', topic: 'x', doLine: `Do thing ${i} again.` }));
+  for (let i = 0; i < 10; i++) v.write(`wiki/other/x/r${i}.md`, ruleNote({ domain: 'other', topic: 'x', doLine: `Do thing ${i} again.` }));
   assert.equal(reminder(v), remind(v, 'last ran 1 day ago, and 10 notes changed since'));
 });
 

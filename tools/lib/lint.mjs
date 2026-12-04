@@ -2,14 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isBuiltin } from 'node:module';
 import {
-  config, vaultPath, plural, today, daysBetween, datedFiles, filesIn, pickRows, proposalRows, rewriteText, writeText, lf, readJsonSafe, toPosix, memo, statePath, isVaultOnly, isMarkerName, clock, inVaultFolder,
+  config, vaultPath, moveFile, foldCase, shortHash, plural, today, daysBetween, datedFiles, filesIn, pickRows, proposalRows, rewriteText, writeText, lf, readJsonSafe, toPosix, memo, statePath, isVaultOnly, isMarkerName, clock, inVaultFolder,
   PROPOSAL_MODES, autonomyProblem, aboveZero, domainEntries, configView, declaredDomains, LOCAL_CONFIG, SHARED_CONFIG,
 } from './vault.mjs';
 import { editsFile, sentToHook, hookMatchers, listedAgents, typedFor, hasAgent, AGENT_NAME } from './agents.mjs';
 import {
-  vaultFile, loadNotes, noteErrors, ruleText, ruleTextParts, liveRules, knownDomain, alwaysSize, isUrl, validDay, normTopic, topicNotes, rawFile, toKey, resolver, linksUnder, noteLinks, byTopic, isTopicPage, isSourcePage, PAGE_KINDS, joinList,
-  hasSection, sectionLines, footnotes, youSaid, linkedKeys, clip, citedSources, evidenceQuotes, keyOf, kindFolder, kindPlace, linkTo, maxChars, bundleOf, locate,
-  filled, isMap, sourceItem, authoredByUser, isUserPage, parsedFile, notTextError, manifestNames, isRetired, packageId, editBody, relink, comparedKeys, PACKAGE_SHAPE, notesByKey,
+  vaultFile, loadNotes, noteErrors, ruleText, ruleTextParts, liveRules, knownDomain, alwaysSize, isUrl, validDay, normTopic, topicError, topicNotes, rawFile, toKey, resolver, linksUnder, noteLinks, byTopic, isTopicPage, isSourcePage, PAGE_KINDS, joinList,
+  hasSection, sectionLines, footnotes, youSaid, linkedKeys, clip, citedSources, evidenceQuotes, keyOf, noteFolder, notePlace, KEBAB, linkTo, maxChars, bundleOf, locate,
+  filled, isMap, sourceItem, escapeRegExp, authoredByUser, rebase, diskRel, parseNote, isUserPage, parsedFile, notTextError, manifestNames, isRetired, packageId, editBody, relink, comparedKeys, PACKAGE_SHAPE, notesByKey,
 } from './rules.mjs';
 import { hasFormat, reachOf, compileFor } from './compile.mjs';
 import { setField } from './frontmatter.mjs';
@@ -18,7 +18,8 @@ import { NAMESPACE_NAME, validGlob } from './glob.mjs';
 import { EXTENSION_NAME, hasExtension, extensionRel, extension } from './ext.mjs';
 import { SCHEMES } from './versions.mjs';
 import { build } from './build.mjs';
-import { transcriptFor, sessionsByName, sessionName } from './sessions.mjs';
+import { transcriptFor, sessionsByName, sessionName, carryRehash, chainRehash } from './sessions.mjs';
+import { undoneMoves } from './changes.mjs';
 import { saidIn, quoteTexts, userPageTexts } from './quotes.mjs';
 import { loadExtractor } from './extractors.mjs';
 import { CLOSING, kindsThat } from './queue.mjs';
@@ -35,7 +36,7 @@ export const tally = found => {
 // chains is sourceChains(), which a caller that also builds or lints again passes so raw/refs/ is read once.
 export function lint(notes = loadNotes(), chains = sourceChains()) {
   const found = [];
-  const add = (level, file, msg, fix) => found.push({ level, file, msg, fix });
+  const add = (level, file, msg, fix, moveTo) => found.push({ level, file, msg, fix, moveTo });
   const { domains, delivery } = config();
   const citesOf = noteCitations(notes, chains);
   const checks = readJsonSafe(statePath('derived.json'))?.sources ?? {};
@@ -90,10 +91,12 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
   for (const n of notes) {
     if (n.depth === 1) add('error', n.rel, 'notes go in wiki/<domain>/');
     else if (!knownDomain(n.domain)) add('error', n.rel, `${n.domain} isn't a domain in vault.config.json or vault.local.json`);
-    const folder = kindFolder(n);
-    if (n.depth > 1 && folder && n.folder !== folder) {
-      add('warn', n.rel, kindPlace(n, n.domain));
+    const folder = noteFolder(n);
+    // On Windows and macOS a folder differing only in case is the same folder, which a move can't change.
+    if (n.depth > 1 && folder && foldCase(n.folder) !== foldCase(folder)) {
+      add('warn', n.rel, notePlace(n, n.domain), null, KEBAB.test(folder) ? `wiki/${n.domain}/${folder}/${n.slug}.md` : null);
     }
+    if (topicError(n.topic)) add('error', n.rel, topicError(n.topic).replace(/\.$/, ''));
     for (const e of noteErrors(n)) add('error', n.rel, e);
     for (const e of toolErrors(n)) add('error', n.rel, e);
     // Settling can't go by a save time that hasn't come yet, so such a note waits until its text has held unchanged.
@@ -106,7 +109,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
     }
     if (n.type !== 'rule') continue;
 
-    lintEvidence(n, { typedIn, textsOf, pageTextsOf, rowOf, inboxRow, unchecked }, add);
+    lintEvidence(n, { typedIn, textsOf, pageTextsOf, rowOf, inboxRow, unchecked, noteAt }, add);
     if (n.superseded_by === n.key) add('error', n.rel, 'superseded_by names the note itself');
     else if (n.superseded_by && !keys.has(n.superseded_by)) add('error', n.rel, `superseded_by names ${n.superseded_by}, which has no note`);
     if (n.data.status !== undefined) add('warn', n.rel, 'status does nothing. To stop a rule, delete its note or set superseded_by');
@@ -173,8 +176,33 @@ export function fix(found, chains, refs) {
   const copied = found.filter(f => f.copyFrom);
   for (const f of copied) writeText(vaultPath(f.file), fs.readFileSync(vaultPath(f.copyFrom)));
   const written = [];
-  const was = new Map();
-  const fixable = found.filter(f => f.fix);
+  // A note moves to its topic's folder with its text as it is, the user's own included, unless a file is there already.
+  // The links naming its old path are then stale, so lint runs again and its link fixes rewrite them.
+  const moved = [];
+  const rehashed = [];
+  const undone = undoneMoves();
+  for (const f of found.filter(x => x.moveTo)) {
+    // A move the user undid stays undone while the note is as the undo left it; lint still warns.
+    if (undone.has(f.file)) continue;
+    // A topic folder there already in another case is where the move lands on Windows and macOS, so it's named as the
+    // disk spells it, and the journal and the second lint name the note one way.
+    const dir = f.moveTo.slice(0, f.moveTo.lastIndexOf('/'));
+    const rel = `${diskRel(dir)?.rel ?? dir}/${f.moveTo.slice(dir.length + 1)}`;
+    const [from, to] = [f.file, rel].map(r => vaultPath(...r.split('/')));
+    if (fs.existsSync(to)) continue;
+    moveFile(from, to);
+    // Its own ./ and ../ links were read from the folder it left.
+    const text = fs.readFileSync(to, 'utf8');
+    const out = authoredByUser(text) ? lf(text) : rebase(f.file)(lf(text));
+    if (out !== lf(text)) {
+      rewriteText(to, text.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
+      const [a, b] = [lf(text), out].map(t => parseNote(t, rel));
+      if (a.type === 'rule' && ruleText(a) !== ruleText(b)) chainRehash(rehashed, { key: a.key, from: shortHash(ruleText(a)), to: shortHash(ruleText(b)) });
+    }
+    written.push(rel);
+    moved.push(f);
+  }
+  const fixable = (moved.length ? lint(loadNotes(), chains) : found).filter(f => f.fix);
   for (const rel of new Set(fixable.map(f => f.file))) {
     const file = vaultPath(rel);
     const text = fs.readFileSync(file, 'utf8');
@@ -183,11 +211,14 @@ export function fix(found, chains, refs) {
     const before = lf(text);
     const out = fixable.filter(f => f.file === rel).reduce((t, f) => f.fix(t), before);
     if (out === before) continue;
-    was.set(file, text);
     rewriteText(file, text.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
     written.push(rel);
+    const [a, b] = [before, out].map(t => parseNote(t, rel));
+    if (a.type === 'rule' && ruleText(a) !== ruleText(b)) chainRehash(rehashed, { key: a.key, from: shortHash(ruleText(a)), to: shortHash(ruleText(b)) });
   }
-  return { fixed: [...copied, ...fixable.filter(f => written.includes(f.file))], written, was, rebuilt: build({ chains, refs }) };
+  // A link a fix rewrote changes a rule's wording hash, not what it says, so sessions shown it aren't shown it again.
+  carryRehash(rehashed);
+  return { fixed: [...copied, ...moved, ...fixable.filter(f => written.includes(f.file))], written: [...new Set(written)], rebuilt: build({ chains, refs }) };
 }
 
 function refootnote(rel, id, target, from, to) {
@@ -649,17 +680,22 @@ function lintSaid(n, ctx, add) {
   }
 }
 
+// A page cited by an Evidence line moves when its topic changes. Only the path before the quote is rewritten.
+const recite = (from, to) => text => text.replace(new RegExp(`^(- [^·\\n]*· [^·\\n]*· )${escapeRegExp(from)}(?= · )`, 'gm'), (_, head) => `${head}${to}`);
+
 // propose.mjs checks a quote as it writes it, but a rule written or edited by hand never passes through it.
 // A binary is checked through its derived text. A URL, and a session whose transcript is gone with no row to fall
 // back on, can't be checked, so they go in the tally.
 function lintEvidence(n, ctx, add) {
-  const { textsOf, pageTextsOf, rowOf, unchecked } = ctx;
+  const { textsOf, pageTextsOf, rowOf, unchecked, noteAt } = ctx;
   for (const { line, session, note, source, pick, quote, id } of evidenceQuotes(n)) {
     if (line) {
       add('warn', n.rel, `an Evidence line isn't in a form reference/notes.md's Rule notes section gives, so lint can't check it: ${clip(line, 100)}`);
     } else if (note) {
       const texts = pageTextsOf(note);
-      if (!vaultFile(note)) add('warn', n.rel, `an Evidence line cites ${note}, which isn't a file in the vault`);
+      const now = vaultFile(note) ? null : noteAt.get(keyOf(note));
+      if (now) add('warn', n.rel, `an Evidence line cites ${note}, a page now at ${now.rel}. Cite it by that path`, recite(note, now.rel));
+      else if (!vaultFile(note)) add('warn', n.rel, `an Evidence line cites ${note}, which isn't a file in the vault`);
       else if (!texts) add('warn', n.rel, `an Evidence line cites ${note}, which isn't an author: user page`);
       else if (!saidIn(quote, texts)) add('warn', n.rel, `"${quote}" isn't in ${note}. Quote the page's own words, with … where you leave some out`);
     } else if (pick) {
@@ -1051,15 +1087,17 @@ function lintReach(add) {
   const inShared = d => isMap(shared.domains) && Object.hasOwn(shared.domains, d);
   const modes = joinList(PROPOSAL_MODES, 'or');
   if (merged.rules !== undefined && typeof merged.rules !== 'boolean') add('error', fileOf('rules'), `rules is ${JSON.stringify(merged.rules)}; it must be true or false`);
-  const topMode = merged.proposals;
-  if (topMode !== undefined && !PROPOSAL_MODES.includes(topMode)) add('error', fileOf('proposals'), `proposals is ${JSON.stringify(topMode)}; it must be ${modes}`);
-  const autonomy = merged.autonomy !== undefined && autonomyProblem(merged.autonomy);
-  if (autonomy) add('error', fileOf('autonomy'), `autonomy: ${autonomy}; until it is fixed, every change asks first`);
-  for (const [d, x] of Object.entries(declared)) {
-    const mode = x?.proposals;
-    if (mode !== undefined && !PROPOSAL_MODES.includes(mode)) add('error', fileOf('domains', d, 'proposals'), `${d}: proposals is ${JSON.stringify(mode)}; it must be ${modes}`);
-    const own = x?.autonomy !== undefined && autonomyProblem(x.autonomy);
-    if (own) add('error', fileOf('domains', d, 'autonomy'), `${d}: autonomy: ${own}; until it is fixed, every change in ${d} asks first`);
+  // Each file's level is read on its own, as config() reads it, so a broken value under one the other file overrides still
+  // asks first for what that file sets.
+  for (const [name, file] of [[SHARED_CONFIG, shared], [LOCAL_CONFIG, view.local]]) {
+    for (const d of [null, ...Object.keys(declared)]) {
+      const x = d === null ? file : isMap(file?.domains) ? file.domains[d] : undefined;
+      if (!isMap(x)) continue;
+      const [of, everyChange] = d === null ? ['', 'every change'] : [`${d}: `, `every change in ${d}`];
+      if (x.proposals !== undefined && !PROPOSAL_MODES.includes(x.proposals)) add('error', name, `${of}proposals is ${JSON.stringify(x.proposals)}; it must be ${modes}`);
+      const problem = x.autonomy !== undefined && autonomyProblem(x.autonomy);
+      if (problem) add('error', name, `${of}autonomy: ${problem}; until it is fixed, ${everyChange} asks first`);
+    }
   }
   const localFile = vaultPath(LOCAL_CONFIG);
   // Past a broken local file, the domains vault.config.json declares are still checked, with no local paths.

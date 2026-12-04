@@ -8,10 +8,10 @@ import { registry } from './lib/sessions.mjs';
 const USAGE = `usage: node tools/log.mjs <page>
        node tools/log.mjs ingest [--batch] <source> <page>...
        node tools/log.mjs query "<question>" <page>...
-A page is wiki/<domain>/<folder>/<slug>.md, or its full path. A source is a file under raw/ or a URL.`;
+A page is wiki/<domain>/<topic>/<slug>.md, or its full path. A source is a file under raw/ or a URL.`;
 
 const FIELDS = [
-  { name: 'pages', type: 'string[]', required: true, help: ['the pages written, each wiki/<domain>/<folder>/<slug>.md or its full path; exactly one unless ingest or query is given'] },
+  { name: 'pages', type: 'string[]', required: true, help: ['the pages written, each wiki/<domain>/<topic>/<slug>.md or its full path; exactly one unless ingest or query is given'] },
   { name: 'ingest', type: 'string', help: ['a file under raw/ or a URL: logs an ingest of it that wrote pages'] },
   { name: 'batch', type: 'boolean', help: ['true with ingest, for an ingest done without the user'] },
   { name: 'query', type: 'string', help: ['the question an answer was filed back for in pages; instead of ingest'] },

@@ -62,7 +62,7 @@ test("secretsIn passes code, placeholders and the long runs that aren't secrets"
     'sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
     'commit 9fceb02d0ae598e95dc970b74767f19372d61af8',
     'id 123e4567-e89b-12d3-a456-426614174000',
-    'wiki/glim/concepts/a-very-long-slug-for-a-page-about-glim-cells-2026',
+    'wiki/glim/code/a-very-long-slug-for-a-page-about-glim-cells-2026',
     'getUserAccountSettingsFromRemoteServerCacheEntries',
     'getUserAccountSettingsFromRemoteServerCache2024',
   ];

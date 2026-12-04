@@ -1,5 +1,5 @@
 import {
-  parseNote, agentNotesSpan, AGENT_NOTES, TOP_HEADING, wroteByUser, PAGE_WHERE, PAGE_KINDS, KEY_RE, kindFolder, kindPlace, knownDomain, joinList,
+  parseNote, agentNotesSpan, AGENT_NOTES, TOP_HEADING, wroteByUser, PAGE_WHERE, KEY_RE, noteFolder, notePlace, knownDomain, joinList,
   readNote, noteErrors,
 } from './rules.mjs';
 
@@ -7,7 +7,6 @@ import {
 // wrote, and to a rule.
 
 const PAGE_PATH = /^wiki\/([^/]+)\/([^/]+)\/([^/]+)\.md$/i;
-const KIND_FOLDERS = PAGE_KINDS.map(kind => kindFolder({ type: 'page', kind }));
 
 // A page goes in a folder of its domain, in a domain the session reaches unless it runs in the vault folder, under a key
 // no other note holds: two notes with one key are both left undelivered. The page's place, or why it can't go there.
@@ -25,10 +24,12 @@ export function pagePlace(rel, { domains, vault, notes }) {
   return { domain, folder, key };
 }
 
-export function kindProblem(n, { domain, folder }, rel) {
-  const wanted = kindFolder(n);
-  if (wanted ? folder === wanted : KIND_FOLDERS.includes(folder)) return null;
-  return wanted ? `${kindPlace(n, domain)}, not ${rel}.` : PAGE_WHERE;
+// A new page goes in its topic's folder. An edit that changes a page's topic leaves the page where it is, since no tool
+// moves a page and a second file would hold its key; lint warns, and lint --fix moves it.
+export function placeProblem(n, { domain, folder }, rel, was) {
+  const wanted = noteFolder(n);
+  if (!wanted || folder === wanted || was) return null;
+  return `${notePlace(n, domain)}, not ${rel}.`;
 }
 
 // A page a project session writes directly is checked as a page offer is, but for its links, which lint reports, and
@@ -36,8 +37,8 @@ export function kindProblem(n, { domain, folder }, rel) {
 export function pageProblem(rel, was, now, opts) {
   const place = pagePlace(rel, opts);
   if (place.why) return place.why;
-  const kind = kindProblem(now, place, rel);
-  if (kind) return kind;
+  const misplaced = placeProblem(now, place, rel, was);
+  if (misplaced) return misplaced;
   const had = was ? noteErrors(was) : [];
   const err = noteErrors(now).find(e => !had.includes(e));
   return err ? `${err}.` : null;
@@ -100,8 +101,8 @@ export const changeOf = (rel, before, after) => ({
 
 // What the user agrees to when a rule is kept: its frontmatter and its Do, Not and Because. Lines added elsewhere, as
 // Evidence is, change neither. A change that can't be followed counts as a change to a rule.
-export function ruleChange(rel, { before, after, was, now }) {
-  if (after === null) return was?.type === 'rule' ? 'changed' : before === null && /^wiki\/[^/]+\/rules\/[^/]+\.md$/i.test(rel) ? 'new' : null;
+export function ruleChange({ before, after, was, now }) {
+  if (after === null) return was?.type === 'rule' ? 'changed' : null;
   if (was?.type !== 'rule') return now.type === 'rule' ? 'new' : null;
   const same = frontmatter(before, was) === frontmatter(after, now) && ['do', 'not', 'because'].every(k => was[k] === now[k]);
   return same ? null : 'changed';

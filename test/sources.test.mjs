@@ -151,7 +151,7 @@ test('the first hashed copy of a source that has a page is not a source to inges
   const v = makeVault(t);
   v.write('raw/refs/guide.md', withFields({ url, fetched: '2026-10-01' }, 'One.\n'));
   v.write('raw/refs/guide.aaaaaaaa.md', copy({ fetched: '2026-10-02', replaces: 'raw/refs/guide.md', baseline: true }, 'One, whole page.\n'));
-  v.write('wiki/glim/sources/source-guide.md', sourcePage({ source: 'raw/refs/guide.md' }));
+  v.write('wiki/glim/code/source-guide.md', sourcePage({ source: 'raw/refs/guide.md' }));
   assert.equal(sources(v), EVERY);
   assert.deepEqual(unverified(v), ['None.']);
 });
@@ -159,12 +159,12 @@ test('the first hashed copy of a source that has a page is not a source to inges
 test('a changed copy of a source that has a page is not listed; the page is unverified until it names that copy', t => {
   const v = makeVault(t);
   v.write('raw/refs/guide.md', withFields({ url, fetched: '2026-10-01' }, 'One.\n'));
-  v.write('wiki/glim/sources/source-guide.md', sourcePage({ source: 'raw/refs/guide.md' }));
+  v.write('wiki/glim/code/source-guide.md', sourcePage({ source: 'raw/refs/guide.md' }));
   v.write('raw/refs/guide.aaaaaaaa.md', copy({ fetched: '2026-10-02', replaces: 'raw/refs/guide.md', baseline: true }, 'One, whole page.\n'));
   v.write('raw/refs/guide.bbbbbbbb.md', copy({ fetched: '2026-10-03', replaces: 'raw/refs/guide.aaaaaaaa.md' }, 'Two, whole page.\n'));
   assert.equal(sources(v), EVERY);
   assert.deepEqual(unverified(v), ['- glim/source-guide: since 2026-10-03 · https://example.com/guide, newer copy raw/refs/guide.bbbbbbbb.md']);
-  v.write('wiki/glim/sources/source-guide.md', sourcePage({ source: 'raw/refs/guide.bbbbbbbb.md' }));
+  v.write('wiki/glim/code/source-guide.md', sourcePage({ source: 'raw/refs/guide.bbbbbbbb.md' }));
   assert.equal(sources(v), EVERY);
   assert.deepEqual(unverified(v), ['None.']);
 });
@@ -173,8 +173,8 @@ test('a page that links a source page left behind its source is unverified with 
   const v = makeVault(t);
   v.write('raw/refs/guide.md', withFields({ url, fetched: '2026-10-01', sha256: 'a'.repeat(64) }, 'One.\n'));
   v.write('raw/refs/guide.bbbbbbbb.md', withFields({ url, fetched: '2026-10-03', sha256: 'b'.repeat(64), replaces: 'raw/refs/guide.md' }, 'Two.\n'));
-  v.write('wiki/glim/sources/source-guide.md', sourcePage({ source: 'raw/refs/guide.md' }));
-  v.write('wiki/glim/concepts/linker.md', page({ kind: 'concept', keywords: ['linker'], body: ['See [[wiki/glim/sources/source-guide|source-guide]].'] }));
+  v.write('wiki/glim/code/source-guide.md', sourcePage({ source: 'raw/refs/guide.md' }));
+  v.write('wiki/glim/code/linker.md', page({ kind: 'concept', keywords: ['linker'], body: ['See [[wiki/glim/code/source-guide|source-guide]].'] }));
   assert.deepEqual(unverified(v).map(l => l.split(':')[0]), ['- glim/linker', '- glim/source-guide']);
 });
 
@@ -188,8 +188,8 @@ test('a source with no page is listed once, as its newest copy, however its copi
   v.write('raw/refs/hand-2.md', other('Two.\n'));
   v.write('raw/refs/note.md', 'No url.\n');
   assert.equal(sources(v), 'raw/refs/guide.bbbbbbbb.md\nraw/refs/hand-2.md\nraw/refs/note.md\n');
-  v.write('wiki/glim/sources/source-hand.md', sourcePage({ source: 'raw/refs/hand-1.md' }));
-  v.write('wiki/glim/sources/source-guide.md', sourcePage({ source: `${url}/` }));
+  v.write('wiki/glim/code/source-hand.md', sourcePage({ source: 'raw/refs/hand-1.md' }));
+  v.write('wiki/glim/code/source-guide.md', sourcePage({ source: `${url}/` }));
   assert.equal(sources(v), 'raw/refs/note.md\n');
 });
 
@@ -197,7 +197,7 @@ test('a file of a git repo saved again at a new commit is its source changed, no
   const v = makeVault(t);
   const git = (c, extra = {}) => withFields({ repo: 'https://github.com/o/r', path: 'README.md', commit: c.repeat(40), fetched: '2026-10-01', ...extra }, `Text ${c}.\n`);
   v.write('raw/refs/readme.md', git('a'));
-  v.write('wiki/glim/sources/source-readme.md', sourcePage({ source: 'raw/refs/readme.md' }));
+  v.write('wiki/glim/code/source-readme.md', sourcePage({ source: 'raw/refs/readme.md' }));
   v.write('raw/refs/readme.bbbbbbbb.md', git('b', { fetched: '2026-10-05', replaces: 'raw/refs/readme.md' }));
   assert.equal(sources(v), EVERY);
   assert.deepEqual(unverified(v), ['- glim/source-readme: since 2026-10-05 · https://github.com/o/r README.md, newer copy raw/refs/readme.bbbbbbbb.md']);
@@ -208,13 +208,13 @@ test('lint warns on each of two source pages on one source, named by a copy, ano
   v.write('raw/refs/guide.md', withFields({ url, fetched: '2026-10-01' }, 'One.\n'));
   v.write('raw/refs/guide.aaaaaaaa.md', copy({ fetched: '2026-10-02', replaces: 'raw/refs/guide.md', baseline: true }, 'One, whole page.\n'));
   v.write('raw/refs/lone.md', withFields({ url: 'https://example.com/lone', fetched: '2026-10-01' }, 'Lone.\n'));
-  v.write('wiki/glim/sources/source-guide.md', sourcePage({ source: 'raw/refs/guide.md' }));
-  v.write('wiki/glim/sources/source-guide-full.md', sourcePage({ source: 'raw/refs/guide.aaaaaaaa.md' }));
-  v.write('wiki/glim/sources/source-guide-url.md', sourcePage({ source: `${url}/#top` }));
-  v.write('wiki/glim/sources/source-lone.md', sourcePage({ source: 'raw/refs/lone.md' }));
+  v.write('wiki/glim/code/source-guide.md', sourcePage({ source: 'raw/refs/guide.md' }));
+  v.write('wiki/glim/code/source-guide-full.md', sourcePage({ source: 'raw/refs/guide.aaaaaaaa.md' }));
+  v.write('wiki/glim/code/source-guide-url.md', sourcePage({ source: `${url}/#top` }));
+  v.write('wiki/glim/code/source-lone.md', sourcePage({ source: 'raw/refs/lone.md' }));
   const found = (await v.import('lib/lint.mjs')).lint().filter(f => /another source page/.test(f.msg));
   assert.deepEqual(found.map(f => `${f.level} ${f.file}`).sort(), [
-    'warn wiki/glim/sources/source-guide-full.md', 'warn wiki/glim/sources/source-guide-url.md', 'warn wiki/glim/sources/source-guide.md',
+    'warn wiki/glim/code/source-guide-full.md', 'warn wiki/glim/code/source-guide-url.md', 'warn wiki/glim/code/source-guide.md',
   ]);
   assert.match(found.find(f => f.file.endsWith('source-guide.md')).msg, /glim\/source-guide-full, glim\/source-guide-url\. Merge them into one/);
 });
@@ -222,10 +222,10 @@ test('lint warns on each of two source pages on one source, named by a copy, ano
 test('lint warns on a source page on a bare URL that raw/refs/ holds a copy of, since no copy pins it', async t => {
   const v = makeVault(t);
   v.write('raw/refs/guide.md', copy({ fetched: '2026-10-01' }, 'One.\n'));
-  v.write('wiki/glim/sources/source-guide.md', sourcePage({ source: url }));
-  v.write('wiki/glim/sources/source-web.md', sourcePage({ source: 'https://example.com/never-saved' }));
+  v.write('wiki/glim/code/source-guide.md', sourcePage({ source: url }));
+  v.write('wiki/glim/code/source-web.md', sourcePage({ source: 'https://example.com/never-saved' }));
   const found = (await v.import('lib/lint.mjs')).lint().filter(f => /source is a URL/.test(f.msg));
-  assert.deepEqual(found.map(f => `${f.level} ${f.file}`), ['warn wiki/glim/sources/source-guide.md']);
+  assert.deepEqual(found.map(f => `${f.level} ${f.file}`), ['warn wiki/glim/code/source-guide.md']);
   assert.match(found[0].msg, /raw\/refs\/guide\.md$/);
 });
 
@@ -278,11 +278,11 @@ test('a later copy of a page in a doc set, or of a loose file, is a newer source
     if (dir !== 'raw/refs') v.write(`${dir}/llms.txt`, withFields({ url: 'https://pkg.invalid/llms.txt', fetched: '2026-10-01' }, '- [a](https://pkg.invalid/a.md)\n'));
     v.write(`${dir}/a.md`, withFields({ url: 'https://pkg.invalid/a.md', fetched: '2026-10-01' }, 'old text\n'));
     v.write(`${dir}/a.1234abcd.md`, withFields({ url: 'https://pkg.invalid/a.md', fetched: '2026-10-20', replaces: `${dir}/a.md` }, 'new text\n'));
-    v.write('wiki/glim/rules/fact.md', ruleNote({
+    v.write('wiki/glim/code/fact.md', ruleNote({
       kind: 'knowledge', basis: 'source', applies_to: ['src/**'], extra: ['as_of: 2026-10-01'],
       evidence: [`- 2026-10-01 · source · session 1a2b3c4d · ${dir}/a.md · dated 2026-10-01 · "old text" (a-00000001)`],
     }));
-    v.write('wiki/glim/sources/source-a2.md', sourcePage({ topic: 'layout', source: `${dir}/a.1234abcd.md` }));
+    v.write('wiki/glim/layout/source-a2.md', sourcePage({ topic: 'layout', source: `${dir}/a.1234abcd.md` }));
     v.run('build.mjs');
     const status = v.run('review.mjs', ['status']).stdout;
     assert.deepEqual(sectionOf(status, 'Knowledge rules a newer source on their topic may override'), ['- glim/fact, as of 2026-10-01: glim/source-a2 (a later copy)'], dir);

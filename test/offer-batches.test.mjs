@@ -77,7 +77,7 @@ test('a keep prompt still open when the sweep marks its offer denied writes the 
   allowLater(v, call);
   const k = v.run('keep.mjs', [a, call], { input });
   assert.equal(k.code, 0, k.stderr);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
   assert.equal(offerAt(v, o.id).state, 'kept');
 });
 
@@ -88,8 +88,8 @@ test('release writes every held rule on one topic, and keep writes each offer of
   const rel = v.propose(a, { release: true });
   assert.equal(rel.code, 0, rel.stderr);
   assert.doesNotMatch(rel.stdout, /Not written/);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
-  assert.ok(v.exists('wiki/glim/rules/short-loops.md'));
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
+  assert.ok(v.exists('wiki/glim/code/short-loops.md'));
 
   const w = makeVault(t, { config: { proposals: 'ask' } });
   const b = started(w);
@@ -98,7 +98,7 @@ test('release writes every held rule on one topic, and keep writes each offer of
     const k = keepAllowed(w, b, o.id, o.text);
     assert.equal(k.code, 0, k.stderr);
   }
-  assert.ok(w.exists('wiki/glim/rules/short-loops.md'));
+  assert.ok(w.exists('wiki/glim/code/short-loops.md'));
 });
 
 test('a rule another session wrote since the offer still makes keep refuse it as a possible repeat', t => {
@@ -108,15 +108,15 @@ test('a rule another session wrote since the offer still makes keep refuse it as
   const b = started(v);
   const ob = offered(v.propose(b, rule()));
   assert.equal(keepAllowed(v, b, ob.id, ob.text).code, 0);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
   const k = keepAllowed(v, a, o.id, o.text);
   assert.match(k.stderr, /may repeat rules already in the vault/);
-  assert.equal(v.exists('wiki/glim/rules/short-loops.md'), false);
+  assert.equal(v.exists('wiki/glim/code/short-loops.md'), false);
 });
 
 test('two held evidence offers for one rule with different quotes both reach its note at release', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/name-widgets.md', ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
+  v.write('wiki/glim/code/name-widgets.md', ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
   const a = started(v, ['call them by their screen', 'again, name them for the screen']);
   const first = v.propose(a, rule({ repeats: 'glim/name-widgets', hold: true }));
   heldId(first);
@@ -125,14 +125,14 @@ test('two held evidence offers for one rule with different quotes both reach its
   assert.doesNotMatch(second.stdout, /replaces/);
   const rel = v.propose(a, { release: true });
   assert.equal(rel.code, 0, rel.stderr);
-  const note = v.read('wiki/glim/rules/name-widgets.md');
+  const note = v.read('wiki/glim/code/name-widgets.md');
   assert.match(note, /"call them by their screen"/);
   assert.match(note, /"again, name them for the screen"/);
 });
 
 test("two held evidence offers for one knowledge rule both reach its note, though the first moves its as_of up", t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/zq-parse-flag.md', ruleNote({
+  v.write('wiki/glim/code/zq-parse-flag.md', ruleNote({
     kind: 'knowledge', basis: 'failure', extra: ['as_of: 2026-01-01'], keywords: ['zqflag'], doLine: 'Pass --mode=strict to zq.', notLine: 'Pass --strict to zq.',
     evidence: ['- 2026-01-01 · failure · session 1a2b3c4d · `zq: unknown flag --strict` → pass --mode=strict (a-00000001)'],
   }));
@@ -142,7 +142,7 @@ test("two held evidence offers for one knowledge rule both reach its note, thoug
   const rel = v.propose(a, { release: true });
   assert.equal(rel.code, 0, rel.stderr);
   assert.doesNotMatch(rel.stdout, /Not written/);
-  const note = v.read('wiki/glim/rules/zq-parse-flag.md');
+  const note = v.read('wiki/glim/code/zq-parse-flag.md');
   assert.match(note, /unknown flag --strict=on/);
   assert.match(note, new RegExp(`^as_of: '?${today()}'?$`, 'm'));
 });
@@ -164,7 +164,7 @@ test('a knowledge rule held one local day and released the next is written with 
   const rel = v.run('propose.mjs', [a], { input: { release: true }, env: EAST });
   assert.equal(rel.code, 0, rel.stderr);
   assert.doesNotMatch(rel.stdout, /Not written/);
-  const note = v.read('wiki/glim/rules/zq-parse-flag.md');
+  const note = v.read('wiki/glim/code/zq-parse-flag.md');
   assert.equal(/^as_of: '?([\d-]+)'?$/m.exec(note)?.[1], held.checked);
   assert.match(note, new RegExp(`^- ${held.checked} · failure`, 'm'));
 });
@@ -179,7 +179,7 @@ test('a queued knowledge rule keeps the day its entry was checked as as_of and o
   const input = { id: again.id, offer: again.text };
   const k = v.run('keep.mjs', [b, recordedCall(v, b, { offer: again.id, input })], { input, env: EAST });
   assert.equal(k.code, 0, k.stderr);
-  const note = v.read('wiki/glim/rules/zq-parse-flag.md');
+  const note = v.read('wiki/glim/code/zq-parse-flag.md');
   const asOf = /^as_of: '?([\d-]+)'?$/m.exec(note)?.[1];
   assert.match(note, new RegExp(`^- ${asOf} · failure`, 'm'));
   assert.equal(asOf, offerAt(v, o.id).checked);
@@ -192,7 +192,7 @@ test('a queued rule entry takes repeats and slug, the fields its refusals name, 
   const d = v.run('queue.mjs', ['draft', a], { input: failed() });
   const u = /`(u-[0-9a-f]{8})`/.exec(d.stdout)?.[1];
   assert.ok(u, d.stdout + d.stderr);
-  v.write('wiki/glim/rules/screen-names.md', ruleNote({ keywords: ['widgetz'], topic: 'code' }));
+  v.write('wiki/glim/code/screen-names.md', ruleNote({ keywords: ['widgetz'], topic: 'code' }));
   assert.match(v.propose(a, { queued: u }).stderr, /may repeat rules already in the vault/);
   assert.match(v.propose(a, { queued: u, do: 'Other.' }).stderr, /^Not proposed: queued takes no other field than asked, and repeats or slug for a rule entry: the entry's own fields are proposed again\./);
   const o = offered(v.propose(a, { queued: u, repeats: 'glim/screen-names' }));
@@ -200,7 +200,7 @@ test('a queued rule entry takes repeats and slug, the fields its refusals name, 
   assert.deepEqual(offerAt(v, o.id).fields, { queued: u, repeats: 'glim/screen-names' });
   const k = keepAllowed(v, a, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.match(v.read('wiki/glim/rules/screen-names.md'), /zq: unknown flag --strict/);
+  assert.match(v.read('wiki/glim/code/screen-names.md'), /zq: unknown flag --strict/);
   assert.ok(queueRows(v).some(r => r.decides === u && r.decision === 'kept'));
 
   const d2 = v.run('queue.mjs', ['draft', a], { input: failed({ slug: 'other-names', topic: 'layout', error: 'zq: panels overlap', fix: 'use grid layout', file: 'src/panels.zq', do: 'Line panels up on a grid.', not: 'Place panels freely.', keywords: ['panelz'], applies_to: ['x/**'] }) });
@@ -212,7 +212,7 @@ test('a queued rule entry takes repeats and slug, the fields its refusals name, 
 test('repeats and slug are refused with a queued page entry', t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
   const a = started(v, ['hello']);
-  const d = v.run('queue.mjs', ['draft', a], { input: { page: 'wiki/glim/entities/zq-lib.md', text: zqEntityPage() } });
+  const d = v.run('queue.mjs', ['draft', a], { input: { page: 'wiki/glim/code/zq-lib.md', text: zqEntityPage() } });
   const u = /`(u-[0-9a-f]{8})`/.exec(d.stdout)?.[1];
   assert.ok(u, d.stdout + d.stderr);
   assert.match(v.propose(a, { queued: u, slug: 'zq' }).stderr, new RegExp(`^Not proposed: repeats and slug are for a rule entry, and \`${u}\` is a page entry\\.`));
@@ -249,7 +249,7 @@ test('release under off offers no held change, asked for or not, and those offer
   assert.equal(offerOf(rel.stdout), null, rel.stdout);
   const k = keepAllowed(v, a, unasked, offerAt(v, unasked).text);
   assert.match(k.stderr, /was already tried once\. Propose it again\./);
-  assert.equal(v.exists('wiki/glim/rules/tidy-names.md'), false);
+  assert.equal(v.exists('wiki/glim/code/tidy-names.md'), false);
 });
 
 test('an error that is no refusal while releasing one rule is reported, and the rules already written keep their reply', t => {
@@ -257,10 +257,10 @@ test('an error that is no refusal while releasing one rule is reported, and the 
   const a = started(v);
   heldId(v.propose(a, rule({ hold: true })));
   const second = heldId(v.propose(a, loops({ topic: 'layout', hold: true })));
-  fs.mkdirSync(v.at('wiki', 'glim', 'rules', 'short-loops.md'), { recursive: true });
+  fs.mkdirSync(v.at('wiki', 'glim', 'layout', 'short-loops.md'), { recursive: true });
   const rel = v.propose(a, { release: true });
   assert.equal(rel.code, 0, rel.stderr);
-  assert.match(rel.stdout, /^Wrote wiki\/glim\/rules\/tidy-names\.md\./);
+  assert.match(rel.stdout, /^Wrote wiki\/glim\/code\/tidy-names\.md\./);
   assert.match(rel.stdout, new RegExp(`\n\nNot written \`${second}\`: \\S`));
 });
 

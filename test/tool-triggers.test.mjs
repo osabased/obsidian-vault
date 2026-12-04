@@ -16,9 +16,9 @@ test('an everywhere domain\'s tools rule reaches a session outside its projects,
       other: { title: 'Other', markers: ['other.project'], topics: ['layout'] },
     },
   });
-  v.write('wiki/house/rules/house-ask.md', toolRule('house', 'Offer two options.'));
-  v.write('wiki/other/rules/other-ask.md', toolRule('other', 'Offer three options.'));
-  v.write('wiki/glim/rules/glim-ask.md', toolRule('glim', 'Offer four options.'));
+  v.write('wiki/house/layout/house-ask.md', toolRule('house', 'Offer two options.'));
+  v.write('wiki/other/layout/other-ask.md', toolRule('other', 'Offer three options.'));
+  v.write('wiki/glim/layout/glim-ask.md', toolRule('glim', 'Offer four options.'));
   const sid = sessionId();
   v.startSession(sid);
   const out = ask(v, sid);
@@ -39,13 +39,13 @@ test('a second agent of the session is refused once too, and a reworded rule is 
   assert.equal(ask(v, sid), null);
   assert.deepEqual(named(ask(v, sid, undefined, { agent: 'agent-1' })), ['glim/ask-rule'], 'a subagent is refused once');
   assert.equal(ask(v, sid, undefined, { agent: 'agent-1' }), null);
-  v.write('wiki/glim/rules/ask-rule.md', ruleNote({ topic: 'layout', extra: ['tools:', "  - 'AskUserQuestion'"], doLine: 'Offer layouts as two or three options.' }));
+  v.write('wiki/glim/layout/ask-rule.md', ruleNote({ topic: 'layout', extra: ['tools:', "  - 'AskUserQuestion'"], doLine: 'Offer layouts as two or three options.' }));
   assert.match(denied(ask(v, sid)) ?? '', /glim\/ask-rule: Do: Offer layouts as two or three options\./, 'the reworded rule is refused again');
 });
 
 test('a rule with tools and triggers fires only when the call\'s input matches', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/color-ask.md', toolRule('glim', 'Show each color as a swatch.', ['\\bcolou?rs?\\b']));
+  v.write('wiki/glim/layout/color-ask.md', toolRule('glim', 'Show each color as a swatch.', ['\\bcolou?rs?\\b']));
   const sid = sessionId();
   v.startSession(sid);
   assert.equal(ask(v, sid, 'Which card layout?'), null, 'a question without the trigger passes');
@@ -54,7 +54,7 @@ test('a rule with tools and triggers fires only when the call\'s input matches',
 
 test('a mapped MCP tool reached by a glob and by tools refuses once', t => {
   const v = makeVault(t, { presets: ['glim'] });
-  v.write('wiki/glim/rules/tree-tool.md', ruleNote({ applies_to: ['glim-tree:A.**'], extra: ['tools:', '  - mcp__fixture__set_property'], doLine: 'Name nodes plainly.' }));
+  v.write('wiki/glim/code/tree-tool.md', ruleNote({ applies_to: ['glim-tree:A.**'], extra: ['tools:', '  - mcp__fixture__set_property'], doLine: 'Name nodes plainly.' }));
   const sid = sessionId();
   v.startSession(sid);
   const set = name => v.edit(sid, 'mcp__fixture__set_property', { path: name, value: 'x' });
@@ -67,7 +67,7 @@ test('a mapped MCP tool reached by a glob and by tools refuses once', t => {
 
 test('a rule a glob and tools both reach fires when its trigger matches the target or the whole input', t => {
   const v = makeVault(t, { presets: ['glim'] });
-  v.write('wiki/glim/rules/tree-tool.md', ruleNote({ applies_to: ['glim-tree:A.**'], triggers: ['A\\.B'], extra: ['tools:', '  - mcp__fixture__set_property'], doLine: 'Name nodes plainly.' }));
+  v.write('wiki/glim/code/tree-tool.md', ruleNote({ applies_to: ['glim-tree:A.**'], triggers: ['A\\.B'], extra: ['tools:', '  - mcp__fixture__set_property'], doLine: 'Name nodes plainly.' }));
   const sid = sessionId();
   v.startSession(sid);
   const set = name => v.edit(sid, 'mcp__fixture__set_property', { path: name, value: 'x' });
@@ -79,8 +79,8 @@ test('a rule a glob and tools both reach fires when its trigger matches the targ
 
 test('a mapped call refused by a tools rule reads as a call, with its pages on the target', t => {
   const v = makeVault(t, { presets: ['glim'] });
-  v.write('wiki/glim/rules/tree-tool.md', ruleNote({ extra: ['tools:', '  - mcp__fixture__set_property'], doLine: 'Name nodes plainly.' }));
-  v.write('wiki/glim/concepts/tree-page.md', pageNote({ kind: 'concept', summary: "'The tree.'", applies_to: ['glim-tree:A.**'] }));
+  v.write('wiki/glim/code/tree-tool.md', ruleNote({ extra: ['tools:', '  - mcp__fixture__set_property'], doLine: 'Name nodes plainly.' }));
+  v.write('wiki/glim/code/tree-page.md', pageNote({ kind: 'concept', summary: "'The tree.'", applies_to: ['glim-tree:A.**'] }));
   const sid = sessionId();
   v.startSession(sid);
   const out = denied(v.edit(sid, 'mcp__fixture__set_property', { path: 'A.B.C', value: 'x' })) ?? '';
@@ -103,13 +103,13 @@ test('a call with no rule on its name passes', t => {
 
 test('lint errors on a tools name the matcher never sends and on one that edits a file', async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/shell.md', ruleNote({ extra: ['tools: [Bash]'] }));
-  v.write('wiki/glim/rules/file.md', ruleNote({ extra: ['tools: [Edit]'] }));
-  v.write('wiki/glim/rules/todo.md', ruleNote({ extra: ['tools: [TodoWrite]'] }));
+  v.write('wiki/glim/code/shell.md', ruleNote({ extra: ['tools: [Bash]'] }));
+  v.write('wiki/glim/code/file.md', ruleNote({ extra: ['tools: [Edit]'] }));
+  v.write('wiki/glim/code/todo.md', ruleNote({ extra: ['tools: [TodoWrite]'] }));
   assert.deepEqual((await lintFound(v, /^tools names/)).map(f => [f.level, f.file, f.msg]), [
-    ['error', 'wiki/glim/rules/file.md', 'tools names Edit, which edits a file; give the rule applies_to instead'],
-    ['error', 'wiki/glim/rules/shell.md', "tools names Bash, which the edit hook's matcher, ^(?:Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*)$, never sends to the hook, so it would never bring the rule up"],
-    ['error', 'wiki/glim/rules/todo.md', "tools names TodoWrite, which the edit hook's matcher, ^(?:Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*)$, never sends to the hook, so it would never bring the rule up"],
+    ['error', 'wiki/glim/code/file.md', 'tools names Edit, which edits a file; give the rule applies_to instead'],
+    ['error', 'wiki/glim/code/shell.md', "tools names Bash, which the edit hook's matcher, ^(?:Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*)$, never sends to the hook, so it would never bring the rule up"],
+    ['error', 'wiki/glim/code/todo.md', "tools names TodoWrite, which the edit hook's matcher, ^(?:Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*)$, never sends to the hook, so it would never bring the rule up"],
   ]);
 });
 
@@ -121,7 +121,7 @@ test("a tools rule reaches a session whatever agents lists, and lint says when a
     assert.match(denied(ask(v, sid)) ?? '', /glim\/ask-rule: Do: Offer layouts as two to four options\./, `agents ${JSON.stringify(agents)}`);
   }
   const none = makeVault(t, { config: { agents: [] } });
-  none.write('wiki/glim/rules/todo.md', ruleNote({ extra: ['tools: [TodoWrite]'] }));
+  none.write('wiki/glim/code/todo.md', ruleNote({ extra: ['tools: [TodoWrite]'] }));
   assert.deepEqual((await lintFound(none, /^tools names/)).map(f => f.msg), [
     "tools names TodoWrite, but agents in vault.config.json lists no agent, so lint can't tell whether an edit hook is sent it",
   ]);

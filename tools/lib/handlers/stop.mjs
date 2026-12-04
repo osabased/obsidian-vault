@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import { vaultRel, vaultOwn, cwdOf, plainText, pathKey } from '../vault.mjs';
+import { vaultRel, vaultOwn, cwdOf, plainText, pathKey, changeRows, today, guarded } from '../vault.mjs';
+import { changesLocked, writeChanges } from '../changes.mjs';
 import { loadNotesAsync, settledNotes, liveRules, deliverable, deliveryFor, ruleLine, fitContext } from '../rules.mjs';
 import { changedFiles } from '../git.mjs';
 import { checkDeadline } from '../deadline.mjs';
@@ -35,6 +36,9 @@ export async function stop(event) {
   const sid = event.session;
   const since = sid ? turnStart(sid) : null;
   if (since === null) return null;
+  // The edit hook journals a page edit before it lands, when changes.md can't list it yet, so the turn's end lists it.
+  const journaled = guarded('changes', () => changeRows(today(new Date(since))).some(r => r.kind === 'page' && r.session === String(sid) && Date.parse(r.at) >= since), false);
+  if (journaled) guarded('changes', () => changesLocked(writeChanges, 2000));
   const cwd = cwdOf(event);
   const files = shellWritten(event, cwd, since);
   if (!files.length) return null;

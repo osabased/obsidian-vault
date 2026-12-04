@@ -8,7 +8,7 @@ import { today } from '../tools/lib/vault.mjs';
 test('a project whose lockfile pins pkg 2 delivers only the v2 rule, and review status ranks it first', t => {
   const v = makeVault(t, { presets: ['almanac'] });
   // A later as_of would rank v3 first, so only the version match can put v2 ahead.
-  v.write('wiki/almanac/rules/ledger-v3.md', v.read('wiki/almanac/rules/ledger-v3.md').replace(/^as_of: .*$/m, `as_of: ${today()}`));
+  v.write('wiki/almanac/ledger/ledger-v3.md', v.read('wiki/almanac/ledger/ledger-v3.md').replace(/^as_of: .*$/m, `as_of: ${today()}`));
   const sid = sessionId();
   v.startSession(sid, { cwd: v.projects.almanac });
   const refusal = ledgerEdit(v, sid);
@@ -49,7 +49,7 @@ test('refresh labels a rule unverified once the git source it cites has changed 
   const repo = gitRepo(t, { 'docs/ledger.md': LEDGER_REPO });
   const v = makeVault(t, { presets: ['almanac'], sources: { repo: repo.dir, commit: repo.commit } });
   const cwd = v.projects.almanac;
-  v.write('wiki/almanac/rules/ledger-returns.md', ruleNote({
+  v.write('wiki/almanac/ledger/ledger-returns.md', ruleNote({
     domain: 'almanac', topic: 'ledger', kind: 'knowledge', basis: 'source', applies_to: ['src/**'], extra: ['as_of: 2026-10-01'],
     doLine: 'Use the ledger openLedger returns.', notLine: 'Open the ledger a second time.', because: 'The pkg docs say so.',
     evidence: ['- 2026-10-01 · source · session 1a2b3c4d · raw/refs/ledger-repo.md · dated 2026-10-01 · "openLedger returns the ledger it opened" (a-00000003)'],
@@ -69,7 +69,7 @@ test('a doc set of 2,000 links and 50 cited pages starts a session in under 500 
   const set = 'raw/refs/ledger-docs';
   const page = i => `https://example.com/pkg/docs/page-${i}.md`;
   for (let i = 0; i < 50; i++) {
-    v.write(`wiki/almanac/rules/ledger-option-${i}.md`, ruleNote({
+    v.write(`wiki/almanac/ledger/ledger-option-${i}.md`, ruleNote({
       domain: 'almanac', topic: 'ledger', kind: 'knowledge', basis: 'source', keywords: [`ledger option ${i}`], extra: ['as_of: 2026-10-01'],
       doLine: `Set field ${i} through option ${i}.`, notLine: `Write field ${i} directly.`,
       evidence: [`- 2026-10-01 · source · session 1a2b3c4d · ${set}/page-${i}.md · dated 2026-10-01 · "openLedger option ${i} sets field ${i} of the ledger" (a-${String(i).padStart(8, '0')})`],

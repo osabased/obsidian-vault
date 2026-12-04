@@ -1,18 +1,18 @@
 import {
   vaultPath, writeSettled, appendJsonl, appendLog, inboxFile, proposalRows, pickRows, statePath, withLock, today, localDay, toPosix, guarded,
   shortHash, isVaultOnly, rulesOn, RULES_OFF, sessionReach, cwdOf, inVaultFolder, newId, readPlain, restore, queueRows, config, rewriteText, moveFile,
-  recordWrites, writesAtOnce, capturesFrom, manualNote,
+  recordWrites, writesAtOnce, capturesFrom, manualNote, changeRows, plainText, plainLayout,
 } from './vault.mjs';
 import { journal, undoneFrom, undoneAsLeft } from './changes.mjs';
 import {
   KEY_RE, BASES, RULE_KINDS, PAGE_WHERE, wrongBasis, parseNote, noteErrors, ruleText, ruleTextParts, sentence, loadNotes, readNote, liveRules, isLive, mentions, isUrl, validDay, byKey, normTopic, vaultFile, joinList,
-  sharedFiles, rankPair, maxChars, fitIn, hasChannel, rulePath, leadPattern, ruleEnded, packageId, knownDomain, resolver, relink, toKey, authoredByUser, noteLinks,
+  sharedFiles, topicError, rankPair, maxChars, fitIn, hasChannel, rulePath, leadPattern, ruleEnded, packageId, knownDomain, resolver, relink, rebase, toKey, authoredByUser, noteLinks,
 } from './rules.mjs';
 import { projectVersions, versionIn, compareFor } from './versions.mjs';
 import { build } from './build.mjs';
 import { entryKey } from './glob.mjs';
 import { saidIn, normText, quoteTexts, userPageTexts, inLatest } from './quotes.mjs';
-import { callerEntry, PASS, marked, markMany, wasShown, carryMarkers, carryMove, proposeDomains, sessionName } from './sessions.mjs';
+import { callerEntry, PASS, marked, markMany, wasShown, carryMarkers, carryMove, carryRehash, proposeDomains, sessionName } from './sessions.mjs';
 import { setField, putField, setList, yamlList, yamlScalar, yamlQuote } from './frontmatter.mjs';
 import { pageChange, writePage } from './propose-page.mjs';
 import { subjectRows, laterRows, endedBy, otherLabels } from './picks.mjs';
@@ -261,6 +261,16 @@ function checkNote(n) {
   if (ruleText(n).length > cap) refuse(`${ruleTextParts(n)} come to ${ruleText(n).length} characters; keep them under ${cap} together.`);
 }
 
+// The inbox row of a change the user undid backs nothing now, so its words or pick may back a rule again once notUndone
+// lets them. A row written after the undone change is a later proposal's, and still counts.
+function liveProposalRows() {
+  const changes = changeRows();
+  const undone = new Set(changes.filter(r => r.undoes).map(r => r.undoes));
+  const gone = changes.filter(c => undone.has(c.id) && (c.said || c.pick));
+  if (!gone.length) return proposalRows();
+  return proposalRows().filter(r => !gone.some(c => c.key === r.note && String(r.at) <= String(c.at) && (c.pick ? c.pick === r.pick : c.said === r.text)));
+}
+
 // Any later session can re-propose a recorded answer, so each one backs a single rule.
 function checkPick(e, rows) {
   const earlier = e.pick && rows.find(r => r.pick === e.pick);
@@ -370,6 +380,7 @@ function addEvidence(f, e, scope, rules, same, row, notes) {
   const target = keyNow(f.repeats, notes);
   const rule = rules[target];
   if (!rule || !scope.includes(rule.domain)) refuse(`repeats names ${f.repeats}, which isn't a delivered rule in ${joinList(scope, 'or')}. Give the key of a rule the refusal listed.`);
+  if (!f.kept) notUndone(target, f, 'evidence');
   if (same?.note === target) refuse(`these words already back ${target}.`);
   const bump = versionBump(f, rule);
   const offer = consent(f, rule.domain, 'evidence', target, [
@@ -519,11 +530,19 @@ function locked(f, queued, session, fn) {
       if (queued && typeof reply === 'string') closeEntry({ id: queued.id, decision: 'kept', offer: f.kept?.offer ?? null, sid: f.sid, agentName: session.agent });
       return reply;
     };
-    const { out, before } = recordWrites(() => fn(done));
-    if (typeof out === 'string' && f.change && !f.kept?.consent) {
-      guarded('journal', () => journal({ ...f.change, name: f.name, sid: f.sid, before, said: f.e?.said, pick: f.e?.pick, unattended: f.queueAs?.unattended }));
+    const record = before => {
+      if (f.change && !f.kept?.consent) guarded('journal', () => journal({ ...f.change, name: f.name, sid: f.sid, before, said: f.e?.said, pick: f.e?.pick, unattended: f.queueAs?.unattended }));
+    };
+    let written;
+    try {
+      written = recordWrites(() => fn(done));
+    } catch (e) {
+      // A throw partway, such as a link rewrite after the move, leaves what was written; journal it so it can be undone.
+      if (e?.before?.size) record(e.before);
+      throw e;
     }
-    return out;
+    if (typeof written.out === 'string') record(written.before);
+    return written.out;
   }));
 }
 
@@ -686,6 +705,46 @@ function retire(sid, session, p, opts) {
 // be percent-encoded in a Markdown link, so for one every note is read.
 const mayLink = (n, slug) => !/^[\x20-\x7e]*$/.test(slug) || n.body.toLowerCase().includes(slug);
 
+// Puts a rule's note at rel with text and rewrites the links that name it, but on the user's own notes. The rename goes
+// first, so a note another program holds open stops it before anything is written, and the note is never in two places.
+// write puts the text in: a move keeps the note's day, a reword sets it. Gives the notes relinked, and the rules whose
+// wording hash changed with their links, though not what they say.
+function relocate(rule, file, rel, text, notes, names, write) {
+  const target = vaultPath(...rel.split('/'));
+  try {
+    moveFile(file, target);
+  } catch (e) {
+    refuse(`${rule.rel} couldn't be moved to ${rel} (${e.code ?? e.message}), so nothing changed. Propose the change again once no other program has the note open.`);
+  }
+  // Its own ./ and ../ links were read from the folder it left.
+  const rebased = restore(rebase(rule.rel)(plainText(text)), plainLayout(text));
+  const [was, now] = [text, rebased].map(t => shortHash(ruleText(parseNote(plainText(t), rel))));
+  const own = was === now ? null : { from: was, to: now };
+  try {
+    write(target, rebased);
+  } catch (e) {
+    guarded('move back', () => moveFile(target, file));
+    throw e;
+  }
+  const moved = { rel, slug: rule.slug };
+  const relinked = [];
+  const rehashed = [];
+  for (const other of notes) {
+    if (other.rel === rule.rel || !mayLink(other, rule.slug) || !noteLinks(other).some(names)) continue;
+    const at = vaultPath(...other.rel.split('/'));
+    const { text: before, ...layout } = readPlain(at);
+    if (authoredByUser(before)) continue;
+    const after = relink(other.rel, names, moved)(before);
+    if (after === before) continue;
+    rewriteText(at, restore(after, layout));
+    relinked.push(other.rel);
+    if (other.type !== 'rule') continue;
+    const [from, now] = [other, parseNote(after, other.rel)].map(x => shortHash(ruleText(x)));
+    if (from !== now) rehashed.push({ key: other.key, from, to: now });
+  }
+  return { target, relinked, rehashed, own };
+}
+
 // A move changes the rule's key, so the links that name it are rewritten as lint --fix rewrites them, except on the
 // user's own pages, and moved_from keeps the old key resolving for the Evidence, inbox rows and links that still name it.
 function move(sid, session, p, opts) {
@@ -697,8 +756,9 @@ function move(sid, session, p, opts) {
   if (isVaultOnly(to) || drafted?.fields?.vaultOnly === true) refuse(`${to} is vaultOnly: it holds pages, not rules.`);
   if (to === was.domain) refuse(`${key} is in ${to} already.`);
   if (!capturesFrom(to, session.cwd)) refuse(manualNote(to));
+  if (topicError(was.topic)) refuse(`${topicError(was.topic)} Reword ${key}'s topic first.`);
   const next = `${to}/${was.slug}`;
-  const rel = rulePath(next);
+  const rel = rulePath(next, was.topic);
   const check = notes => {
     const rule = stillLive(key, notes);
     // A rule moving back to its old key has that key as its own moved_from, which doesn't take the key.
@@ -715,38 +775,9 @@ function move(sid, session, p, opts) {
       const moved = { rel, slug: rule.slug };
       const { file, now: n, text } = editNote(rule.rel, before => relink(rel, names, moved)(putField(setField(before, 'domain', to), 'moved_from', key)),
         n => (n.key !== next || n.moved_from !== key || ruleText(n) !== ruleText(rule) ? `${rule.rel} isn't in a form propose.mjs can move. Leave the move to the user.` : null), rel);
-      const target = vaultPath(...rel.split('/'));
-      // The rename goes first, so a note another program holds open stops the move before anything is written, and the
-      // note is never in two places.
-      try {
-        moveFile(file, target);
-      } catch (e) {
-        refuse(`${rule.rel} couldn't be moved to ${rel} (${e.code ?? e.message}), so nothing changed. Propose the move again once no other program has the note open.`);
-      }
       // A move leaves what the rule says as it was, so the note keeps its day and the pages that link it don't go stale.
-      try {
-        rewriteText(target, text);
-      } catch (e) {
-        guarded('move back', () => moveFile(target, file));
-        throw e;
-      }
-      const relinked = [];
-      // A rule whose links name the moved one changes its wording hash with them, though not what it says.
-      const rehashed = [];
-      for (const other of notes) {
-        if (other.rel === rule.rel || !mayLink(other, rule.slug) || !noteLinks(other).some(names)) continue;
-        const at = vaultPath(...other.rel.split('/'));
-        const { text: before, ...layout } = readPlain(at);
-        if (authoredByUser(before)) continue;
-        const after = relink(other.rel, names, moved)(before);
-        if (after === before) continue;
-        rewriteText(at, restore(after, layout));
-        relinked.push(other.rel);
-        if (other.type !== 'rule') continue;
-        const [from, now] = [other, parseNote(after, other.rel)].map(x => shortHash(ruleText(x)));
-        if (from !== now) rehashed.push({ key: other.key, from, to: now });
-      }
-      carryMove(key, next, rehashed);
+      const { target, relinked, rehashed, own } = relocate(rule, file, rel, text, notes, names, rewriteText);
+      carryMove(key, next, rehashed, own);
       appendLog([`moved ${key} to ${next} · session ${f.name}`]);
       return [
         `Moved ${rule.rel} to ${rel}${relinked.length ? `, and rewrote the links to it in ${joinList(relinked, 'and')}` : ''}. End your reply with these two lines as they are:`,
@@ -785,6 +816,7 @@ function reword(sid, session, p, opts) {
     applies_to: given('applies_to', lines), keywords: given('keywords', lines), checked_with: given('checked_with'),
     tools: old.tools, always: old.always, day: kept?.day || today(), id: newId('a'),
   };
+  if (topicError(f.topic)) refuse(topicError(f.topic));
   // Topics are free text, so a topic that differs only in case or spacing is the same one.
   const topicMoved = normTopic(f.topic) !== old.topic;
   if (!differs(old, f) && f.kind === old.kind && !topicMoved && f.checked_with === old.checked_with) refuse(`the reword leaves ${key} as it is. Give the new do, not, because, applies_to, keywords, kind, topic or checked_with.`);
@@ -817,22 +849,35 @@ function reword(sid, session, p, opts) {
       return bad ? `${bad} doesn't survive as the note's text. Rephrase it.` : null;
     });
     checkNote(n);
-    if (e) checkPick(e, e.pick ? proposalRows() : []);
+    if (e) checkPick(e, e.pick ? liveProposalRows() : []);
     const kinds = was.kind === f.kind ? [] : [`Was: a ${was.kind} rule`, `Now: a ${f.kind} rule`];
     const topics = topicMoved ? [`Was: topic ${was.data.topic}`, `Now: topic ${f.topic}`] : [];
     const scope = where(was) === where(f) ? [] : [`Was: ${where(was)}`, `Now: ${where(f)}`];
     const version = f.checked_with === was.checked_with ? [] : [`Was: ${versionLine(was)}`, `Now: ${versionLine(n)}`];
     const head = versionOnly || ruleText(was) === ruleText(n) ? [`**Change this rule?** ${key}: ${ruleText(n)}`] : [`**Change this rule?** ${key}`, `Was: ${ruleText(was)}`, `Now: ${ruleText(n)}`];
+    // A rule sits in its topic's folder, so a new topic moves the note there and the links to it follow.
+    const rel = rulePath(key, n.topic);
+    const moves = rel.toLowerCase() !== old.rel.toLowerCase();
+    if (moves && vaultFile(rel)) refuse(`${rel} already exists, so ${key} can't move to its new topic's folder. Leave that note to the user.`);
     const offer = consent(f, f.domain, 'reword', key, versionOnly ? [...head, ...version] : [...head, ...kinds, ...topics, ...scope, ...version, `Its note would get this Evidence: ${sentence(e.cite)}`]);
     if (offer) return { offer };
-    writeSettled(file, text);
+    let target = file;
+    let relinked = [];
+    if (moves) {
+      const notes = loadNotes();
+      const resolve = resolver(notes);
+      let rehashed;
+      let own;
+      ({ target, relinked, rehashed, own } = relocate(old, file, rel, text, notes, t => resolve(toKey(t)) === key, writeSettled));
+      carryRehash(own ? [...rehashed, { key, ...own }] : rehashed);
+    } else writeSettled(file, text);
     if (e) appendJsonl(inboxFile(f.name), [inboxRow({ f, e, at, session, sid, kept, queued, rules: {}, change: 'reword' })(key)]);
     appendLog([`reworded ${key} · session ${f.name}`]);
     return done([
-      `Changed ${old.rel}. End your reply with these two lines as they are:`,
+      `Changed ${old.rel}${moves ? ` and moved it to ${rel}` : ''}${relinked.length ? `, and rewrote the links to it in ${joinList(relinked, 'and')}` : ''}. End your reply with these two lines as they are:`,
       '',
       `**Rule changed** ${key}: ${ruleText(n)}`,
-      `To change or remove it, edit ${toPosix(file)}.`,
+      `To change or remove it, edit ${toPosix(target)}.`,
     ].join('\n'));
   });
   return settle(f, session, out, { fields: offerFields(p, queued), quote: e && offerQuote(e), queued, noun: 'rule change' });
@@ -900,6 +945,7 @@ export function proposeRule(sid, p, { kept = null, queueAs = null, mainWorktree 
   f.kind = line(p, 'kind', false);
   if (!BASES[f.kind]) refuse(`kind must be ${joinList(RULE_KINDS, 'or')}.`);
   f.topic = line(p, 'topic');
+  if (topicError(f.topic)) refuse(topicError(f.topic));
   f.basis = line(p, 'basis');
   if (['reading', 'inferred'].includes(f.basis)) refuse(ON_A_PAGE);
   if (!BASES[f.kind].includes(f.basis)) refuse(`${wrongBasis(f.kind, f.basis)}.`);
@@ -928,13 +974,13 @@ export function proposeRule(sid, p, { kept = null, queueAs = null, mainWorktree 
   Object.assign(f, { day: kept?.day || today(), id: newId('a') });
   if (f.kind === 'knowledge') f.as_of = e.date ?? e.day ?? f.day;
   const text = noteText(f, e);
-  const rel = rulePath(key);
+  const rel = rulePath(key, f.topic);
   const n = parseNote(text, rel);
   checkReadBack(n, f);
   checkNote(n);
 
   const out = locked(f, queued, session, done => {
-    const rows = proposalRows();
+    const rows = liveProposalRows();
     checkPick(e, rows);
     // Read under the lock, so a proposal written meanwhile is on the list.
     const notes = loadNotes();
@@ -981,5 +1027,5 @@ function entityHint(f, rules, notes) {
   const count = Object.values(rules).filter(r => packageId(r.package) === id).length + 1;
   if (count < config().pages.entityAfterRules) return '';
   if (notes.some(n => n.type === 'page' && n.kind === 'entity' && packageId(n.package) === id)) return '';
-  return `${count} live rules now name ${id}, and no entity page does. Write wiki/${f.domain}/entities/<library>.md with kind: entity and this package. `;
+  return `${count} live rules now name ${id}, and no entity page does. Write wiki/${f.domain}/<topic>/<library>.md with kind: entity and this package. `;
 }

@@ -131,7 +131,7 @@ test('lint reports a bad reader and a requires no reader answers', async t => {
   v.write('tools/ext/readers/odd.mjs', reader(["export const ecosystem = 'odd';", "export const lockfiles = ['odd.lock'];", "export const scheme = 'CALVER';", 'export const read = () => ({});']));
   v.write('tools/ext/readers/eco.mjs', reader(["export const ecosystem = 'eco';", "export const lockfiles = ['eco.lock'];", "export const scheme = 'ECOSYSTEM';", 'export const read = () => ({});']));
   v.write('tools/ext/readers/noread.mjs', reader(["export const ecosystem = 'noread';", "export const lockfiles = ['no/read.lock'];", "export const scheme = 'SEMVER';"]));
-  v.write('wiki/almanac/rules/ledger-pages.md', ruleNote({
+  v.write('wiki/almanac/ledger/ledger-pages.md', ruleNote({
     domain: 'almanac', topic: 'ledger', kind: 'knowledge', basis: 'source', keywords: ['ledger pages'], doLine: 'Number ledger pages from 1.', notLine: 'Number them from 0.',
     extra: ['as_of: 2026-10-01', "requires: [{ package: { ecosystem: ledger, name: pages }, ranges: [{ type: SEMVER, events: [{ introduced: '0' }] }] }]"],
     evidence: ['- 2026-10-01 · source · session 1a2b3c4d · raw/refs/ledger-guide.md · dated 2026-10-01 · "openLedger takes a path" (a-00000003)'],
@@ -145,14 +145,14 @@ test('lint reports a bad reader and a requires no reader answers', async t => {
   assert.match(config, /almanac\.readers: noread: tools\/ext\/readers\/noread\.mjs exports no read function/);
   assert.match(config, /almanac\.readers: "Bad Name" must name an extension/);
   assert.match(config, /glim\.readers must be a list of reader extension names/);
-  const warned = found.filter(f => f.file === 'wiki/almanac/rules/ledger-pages.md').map(f => f.msg).join('\n');
+  const warned = found.filter(f => f.file === 'wiki/almanac/ledger/ledger-pages.md').map(f => f.msg).join('\n');
   assert.match(warned, /requires names ecosystem ledger, and no reader in almanac\.readers reads it/);
-  assert.equal(found.filter(f => f.file.startsWith('wiki/almanac/rules/ledger-v') && /no reader/.test(f.msg)).length, 0, 'the fixture reader answers for the preset rules');
+  assert.equal(found.filter(f => f.file.startsWith('wiki/almanac/ledger/ledger-v') && /no reader/.test(f.msg)).length, 0, 'the fixture reader answers for the preset rules');
 });
 
 test('a source changed since the note labels it while the note text is unchanged, and the label shows it again', t => {
   const v = makeVault(t, { presets: ['almanac'] });
-  const rel = 'wiki/almanac/rules/ledger-v2.md';
+  const rel = 'wiki/almanac/ledger/ledger-v2.md';
   const hand = (text = v.read(rel)) => {
     v.write('.state/derived.json', JSON.stringify({
       unverified: { 'almanac/ledger-v2': { contentHash: textHash(text), since: '2026-11-01', sources: ['https://pkg.invalid/ledger'] } },
@@ -193,7 +193,7 @@ test('an edit refusal carries the source changed label after the clipped rule', 
   const sid = sessionId();
   v.startSession(sid, { cwd: v.projects.almanac });
   // Session start builds, and build rewrites derived.json from the sources, so the hand-written entry goes in after it.
-  const contentHash = textHash(v.read('wiki/almanac/rules/ledger-v2.md'));
+  const contentHash = textHash(v.read('wiki/almanac/ledger/ledger-v2.md'));
   v.write('.state/derived.json', JSON.stringify({ unverified: { 'almanac/ledger-v2': { contentHash, since: '2026-11-01', sources: [] } } }), { saved: null });
   assert.match(ledgerEdit(v, sid), /- almanac\/ledger-v2: .* source changed on \d{4}-\d\d-\d\d/);
 });
@@ -284,7 +284,7 @@ test('propose writes a taste rule and builds though a reader is gone, since only
 
 test('review status from the vault folder, which reaches no project, ranks knowledge rules by as_of', t => {
   const v = makeVault(t, { presets: ['almanac'] });
-  v.write('wiki/almanac/rules/ledger-old.md', ruleNote({ domain: 'almanac', topic: 'ledger', kind: 'knowledge', basis: 'source', applies_to: ['src/**'], extra: ['as_of: 2020-01-01'], doLine: 'Old fact zz.', notLine: 'Old not zz.' }));
+  v.write('wiki/almanac/ledger/ledger-old.md', ruleNote({ domain: 'almanac', topic: 'ledger', kind: 'knowledge', basis: 'source', applies_to: ['src/**'], extra: ['as_of: 2020-01-01'], doLine: 'Old fact zz.', notLine: 'Old not zz.' }));
   const pair = cwd => v.run('review.mjs', ['status'], { cwd }).stdout.split('\n').find(l => l.includes('ledger-old and almanac/ledger-v2')) ?? '';
   assert.match(pair(v.root), /almanac\/ledger-v2 ranks first: as_of \d{4}-\d\d-\d\d over 2020-01-01/);
   assert.match(pair(v.projects.almanac), /almanac\/ledger-v2 ranks first: as_of \d{4}-\d\d-\d\d over 2020-01-01/);
@@ -292,7 +292,7 @@ test('review status from the vault folder, which reaches no project, ranks knowl
 
 test("global's readers read the lockfile of each project a session reaches, so a global rule with requires gets a fit", t => {
   const v = makeVault(t, { presets: ['almanac'], domains: { global: { readers: ['fixture'] } } });
-  const global = (slug, events, doLine) => v.write(`wiki/global/rules/${slug}.md`, ruleNote({
+  const global = (slug, events, doLine) => v.write(`wiki/global/ledger/${slug}.md`, ruleNote({
     domain: 'global', topic: 'ledger', kind: 'knowledge', basis: 'source', applies_to: ['src/**'], doLine, notLine: 'Guess the ledger.',
     extra: ['as_of: 2026-10-01', `requires: [{ package: { ecosystem: fixture, name: pkg }, ranges: [{ type: SEMVER, events: [${events}] }] }]`],
     evidence: ['- 2026-10-01 · source · session 1a2b3c4d · raw/refs/ledger-guide.md · dated 2026-10-01 · "openLedger takes a path and returns the ledger" (a-00000002)'],
@@ -325,7 +325,7 @@ function almanacAt(t, version, { marker = true, lock = `pkg ${version}\n` } = {}
 const EVIDENCE = '- 2026-10-01 · source · session 1a2b3c4d · raw/refs/ledger-guide.md · dated 2026-10-01 · "openLedger takes a path and returns the ledger" (a-00000002)';
 const REQUIRES = "requires: [{ package: { ecosystem: fixture, name: pkg }, ranges: [{ type: SEMVER, events: [{ introduced: '1.0.0' }] }] }]";
 // pkg null leaves the package line out.
-const checkedRule = (v, slug, { domain = 'almanac', checked, pkg = 'fixture, name: pkg', extra = [], doLine = 'Close the ledger zz.' } = {}) => v.write(`wiki/${domain}/rules/${slug}.md`, ruleNote({
+const checkedRule = (v, slug, { domain = 'almanac', checked, pkg = 'fixture, name: pkg', extra = [], doLine = 'Close the ledger zz.' } = {}) => v.write(`wiki/${domain}/ledger/${slug}.md`, ruleNote({
   domain, topic: 'ledger', kind: 'knowledge', basis: 'source', applies_to: ['src/**'], doLine, notLine: 'Leave the ledger open.',
   extra: ['as_of: 2026-10-01', ...(pkg ? [`package: { ecosystem: ${pkg} }`] : []), ...(checked ? [`checked_with: '${checked}'`] : []), ...extra],
   evidence: [EVIDENCE],
@@ -387,14 +387,14 @@ test('propose with package records checked_with from the lockfile, or says versi
   run(rule({ slug: 'ledger-shut', package: 'fixture/pkg' }));
   const r = run(rule({ slug: 'ledger-shut', package: 'fixture/pkg' }));
   assert.equal(r.code, 0, r.stderr);
-  const note = v.read('wiki/almanac/rules/ledger-shut.md');
+  const note = v.read('wiki/almanac/ledger/ledger-shut.md');
   assert.match(note, /^package: \{ ecosystem: fixture, name: pkg \}$/m);
   assert.match(note, /^checked_with: '2\.4\.0'$/m);
   assert.match(r.stdout, /Checked with fixture\/pkg 2\.4\.0\./);
   run(rule({ slug: 'ledger-gone', package: 'fixture/nope', do: 'Drop the nope ledger.', keywords: ['nopez'] }));
   const u = run(rule({ slug: 'ledger-gone', package: 'fixture/nope', do: 'Drop the nope ledger.', keywords: ['nopez'] }));
   assert.equal(u.code, 0, u.stderr);
-  assert.doesNotMatch(v.read('wiki/almanac/rules/ledger-gone.md'), /checked_with/);
+  assert.doesNotMatch(v.read('wiki/almanac/ledger/ledger-gone.md'), /checked_with/);
   assert.match(u.stdout, /fixture\/nope: version unknown/);
   assert.match(run(rule({ slug: 'ledger-bad', package: 'pkg' })).stderr, /package must be ecosystem\/name/);
   assert.match(run(rule({ slug: 'ledger-taste', kind: 'taste', basis: 'stated', quote: 'Seen.', package: 'fixture/pkg' })).stderr, /package is for knowledge rules/);
@@ -486,7 +486,7 @@ test('review status names the project a version was read in, not a project below
 test('/lint drafts the checked_with a rule lacks as a reword with no basis, and keeping it writes the version and no Evidence line', t => {
   const v = makeVault(t, { presets: ['almanac'] });
   checkedRule(v, 'ledger-open', { doLine: 'Open the ledger zz.' });
-  const rel = 'wiki/almanac/rules/ledger-open.md';
+  const rel = 'wiki/almanac/ledger/ledger-open.md';
   const sid = sessionId();
   v.startSession(sid, { cwd: v.root });
   const env = { CLAUDE_CODE_SESSION_ID: sid };
@@ -511,7 +511,7 @@ test('/lint drafts the checked_with a rule lacks as a reword with no basis, and 
 test('a reword that gives checked_with alone writes at once under corrections', t => {
   const v = makeVault(t, { presets: ['almanac'], config: { proposals: 'corrections' } });
   checkedRule(v, 'ledger-open', { doLine: 'Open the ledger zz.' });
-  const rel = 'wiki/almanac/rules/ledger-open.md';
+  const rel = 'wiki/almanac/ledger/ledger-open.md';
   const sid = sessionId();
   v.startSession(sid, { cwd: v.projects.almanac });
   const r = v.run('propose.mjs', [sid], { cwd: v.projects.almanac, input: JSON.stringify({ change: 'reword', key: 'almanac/ledger-open', checked_with: '2.4.0' }) });
@@ -523,7 +523,7 @@ test('a reword that gives checked_with alone writes at once under corrections', 
 test('a reword that gives checked_with alone is an offer when rule changes ask first', t => {
   const v = makeVault(t, { presets: ['almanac'], config: { proposals: 'ask' } });
   checkedRule(v, 'ledger-open', { doLine: 'Open the ledger zz.' });
-  const rel = 'wiki/almanac/rules/ledger-open.md';
+  const rel = 'wiki/almanac/ledger/ledger-open.md';
   const before = v.read(rel);
   const sid = sessionId();
   v.startSession(sid, { cwd: v.projects.almanac });
@@ -541,7 +541,7 @@ const failureRule = o => ({
 test('where rules ask first, evidence through repeats from a project on a newer version offers to move checked_with up, and keeping it writes the version', t => {
   const v = makeVault(t, { presets: ['almanac'], config: { proposals: 'ask' } });
   checkedRule(v, 'ledger-close', { checked: '2.1.0' });
-  const rel = 'wiki/almanac/rules/ledger-close.md';
+  const rel = 'wiki/almanac/ledger/ledger-close.md';
   const cwd = v.projects.almanac;
   const sid = sessionId();
   v.startSession(sid, { cwd });
@@ -582,10 +582,10 @@ test('a rule with a package names the missing entity page once its library has e
   run(failureRule({ package: 'fixture/pkg' }));
   const r = run(failureRule({ package: 'fixture/pkg' }));
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /3 live rules now name fixture\/pkg, and no entity page does\. Write wiki\/almanac\/entities\/<library>\.md with kind: entity and this package\. /);
+  assert.match(r.stdout, /3 live rules now name fixture\/pkg, and no entity page does\. Write wiki\/almanac\/<topic>\/<library>\.md with kind: entity and this package\. /);
 });
 
-const globalLedger = (v, slug, checked, doLine) => v.write(`wiki/global/rules/${slug}.md`, ruleNote({
+const globalLedger = (v, slug, checked, doLine) => v.write(`wiki/global/ledger/${slug}.md`, ruleNote({
   domain: 'global', topic: 'ledger', kind: 'knowledge', basis: 'source', applies_to: ['**/ledger.txt'], doLine, notLine: 'Leave the ledger open.',
   extra: ['as_of: 2026-10-01', 'package: { ecosystem: fixture, name: pkg }', `checked_with: '${checked}'`], evidence: [EVIDENCE],
 }));

@@ -109,45 +109,45 @@ test('an old_string with straight quotes still finds curly ones, as the Edit too
   assert.match(denied(edit(v, 'Edit', PAGE_REL, { old_string: `${SAID}\n`, new_string: '' })) ?? '', /the tabs feel cramped/);
 });
 
-const NEW_RULE = 'wiki/glim/rules/x.md';
+const NEW_RULE = 'wiki/glim/code/x.md';
 const write = (v, sid, rel, cwd) => editVault(v, sid, rel, 'Write', { content: ruleNote() }, cwd);
 
 test("a new rule file from a session outside the vault folder is refused with the way to propose it, and so is a rule that exists", t => {
-  const v = vault(t, { 'wiki/glim/rules/old.md': ruleNote() });
+  const v = vault(t, { 'wiki/glim/code/old.md': ruleNote() });
   const why = denied(write(v, SID, NEW_RULE, v.project));
-  assert.equal(why, "`wiki/glim/rules/x.md` would be a new rule. Outside the vault folder, rules are kept only through the vault's `propose` tool. Propose it there.");
+  assert.equal(why, "`wiki/glim/code/x.md` would be a new rule. Outside the vault folder, rules are kept only through the vault's `propose` tool. Propose it there.");
   assert.ok(denied(write(v, SID, NEW_RULE, v.project)), 'the refusal repeats; it is not a one-time gate');
-  assert.match(denied(write(v, SID, 'wiki/glim/rules/old.md', v.project)) ?? '', /^`wiki\/glim\/rules\/old\.md` is a rule\. Outside the vault folder/);
-  assert.ok(denied(write(v, SID, 'wiki/global/rules/x.md', v.project)));
+  assert.match(denied(write(v, SID, 'wiki/glim/code/old.md', v.project)) ?? '', /^`wiki\/glim\/code\/old\.md` is a rule\. Outside the vault folder/);
+  assert.ok(denied(write(v, SID, 'wiki/global/code/x.md', v.project)));
 });
 
-const TOPIC_RULE = 'wiki/glim/topics/x.md';
+const TOPIC_RULE = 'wiki/glim/layout/x.md';
 const asRule = (v, sid, cwd) => editVault(v, sid, PAGE_REL, 'Edit', { old_string: 'type: page', new_string: 'type: rule' }, cwd);
 
-test('a note outside rules/ that is a rule once written is refused, whether new or a page turned into one', t => {
+test('a note that is a rule once written is refused, whether new or a page turned into one', t => {
   const v = vault(t);
-  assert.match(denied(write(v, SID, TOPIC_RULE, v.project)) ?? '', /^`wiki\/glim\/topics\/x\.md` would be a new rule\./);
+  assert.match(denied(write(v, SID, TOPIC_RULE, v.project)) ?? '', /^`wiki\/glim\/layout\/x\.md` would be a new rule\./);
   assert.match(denied(asRule(v, SID, v.project)) ?? '', /^`wiki\/glim\/source-shop\.md` would be a new rule\./);
 });
 
-const ENTITY = 'wiki/global/entities/x.md';
+const ENTITY = 'wiki/global/layout/x.md';
 const writePage = (v, sid, rel, cwd, content = PAGE) => editVault(v, sid, rel, 'Write', { content }, cwd);
 
 test('from a project session, an edit to a rule that exists is refused too, even one that only adds evidence', t => {
-  const v = vault(t, { 'wiki/glim/rules/old.md': ruleNote() });
-  const file = v.at('wiki', 'glim', 'rules', 'old.md');
+  const v = vault(t, { 'wiki/glim/code/old.md': ruleNote() });
+  const file = v.at('wiki', 'glim', 'code', 'old.md');
   const add = { old_string: '(a-00000001)\n', new_string: '(a-00000001)\n- 2026-10-02 · stated · session 1a2b3c4d · "and again" (a-00000002)\n' };
-  assert.match(denied(v.edit(SID, 'Edit', { file_path: file, ...add }, { cwd: v.project })) ?? '', /^`wiki\/glim\/rules\/old\.md` is a rule\./);
+  assert.match(denied(v.edit(SID, 'Edit', { file_path: file, ...add }, { cwd: v.project })) ?? '', /^`wiki\/glim\/code\/old\.md` is a rule\./);
   assert.match(denied(v.edit(SID, 'Write', { file_path: file, content: ruleNote({ because: 'Another reason.' }) }, { cwd: v.project })) ?? '', /`propose`/);
 });
 
-const RULE = 'wiki/glim/rules/old.md';
+const RULE = 'wiki/glim/code/old.md';
 const ruleEdit = (v, sid, change, cwd) => editVault(v, sid, RULE, 'Edit', change, cwd);
 
 test("from a vault-folder session, a change to a rule's Do, Not, Because or frontmatter is refused, and an added Evidence line is not", t => {
   const v = vault(t, { [RULE]: ruleNote({ keywords: ['widgetz'] }) });
   assert.equal(denied(ruleEdit(v, SID, { old_string: 'Do the thing.', new_string: 'Do the other thing.' })),
-    "`wiki/glim/rules/old.md` is a rule. Its Do, Not, Because and frontmatter change only through the vault's `propose` tool with `key`. Add Evidence lines as before.");
+    "`wiki/glim/code/old.md` is a rule. Its Do, Not, Because and frontmatter change only through the vault's `propose` tool with `key`. Add Evidence lines as before.");
   assert.ok(denied(ruleEdit(v, SID, { old_string: 'Do the thing.', new_string: 'Do the other thing.' })), 'a retry is refused too');
   assert.ok(denied(ruleEdit(v, SID, { old_string: 'Skip the thing.', new_string: 'Skip it.' })));
   assert.ok(denied(ruleEdit(v, SID, { old_string: '**Because:**', new_string: '**Because:** It reads better.' })));
@@ -166,7 +166,7 @@ test('from a vault-folder session, a Write that changes a rule\'s Do or frontmat
   for (const [name, wrap] of [['LF', s => s], ['CRLF with a byte order mark', crlf]]) {
     const v = vault(t, { [RULE]: wrap(original) });
     const reworded = wrap(ruleNote({ doLine: 'Do the other thing.' }));
-    assert.match(denied(writeRule(v, reworded)) ?? '', /^`wiki\/glim\/rules\/old\.md` is a rule\. Its Do, Not, Because and frontmatter change only through/, `Do line, ${name}`);
+    assert.match(denied(writeRule(v, reworded)) ?? '', /^`wiki\/glim\/code\/old\.md` is a rule\. Its Do, Not, Because and frontmatter change only through/, `Do line, ${name}`);
     assert.ok(denied(writeRule(v, wrap(ruleNote({ basis: 'inferred' })))), `frontmatter, ${name}`);
     const added = wrap(ruleNote({ evidence: ['- 2026-10-01 · stated · session 1a2b3c4d · "do the thing" (a-00000001)', evidence] }));
     assert.equal(denied(writeRule(v, added)), null, `Evidence line, ${name}`);
@@ -175,9 +175,15 @@ test('from a vault-folder session, a Write that changes a rule\'s Do or frontmat
 
 test('from a vault-folder session, an existing wiki note that cannot be read is refused rather than let through', t => {
   const v = vault(t);
-  fs.mkdirSync(v.at('wiki', 'glim', 'rules', 'unreadable.md'), { recursive: true });
-  const out = editVault(v, SID, 'wiki/glim/rules/unreadable.md', 'Write', { content: ruleNote({ doLine: 'Do the other thing.' }) });
-  assert.match(denied(out) ?? '', /^`wiki\/glim\/rules\/unreadable\.md` is a rule\./);
+  fs.mkdirSync(v.at('wiki', 'glim', 'code', 'unreadable.md'), { recursive: true });
+  const out = editVault(v, SID, 'wiki/glim/code/unreadable.md', 'Write', { content: ruleNote({ doLine: 'Do the other thing.' }) });
+  assert.match(denied(out) ?? '', /^`wiki\/glim\/code\/unreadable\.md` is a rule\./);
+});
+
+test('from a vault-folder session, a new note written by an edit the hook cannot follow passes, since no folder marks a rule', t => {
+  const v = vault(t);
+  const out = v.edit(SID, 'NotebookEdit', { notebook_path: v.at('wiki', 'glim', 'layout', 'fresh.md'), new_source: 'x' }, { cwd: v.root });
+  assert.equal(denied(out), null);
 });
 
 test('from a vault-folder session, queue.md is refused as a generated file, as active.md is', t => {
@@ -204,8 +210,8 @@ test("the folder the session registered decides, not the folder of the edit", t 
   assert.equal(denied(writePage(v, inside, ENTITY, v.project)), null);
 });
 
-const SHOP = 'wiki/glim/sources/shop.md';
-const ZQ = 'wiki/glim/entities/zq-lib.md';
+const SHOP = 'wiki/glim/layout/shop.md';
+const ZQ = 'wiki/glim/code/zq-lib.md';
 const LOG = ['## Log', '- 2026-11-19 · kept · spark burst', '- 2026-11-19 · rejected · spark trail', ''];
 const SHOP_PAGE = `${PAGE}\n${LOG.join('\n')}`;
 const KEPT = '- 2026-11-19 · kept · spark burst';
@@ -221,7 +227,7 @@ const openChanged = rel => `${rel} would change open in its frontmatter. The use
 test('from a project session, a page is written directly: a new one, and any change to the body or frontmatter of one without open: false', t => {
   const v = vault(t, { [SHOP]: SHOP_PAGE });
   assert.equal(denied(fromProject(v, 'Write', { content: zqEntityPage() }, ZQ)), null, 'a new page');
-  assert.equal(denied(fromProject(v, 'Write', { content: pageNote({ domain: 'global', kind: 'concept' }) }, 'wiki/global/concepts/x.md')), null, 'a new page in global');
+  assert.equal(denied(fromProject(v, 'Write', { content: pageNote({ domain: 'global', kind: 'concept' }) }, 'wiki/global/code/x.md')), null, 'a new page in global');
   const more = `${KEPT}\n- 2026-11-20 · kept · ember ring`;
   assert.equal(denied(fromProject(v, 'Edit', { old_string: KEPT, new_string: more })), null, 'Edit');
   assert.equal(denied(fromProject(v, 'Edit', { old_string: 'spark', new_string: 'ember', replace_all: true })), null, 'Edit with replace_all');
@@ -234,22 +240,22 @@ test('from a project session, a page is written directly: a new one, and any cha
 
 test('from a project session, a new page is refused outside its reach or place, on a taken name, with a new lint error, or without a page\'s frontmatter, every time', t => {
   const v = makeVault(t, { domains: { other: { title: 'Other', topics: ['misc'] } } });
-  v.write('wiki/glim/rules/taken.md', ruleNote());
+  v.write('wiki/glim/code/taken.md', ruleNote());
   const write = (rel, content) => denied(fromProject(v, 'Write', { content }, rel));
-  const other = 'wiki/other/entities/zq-lib.md';
+  const other = 'wiki/other/misc/zq-lib.md';
   assert.equal(write(other, pageNote({ domain: 'other', topic: 'misc', kind: 'entity' })), cant(other, "the page's domain must be glim or global."));
   assert.equal(write(other, pageNote({ domain: 'other', topic: 'misc', kind: 'entity' })), cant(other, "the page's domain must be glim or global."), 'retried');
   const loose = 'wiki/glim/zq-lib.md';
-  assert.equal(write(loose, zqEntityPage()), cant(loose, 'page must be a page under wiki/, like wiki/<domain>/<folder>/<slug>.md.'));
-  const misplaced = 'wiki/glim/concepts/zq-lib.md';
-  assert.match(write(misplaced, zqEntityPage()) ?? '', /^`wiki\/glim\/concepts\/zq-lib\.md` can't be written from this session: an entity\b.* goes in wiki\/glim\/entities\/, not wiki\/glim\/concepts\/zq-lib\.md\.$/);
-  const taken = 'wiki/glim/entities/taken.md';
-  assert.equal(write(taken, zqEntityPage()), cant(taken, 'wiki/glim/rules/taken.md already exists. Pick another slug, or leave that note to the user.'));
-  const wrong = 'wiki/glim/entities/wrong.md';
+  assert.equal(write(loose, zqEntityPage()), cant(loose, 'page must be a page under wiki/, like wiki/<domain>/<topic>/<slug>.md.'));
+  const misplaced = 'wiki/glim/layout/zq-lib.md';
+  assert.equal(write(misplaced, zqEntityPage()), cant(misplaced, 'a note on topic code goes in wiki/glim/code/, not wiki/glim/layout/zq-lib.md.'));
+  const taken = 'wiki/glim/layout/taken.md';
+  assert.equal(write(taken, pageNote({ topic: 'layout', kind: 'entity' })), cant(taken, 'wiki/glim/code/taken.md already exists. Pick another slug, or leave that note to the user.'));
+  const wrong = 'wiki/glim/code/wrong.md';
   assert.equal(write(wrong, pageNote({ domain: 'global', kind: 'entity' })), cant(wrong, 'domain is global but the note is in wiki/glim/.'));
-  const plain = 'wiki/glim/entities/plain.md';
+  const plain = 'wiki/glim/code/plain.md';
   assert.equal(write(plain, 'Just some notes.\n'), notPage(plain));
-  const mine = 'wiki/glim/entities/mine.md';
+  const mine = 'wiki/glim/code/mine.md';
   assert.equal(write(mine, zqEntityPage().replace('type: page\n', 'type: page\nauthor: user\n')),
     `${mine} would be marked author: user. The user sets author: user themselves; the agent doesn't make a page theirs.`);
   assert.ok(!v.exists(ZQ));
@@ -264,8 +270,8 @@ test('from a project session, a page with open: false is refused as before, its 
 });
 
 test('from any session, an edit that adds, changes or removes an open line is refused, in a new page too', t => {
-  const shut = 'wiki/glim/sources/shut.md';
-  const legacy = 'wiki/glim/sources/legacy.md';
+  const shut = 'wiki/glim/layout/shut.md';
+  const legacy = 'wiki/glim/layout/legacy.md';
   const v = vault(t, { [SHOP]: SHOP_PAGE, [shut]: withOpen(SHOP_PAGE, 'false'), [legacy]: withOpen(SHOP_PAGE, 'true') });
   for (const [where, cwd] of [['project', v.project], ['vault folder', v.root]]) {
     const at = (rel, change) => denied(editVault(v, SID, rel, 'Edit', change, cwd));
@@ -284,13 +290,15 @@ test('from a project session, an edit the hook cannot follow, or one that leaves
   const v = vault(t, { [SHOP]: SHOP_PAGE });
   assert.equal(denied(fromProject(v, 'Edit', { old_string: 'not in the page', new_string: '' })), unfollowed(SHOP));
   assert.equal(denied(v.edit(SID, 'NotebookEdit', { notebook_path: v.at(...SHOP.split('/')), new_source: 'x' }, { cwd: v.project })), unfollowed(SHOP));
+  const fresh = 'wiki/glim/code/fresh.md';
+  assert.equal(denied(fromProject(v, 'Edit', { old_string: 'x', new_string: 'y' }, fresh)), unfollowed(fresh), 'a new note in a topic folder is a page until its text says otherwise');
   assert.equal(denied(fromProject(v, 'Edit', { old_string: 'updated: 2026-10-01\n---', new_string: 'updated: 2026-10-01\n--' })), gone(SHOP), 'closing --- broken');
   assert.equal(denied(fromProject(v, 'Write', { content: '' })), gone(SHOP), 'emptied');
 });
 
 test("from a project session, a page still may not become a rule, and dropping the user's words is refused every time and pointed to propose", t => {
   const v = vault(t, { [SHOP]: SHOP_PAGE });
-  assert.match(denied(fromProject(v, 'Edit', { old_string: 'type: page', new_string: 'type: rule' })) ?? '', /^`wiki\/glim\/sources\/shop\.md` would be a new rule\./);
+  assert.match(denied(fromProject(v, 'Edit', { old_string: 'type: page', new_string: 'type: rule' })) ?? '', /^`wiki\/glim\/layout\/shop\.md` would be a new rule\./);
   const cut = { old_string: `${SAID}\n`, new_string: '' };
   const pointed = /the user's words[\s\S]*the tabs feel cramped[\s\S]*goes through the vault's `propose` tool with `page` and `text`, so the user agrees to it\.$/;
   assert.match(denied(fromProject(v, 'Edit', cut)) ?? '', pointed);
@@ -299,9 +307,9 @@ test("from a project session, a page still may not become a rule, and dropping t
 
 test('from a project session, a new page may not take the old key of a rule moved to a domain the session does not reach', t => {
   const v = makeVault(t, { domains: { other: { title: 'Other', topics: ['misc'] } } });
-  v.write('wiki/other/rules/moved.md', ruleNote({ domain: 'other', topic: 'misc', keywords: ['x'], extra: ['moved_from: glim/moved'] }));
-  const rel = 'wiki/glim/entities/moved.md';
-  assert.equal(denied(fromProject(v, 'Write', { content: zqEntityPage() }, rel)), cant(rel, 'wiki/other/rules/moved.md already exists. Pick another slug, or leave that note to the user.'));
+  v.write('wiki/other/misc/moved.md', ruleNote({ domain: 'other', topic: 'misc', keywords: ['x'], extra: ['moved_from: glim/moved'] }));
+  const rel = 'wiki/glim/code/moved.md';
+  assert.equal(denied(fromProject(v, 'Write', { content: zqEntityPage() }, rel)), cant(rel, 'wiki/other/misc/moved.md already exists. Pick another slug, or leave that note to the user.'));
 });
 
 test('from a session in a folder no domain reaches, a page is written directly in global only', t => {
@@ -309,7 +317,7 @@ test('from a session in a folder no domain reaches, a page is written directly i
   const away = fs.mkdtempSync(`${v.root}-away-`);
   t.after(() => fs.rmSync(away, { recursive: true, force: true }));
   const write = (rel, content) => denied(editVault(v, SID, rel, 'Write', { content }, away));
-  assert.equal(write('wiki/global/concepts/x.md', pageNote({ domain: 'global', kind: 'concept' })), null);
+  assert.equal(write('wiki/global/code/x.md', pageNote({ domain: 'global', kind: 'concept' })), null);
   assert.equal(write(ZQ, zqEntityPage()), cant(ZQ, "the page's domain must be global."));
 });
 
@@ -318,17 +326,17 @@ test('from a project session, a page the user wrote takes only lines under ## Ag
   const v = vault(t, { [SHOP]: mine });
   assert.equal(denied(fromProject(v, 'Edit', { old_string: '- first note\n', new_string: '- first note\n- second note\n' })), null);
   assert.equal(denied(fromProject(v, 'Edit', { old_string: KEPT, new_string: `${KEPT}!` })),
-    "wiki/glim/sources/shop.md is the user's own writing, so it stays as they wrote it. Add notes as new lines under ## Agent notes, and change nothing else in the file.");
+    "wiki/glim/layout/shop.md is the user's own writing, so it stays as they wrote it. Add notes as new lines under ## Agent notes, and change nothing else in the file.");
   assert.equal(denied(fromProject(v, 'Edit', { old_string: 'author: user\n', new_string: '' })),
-    "wiki/glim/sources/shop.md is the user's own writing, so it stays as they wrote it. Add notes as new lines under ## Agent notes, and change nothing else in the file.");
+    "wiki/glim/layout/shop.md is the user's own writing, so it stays as they wrote it. Add notes as new lines under ## Agent notes, and change nothing else in the file.");
 });
 
 test('from a project session, a page with CRLF line endings and a byte order mark is guarded the same way', t => {
-  const v = vault(t, { [SHOP]: `﻿${SHOP_PAGE.replace(/\n/g, '\r\n')}`, 'wiki/glim/sources/shut.md': `﻿${withOpen(SHOP_PAGE, 'false').replace(/\n/g, '\r\n')}` });
+  const v = vault(t, { [SHOP]: `﻿${SHOP_PAGE.replace(/\n/g, '\r\n')}`, 'wiki/glim/layout/shut.md': `﻿${withOpen(SHOP_PAGE, 'false').replace(/\n/g, '\r\n')}` });
   assert.equal(denied(fromProject(v, 'Edit', { old_string: KEPT, new_string: `${KEPT}\n- 2026-11-20 · kept · ember ring` })), null, 'a body edit');
   assert.equal(denied(fromProject(v, 'Edit', { old_string: 'topic: layout', new_string: 'topic: code' })), null, 'a frontmatter edit');
   assert.match(denied(fromProject(v, 'Edit', { old_string: `${SAID}\n`, new_string: '' })) ?? '', /the user's words/, 'a dropped quote');
-  assert.equal(denied(fromProject(v, 'Edit', { old_string: KEPT, new_string: `${KEPT}!` }, 'wiki/glim/sources/shut.md')), closed('wiki/glim/sources/shut.md'), 'open: false');
+  assert.equal(denied(fromProject(v, 'Edit', { old_string: KEPT, new_string: `${KEPT}!` }, 'wiki/glim/layout/shut.md')), closed('wiki/glim/layout/shut.md'), 'open: false');
 });
 
 const codexEdit = (v, ops) => v.hook('edit', codexInput('PreToolUse', { session_id: SID, cwd: v.project, tool_input: { command: codexPatch(ops) } }), { agent: 'codex' });
@@ -340,7 +348,7 @@ test("Codex, from a project session: an update to a page's body or frontmatter p
   assert.equal(denied(codexEdit(v, [{ update: abs(v, SHOP), chunks: [{ context: '## Log', lines: [` ${KEPT}`, '+- 2026-11-20 · kept · ember ring'] }] }])), null, 'a body update');
   assert.equal(denied(codexEdit(v, [{ update: abs(v, SHOP), chunks: [{ lines: ['-updated: 2026-10-01', '+updated: 2026-11-20'] }] }])), null, 'a frontmatter update');
   assert.equal(denied(codexEdit(v, [{ delete: abs(v, SHOP) }])), gone(SHOP), 'a delete');
-  const moved = 'wiki/glim/sources/shop-2.md';
+  const moved = 'wiki/glim/layout/shop-2.md';
   const why = denied(codexEdit(v, [{ update: abs(v, SHOP), moveTo: abs(v, moved), chunks: [{ context: '## Log', lines: [` ${KEPT}`, '+- more'] }] }])) ?? '';
   assert.ok(why.includes(gone(SHOP)), `the move's source: ${why}`);
 });

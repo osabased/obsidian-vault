@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { makeVault, sessionId, userTurn, assistantTurn, ruleNote, keepAllowed, offerOf, lintFound } from './fixture.mjs';
 
 const SAID = 'that one is about layout';
-const RULE = 'wiki/glim/rules/the-thing.md';
+const RULE = 'wiki/glim/code/the-thing.md';
+const MOVED = 'wiki/glim/layout/the-thing.md';
 const retopic = (o = {}) => ({ change: 'reword', key: 'glim/the-thing', topic: 'layout', basis: 'stated', quote: SAID, ...o });
 
 function started(v) {
@@ -24,7 +25,7 @@ test('a reword moves a rule to another topic, shows both topics in the offer, an
   assert.match(o.text, /^\*\*Change this rule\?\*\* glim\/the-thing: Do: Do the thing\. Not: Skip the thing\.\nWas: topic code\nNow: topic layout\n/);
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  const after = v.read(RULE);
+  const after = v.read(MOVED);
   assert.match(after, /^topic: layout\r?$/m);
   assert.match(after, /^kind: taste\r?$/m);
   assert.match(after, /^\*\*Do:\*\* Do the thing\.\r?$/m);
@@ -63,7 +64,7 @@ test('a topic reword drafted into the queue, offered again and kept, moves the r
   assert.match(o.text, /\nWas: topic code\nNow: topic layout\n/);
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.match(v.read(RULE), /^topic: layout\r?$/m);
+  assert.match(v.read(MOVED), /^topic: layout\r?$/m);
 });
 
 test("a reword that only moves a knowledge rule's topic keeps its as_of, since nothing about the fact was checked", t => {
@@ -75,7 +76,7 @@ test("a reword that only moves a knowledge rule's topic keeps its as_of, since n
   assert.doesNotMatch(o.text, /As of 20\d\d-\d\d-\d\d\.\nNow:/);
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  const after = v.read(RULE);
+  const after = v.read(MOVED);
   assert.match(after, /^topic: layout\r?$/m);
   assert.match(after, /^as_of: 2026-10-01\r?$/m);
 });

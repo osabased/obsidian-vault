@@ -52,12 +52,12 @@ test('under capture manual a project session can keep no rule, even one the user
   const sid = started(v);
   refused(v.propose(sid, rule({ asked: 'make a rule of that' })));
   refused(v.propose(sid, rule()));
-  assert.equal(v.exists('wiki/glim/rules/tidy-names.md'), false);
+  assert.equal(v.exists('wiki/glim/code/tidy-names.md'), false);
 });
 
 test('under capture manual a project session can change no rule: evidence, reword, retire and move are refused', t => {
   const v = vaultWith(t, { rules: true, autonomy: MANUAL });
-  v.write('wiki/glim/rules/name-widgets.md', ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
+  v.write('wiki/glim/code/name-widgets.md', ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
   const sid = started(v);
   refused(v.propose(sid, rule({ repeats: 'glim/name-widgets', asked: 'make a rule of that' })));
   refused(v.propose(sid, { change: 'reword', key: 'glim/name-widgets', do: 'Name every widget after its screen.', basis: 'stated', quote: 'call them by their screen' }));
@@ -67,28 +67,28 @@ test('under capture manual a project session can change no rule: evidence, rewor
 
 test('a move from a domain that captures into one whose capture is manual is refused for the target', t => {
   const v = vaultWith(t, { rules: true, autonomy: { capture: 'auto', askFirst: [] } }, { domains: { glim: { autonomy: MANUAL } } });
-  v.write('wiki/global/rules/name-widgets.md', ruleNote({ domain: 'global', keywords: ['widgetz'] }));
+  v.write('wiki/global/code/name-widgets.md', ruleNote({ domain: 'global', keywords: ['widgetz'] }));
   refused(v.propose(started(v), { change: 'move', key: 'global/name-widgets', domain: 'glim' }));
-  assert.ok(v.exists('wiki/global/rules/name-widgets.md'));
+  assert.ok(v.exists('wiki/global/code/name-widgets.md'));
 });
 
 test('under capture manual a project session writes no page, through propose or directly', t => {
   const v = vaultWith(t, { autonomy: MANUAL });
-  const rel = 'wiki/glim/topics/code.md';
+  const rel = 'wiki/glim/code/code.md';
   v.write(rel, pageNote());
   const now = pageNote({ body: ['Body.', '', 'More we learned.'] });
   const sid = started(v);
   refused(v.propose(sid, { page: rel, text: now }));
   assert.match(denied(editVault(v, sid, rel, 'Write', { content: now }, v.project)) ?? '', MANUAL_REFUSAL);
-  assert.match(denied(editVault(v, sid, 'wiki/glim/topics/new.md', 'Write', { content: pageNote({ topic: 'new' }) }, v.project)) ?? '', MANUAL_REFUSAL);
-  assert.match(denied(editVault(v, sid, 'wiki/quill/topics/ink.md', 'Write', { content: pageNote({ domain: 'quill', topic: 'ink' }) }, v.project)) ?? '', /capture is manual for quill/, 'a domain the config lacks takes the top level');
+  assert.match(denied(editVault(v, sid, 'wiki/glim/code/new.md', 'Write', { content: pageNote({ topic: 'new' }) }, v.project)) ?? '', MANUAL_REFUSAL);
+  assert.match(denied(editVault(v, sid, 'wiki/quill/code/ink.md', 'Write', { content: pageNote({ domain: 'quill', topic: 'ink' }) }, v.project)) ?? '', /capture is manual for quill/, 'a domain the config lacks takes the top level');
 });
 
 test('a domain set to manual stops page writes in it alone; global and auto domains still take them', t => {
   const v = vaultWith(t, { autonomy: { capture: 'auto', askFirst: [] } }, { domains: { glim: { autonomy: MANUAL } } });
   const sid = started(v);
-  assert.match(denied(editVault(v, sid, 'wiki/glim/topics/code.md', 'Write', { content: pageNote() }, v.project)) ?? '', MANUAL_REFUSAL);
-  assert.equal(denied(editVault(v, sid, 'wiki/global/topics/code.md', 'Write', { content: pageNote({ domain: 'global' }) }, v.project)), null);
+  assert.match(denied(editVault(v, sid, 'wiki/glim/code/code.md', 'Write', { content: pageNote() }, v.project)) ?? '', MANUAL_REFUSAL);
+  assert.equal(denied(editVault(v, sid, 'wiki/global/code/code.md', 'Write', { content: pageNote({ domain: 'global' }) }, v.project)), null);
   const text = context(v);
   assert.match(text, /For glim, capture is manual, so propose no rules and write no pages there/);
   assert.doesNotMatch(text, /from this session/);
@@ -115,12 +115,12 @@ test('an offer made before capture turned manual is no longer kept from a projec
   assert.ok(o, 'offered under ask first');
   turnManual(v);
   refused(keepAllowed(v, sid, o.id, o.text));
-  assert.equal(v.exists('wiki/glim/rules/tidy-names.md'), false);
+  assert.equal(v.exists('wiki/glim/code/tidy-names.md'), false);
 });
 
 test('a page change offered before capture turned manual is no longer kept from a project session', t => {
   const v = vaultWith(t, { autonomy: { capture: 'auto', askFirst: ['pages'] } });
-  const rel = 'wiki/glim/topics/code.md';
+  const rel = 'wiki/glim/code/code.md';
   v.write(rel, pageNote());
   const sid = started(v);
   const o = offerOf(v.propose(sid, { page: rel, text: pageNote({ body: ['Body.', '', 'More we learned.'] }) }).stdout);
@@ -155,7 +155,7 @@ test('under capture manual the vault folder still offers each change: a rule wit
   const out = v.propose(home, rule());
   assert.equal(out.code, 0, out.stderr);
   assert.ok(offerOf(out.stdout), out.stdout);
-  assert.equal(denied(editVault(v, home, 'wiki/glim/topics/code.md', 'Write', { content: pageNote() }, v.root)), null);
+  assert.equal(denied(editVault(v, home, 'wiki/glim/code/code.md', 'Write', { content: pageNote() }, v.root)), null);
   const d = v.run('domain.mjs', [home], { input: { name: 'quill', title: 'Quill', topics: ['ink'], marker: 'quill.toml' } });
   assert.equal(d.code, 0, d.stderr);
   assert.ok(offerOf(d.stdout), d.stdout);

@@ -339,7 +339,21 @@ export const carryMarkers = (sid, key, from, to) => guarded('carry markers', () 
 // A move changes a rule's key and keeps its wording, so every session's markers for the old key are copied to the new
 // one, and a session shown the rule before the move isn't shown it again. rehashed lists the other rules, { key, from,
 // to }, whose wording changed only in the links the move rewrote, and their markers move to the new hash the same way.
-export const carryMove = (from, to, rehashed = []) => guarded('carry markers', () => carry(sessionDirs, [rekey(from, to), ...rehashed.map(rehash)]));
+// own, { from, to }, is the moved rule's hash change when the move rebased its own links.
+export const carryMove = (from, to, rehashed = [], own = null) => guarded('carry markers', () => carry(sessionDirs, [
+  parts => { const r = rekey(from, to)(parts); return r && own ? rehash({ key: to, ...own })(r) ?? r : r; },
+  ...rehashed.map(rehash),
+]));
+
+// Rules whose wording changed only in links a fix rewrote: every session's markers move to the new hash, so a session
+// shown one isn't shown it again.
+// A rule rewritten twice in one run is listed once, from its first hash to its last, since a marker takes one edit.
+export const chainRehash = (list, { key, from, to }) => {
+  const at = list.find(r => r.key === key && r.to === from);
+  if (at) at.to = to;
+  else list.push({ key, from, to });
+};
+export const carryRehash = rehashed => (rehashed.length ? guarded('carry markers', () => carry(sessionDirs, rehashed.map(rehash))) : undefined);
 
 // The registered sessions, with their folder and when they were last seen, and the others the hooks recorded
 // deliveries for, each with the rules it was shown.
@@ -374,6 +388,8 @@ export const upkeepDone = () => withLock(statePath('lint.lock'), () => writeJson
 
 // The first overdue session of the day starts upkeep; the rest hear the plain reminder. Claimed under a lock, since two
 // sessions may start at once.
+export const upkeepClaimed = () => lastLint().nudged === today();
+
 export function claimUpkeep() {
   if (lastLint().nudged === today()) return false;
   return withLock(statePath('lint.lock'), () => {

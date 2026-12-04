@@ -6,7 +6,7 @@ import { build } from '../build.mjs';
 import { remaining } from '../deadline.mjs';
 import { changedSinceBuild, noteTimes, refStats } from '../cache.mjs';
 import { knowledgeDays } from '../sources.mjs';
-import { touchSession, clearMarkers, markAlways, markShown, tidy, errorsSinceLint, sinceLint, claimUpkeep } from '../sessions.mjs';
+import { touchSession, clearMarkers, markAlways, markShown, tidy, errorsSinceLint, sinceLint, claimUpkeep, upkeepClaimed } from '../sessions.mjs';
 import { proposeNote, pickNote, uncoveredNote, pagesNote } from '../instructions.mjs';
 import { routesFor, viewOf } from '../reach.mjs';
 import { heldOffers } from '../offers.mjs';
@@ -37,10 +37,12 @@ function undeliveredNote(scope, vaultFolder, notes) {
 // The notes walked were stat'ed already, so only the other folders are.
 // The first overdue session of the day outside the vault folder starts upkeep, which runs /lint's fixes and drafts in a
 // background subagent for the session's domains; a session in the vault folder can run /lint with the user instead.
+// It gives the reminder, and the upkeep line where this session may start upkeep, which the caller claims only once the
+// line fits its output.
 function lintNote(notes, walked, { doms, vaultFolder, registered }) {
   const { days, changed, lintDays, upkeepDays } = sinceLint([...notes.map(n => n.saved), ...(walked ? noteTimes(walked) : [])]);
   const { remindAfterDays, remindAfterNotes, upkeep } = config().lint;
-  if (!changed || (days !== null && days < remindAfterDays && changed < remindAfterNotes)) return '';
+  if (!changed || (days !== null && days < remindAfterDays && changed < remindAfterNotes)) return null;
   const ago = d => (d ? `${plural(d, 'day')} ago` : 'today');
   const notesSince = `${plural(changed, 'note')} changed since`;
   const lint = lintDays === null ? "hasn't run yet" : `last ran ${ago(lintDays)}`;
@@ -48,15 +50,16 @@ function lintNote(notes, walked, { doms, vaultFolder, registered }) {
     : `${lint}${upkeepDays === null ? '' : `, upkeep ${ago(upkeepDays)}`}, and ${notesSince}`;
   const vault = toPosix(vaultPath());
   const to = `the user to run /lint in \`${vault}\`.`;
-  if (vaultFolder || !registered || upkeep === false || !claimUpkeep()) return `Vault: /lint ${ran}. Remind ${to}`;
+  const remind = `Vault: /lint ${ran}. Remind ${to}`;
+  if (vaultFolder || !registered || upkeep === false || upkeepClaimed()) return { remind, upkeep: '' };
   const scope = [...new Set([...doms, 'global'])];
   const drafts = scope.filter(d => !writesAtOnce(d, 'upkeep'));
   const how = drafts.length ? `, drafting every change for ${joinList(drafts, 'and')} into the review queue` : '';
-  return [
+  return { remind, upkeep: [
     `Vault: /lint ${ran}. Start upkeep now in a background subagent, on a model you pick, and tell the user in a line that it runs:`,
     `brief it to follow Upkeep in \`${vault}/.claude/skills/lint/SKILL.md\` for ${joinList(scope, 'and')}${how}, and to report what it changed, queued and found.`,
     `If you can't start a background subagent, remind ${to}`,
-  ].join(' ');
+  ].join(' ') };
 }
 
 // A failed check doesn't move checked, so a source that only fails stays counted until a check goes through.
@@ -168,15 +171,22 @@ export async function start(event, agent) {
   const toldOffAt = lead.push(toldOff) - 1;
   // Errors rank first, then the line for a folder no domain reaches, the always rules, the instructions for proposing
   // and recording, and the topics.
-  const { text: context, kept } = fitContext([
+  const lint = again ? null : guarded('lint reminder', () => lintNote(notes, walked, { doms, vaultFolder, registered }), null);
+  const sources = again ? '' : guarded('source checks', () => sourcesNote(readable, ctx.derived));
+  const sections = lintLine => [
     ...lead,
     { noun: 'block of always rules', items: always.text ? [always.text] : [] },
     propose,
     pick,
     { noun: 'topic', items: topics, render: indexNote },
-    again ? '' : guarded('lint reminder', () => lintNote(notes, walked, { doms, vaultFolder, registered })),
-    again ? '' : guarded('source checks', () => sourcesNote(readable, ctx.derived)),
-  ]);
+    lintLine,
+    sources,
+  ];
+  const lintAt = lead.length + 4;
+  let { text: context, kept } = fitContext(sections(lint?.upkeep || lint?.remind || ''));
+  // Upkeep is claimed only once its line fits, so a session that never shows it leaves it to the next one; a session that
+  // lost the claim to another shows the reminder instead.
+  if (lint?.upkeep && kept[lintAt] && !guarded('upkeep claim', claimUpkeep, false)) ({ text: context, kept } = fitContext(sections(lint.remind)));
   // Only the rules in the block count as shown, but those the block cut for size are marked too, since it points to
   // active.md for them. A block the output budget left out marks nothing, so the next prompt brings its rules.
   if (told && kept[toldAt]) guarded('default note', markTold);

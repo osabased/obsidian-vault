@@ -28,8 +28,8 @@ function setConfig(v, change) {
 
 test('with rules off, no rule is delivered: no always block, no edit gate, and the status line says rules off', t => {
   const v = rulesOff(t);
-  v.write('wiki/glim/rules/always-rule.md', ruleNote({ always: true, doLine: 'Always do this.' }));
-  v.write('wiki/glim/rules/ui-rule.md', ruleNote({ applies_to: ['src/**/*.zq'] }));
+  v.write('wiki/glim/code/always-rule.md', ruleNote({ always: true, doLine: 'Always do this.' }));
+  v.write('wiki/glim/code/ui-rule.md', ruleNote({ applies_to: ['src/**/*.zq'] }));
   const { sid, out } = started(v);
   assert.doesNotMatch(context(out), /Always do this/);
   assert.doesNotMatch(context(out), /propose/i);
@@ -44,16 +44,16 @@ test('with rules off, no rule is delivered: no always block, no edit gate, and t
 
 test('with rules off, propose refuses a rule and every rule change, and still takes a page', t => {
   const v = rulesOff(t, { proposals: 'ask' });
-  v.write('wiki/glim/rules/ui-rule.md', ruleNote({ applies_to: ['src/**/*.zq'] }));
+  v.write('wiki/glim/code/ui-rule.md', ruleNote({ applies_to: ['src/**/*.zq'] }));
   const { sid } = started(v);
   for (const input of [rule(), { change: 'reword', key: 'glim/ui-rule', do: 'Do it.' }, { change: 'retire', key: 'glim/ui-rule' }, { change: 'move', key: 'glim/ui-rule', domain: 'global' }]) {
     const r = v.propose(sid, input);
     assert.equal(r.code, 1, JSON.stringify(input));
     assert.match(r.stderr, /Rules are off in this vault/);
   }
-  const p = v.propose(sid, { page: 'wiki/glim/entities/zq-lib.md', text: zqEntityPage() });
+  const p = v.propose(sid, { page: 'wiki/glim/code/zq-lib.md', text: zqEntityPage() });
   assert.equal(p.code, 0, p.stderr);
-  assert.ok(v.exists('wiki/glim/entities/zq-lib.md'), p.stdout);
+  assert.ok(v.exists('wiki/glim/code/zq-lib.md'), p.stdout);
 });
 
 test('keep refuses a rule offered while rules were on once they are off', t => {
@@ -65,7 +65,7 @@ test('keep refuses a rule offered while rules were on once they are off', t => {
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 1);
   assert.match(k.stderr, /Rules are off in this vault/);
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('a session no domain reaches hears it writes pages to global when rules are off', t => {

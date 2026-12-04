@@ -104,7 +104,7 @@ test("propose takes basis pick only when the user's latest message asks for it, 
   const sid = started(v, v.project, [SAID, ASK]);
   const other = v.propose(sid, rule('other', 'three', { asked: ASK }));
   assert.equal(other.code, 0, other.stderr);
-  assert.ok(v.exists('wiki/other/rules/three.md'), 'a pick from glim backs a rule in another domain');
+  assert.ok(v.exists('wiki/other/code/three.md'), 'a pick from glim backs a rule in another domain');
 });
 
 test('decisions.md lists picks with no domain under their own heading', t => {
@@ -134,7 +134,7 @@ test('a held pick rule needs the ask when held, and a release or a keep later in
   v.transcript(sid, [SAID, ASK, 'thanks'].map(s => userTurn(s)));
   const rel = v.propose(sid, { release: true });
   assert.equal(rel.code, 0, rel.stderr);
-  assert.ok(v.exists('wiki/glim/rules/two.md'), 'released a turn after the ask');
+  assert.ok(v.exists('wiki/glim/code/two.md'), 'released a turn after the ask');
 
   const ask = vault(t, { config: { proposals: 'ask' } });
   assert.equal(pick(ask, started(ask), comment()).code, 0);
@@ -145,7 +145,7 @@ test('a held pick rule needs the ask when held, and a release or a keep later in
   ask.transcript(s2, [SAID, ASK, 'thanks'].map(s => userTurn(s)));
   const k = keepAllowed(ask, s2, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.ok(ask.exists('wiki/glim/rules/three.md'));
+  assert.ok(ask.exists('wiki/glim/code/three.md'));
 });
 
 test('a confirmation keeps the domain of the pick it confirms in a folder two domains reach', t => {
@@ -170,4 +170,19 @@ test('a worktree under .claude/worktrees records its picks under the main checko
   const r = pick(v, started(v, wt), comment());
   assert.equal(r.code, 0, r.stderr);
   assert.equal(lower(rows(v)[0].project), lower(repo));
+});
+
+test('a pick rule the user undid can be proposed again when they ask', t => {
+  const v = vault(t);
+  assert.equal(pick(v, started(v), comment()).code, 0);
+  const [row] = rows(v);
+  const sid = started(v, v.project, [SAID, ASK]);
+  assert.equal(v.propose(sid, pickRule(row.id, 'glim', 'roomy', { asked: ASK })).code, 0);
+  const dir = v.at('raw', 'changes');
+  const change = fs.readdirSync(dir).flatMap(f => v.read(`raw/changes/${f}`).trim().split('\n').map(l => JSON.parse(l))).find(r => r.key === 'glim/roomy');
+  assert.equal(v.run('undo.mjs', ['--json', sessionId()], { input: { id: change.id } }).code, 0);
+  assert.ok(!v.exists('wiki/glim/code/roomy.md'));
+  const again = v.propose(started(v, v.project, [SAID, ASK]), pickRule(row.id, 'glim', 'roomy', { asked: ASK }));
+  assert.equal(again.code, 0, again.stderr);
+  assert.ok(v.exists('wiki/glim/code/roomy.md'));
 });

@@ -17,12 +17,12 @@ function folder(t, prefix) {
 
 function filled(t) {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/brief.md', ruleNote({ always: true, doLine: 'Be brief.', notLine: 'Ramble.' }));
-  v.write('wiki/glim/rules/prism.md', ruleNote({ keywords: ['prism'], doLine: 'Bend light.', notLine: 'Block it.' }));
-  v.write('wiki/global/rules/plain.md', ruleNote({ domain: 'global', keywords: ['plain'], doLine: 'Write plainly.', notLine: 'Ornament.' }));
-  v.write('wiki/glim/topics/code.md', pageNote({ keywords: ['quartz'] }));
+  v.write('wiki/glim/code/brief.md', ruleNote({ always: true, doLine: 'Be brief.', notLine: 'Ramble.' }));
+  v.write('wiki/glim/code/prism.md', ruleNote({ keywords: ['prism'], doLine: 'Bend light.', notLine: 'Block it.' }));
+  v.write('wiki/global/code/plain.md', ruleNote({ domain: 'global', keywords: ['plain'], doLine: 'Write plainly.', notLine: 'Ornament.' }));
+  v.write('wiki/glim/code/code.md', pageNote({ keywords: ['quartz'] }));
   // No keyword or glob brings this page up, so no session gets it.
-  v.write('wiki/glim/concepts/quiet-page.md', pageNote({ kind: 'concept' }));
+  v.write('wiki/glim/code/quiet-page.md', pageNote({ kind: 'concept' }));
   return v;
 }
 
@@ -49,8 +49,8 @@ test("an everywhere domain's keyword rules count where they reach, and its alway
   const config = JSON.parse(v.read('vault.config.json'));
   config.domains.wide = { title: 'Wide', topics: ['code'], everywhere: true };
   v.write('vault.config.json', JSON.stringify(config));
-  v.write('wiki/wide/rules/terse.md', ruleNote({ domain: 'wide', keywords: ['terse'], doLine: 'Be terse.', notLine: 'Pad.' }));
-  v.write('wiki/wide/rules/calm.md', ruleNote({ domain: 'wide', always: true, doLine: 'Stay calm.', notLine: 'Panic.' }));
+  v.write('wiki/wide/code/terse.md', ruleNote({ domain: 'wide', keywords: ['terse'], doLine: 'Be terse.', notLine: 'Pad.' }));
+  v.write('wiki/wide/code/calm.md', ruleNote({ domain: 'wide', always: true, doLine: 'Stay calm.', notLine: 'Panic.' }));
   const dir = folder(t, 'vault-status-');
   assert.match(v.startSession(sessionId(), { cwd: dir }).systemMessage, /^vault: no domain here · 2 rules · proposals/);
 });
@@ -74,7 +74,7 @@ test('the proposals mode is the one propose.mjs keeps to, by the folder the sess
 test("a tools rule counts when the session's agent sends its edit hook a tool it names, other than a file tool", t => {
   const v = filled(t);
   for (const [slug, tool] of [['asks', 'AskUserQuestion'], ['edits', 'Edit'], ['shell', 'Bash']]) {
-    v.write(`wiki/glim/rules/${slug}.md`, ruleNote({ doLine: `Do ${slug}.`, notLine: `Skip ${slug}.`, extra: ['tools:', `  - ${tool}`] }));
+    v.write(`wiki/glim/code/${slug}.md`, ruleNote({ doLine: `Do ${slug}.`, notLine: `Skip ${slug}.`, extra: ['tools:', `  - ${tool}`] }));
   }
   const sid = sessionId();
   assert.equal(v.startSession(sid).systemMessage, 'vault: glim · 4 rules (1 always) · 1 page · proposals: corrections');
@@ -165,7 +165,7 @@ function routed(t) {
   const v = makeVault(t, { domains: { wide: { title: 'Wide', topics: ['code'], everywhere: true }, other: { title: 'Other', topics: ['code'], markers: ['other.project'] } } });
   const rule = (key, opts) => {
     const [domain, slug] = key.split('/');
-    v.write(`wiki/${domain}/rules/${slug}.md`, ruleNote({ domain, doLine: `Do ${slug}.`, notLine: `Skip ${slug}.`, ...opts }));
+    v.write(`wiki/${domain}/code/${slug}.md`, ruleNote({ domain, doLine: `Do ${slug}.`, notLine: `Skip ${slug}.`, ...opts }));
   };
   const asks = ['tools:', '  - AskUserQuestion'];
   rule('glim/brief', { always: true });
@@ -182,8 +182,8 @@ function routed(t) {
   rule('other/quill', { keywords: ['quill'] });
   rule('other/asks', { extra: asks });
   for (const [domain, word] of [['glim', 'quartz'], ['wide', 'opal'], ['other', 'jade']]) {
-    v.write(`wiki/${domain}/topics/code.md`, pageNote({ domain, keywords: [word] }));
-    v.write(`wiki/${domain}/concepts/files.md`, pageNote({ domain, kind: 'concept', extra: ['applies_to:', "  - 'src/**'"] }));
+    v.write(`wiki/${domain}/code/code.md`, pageNote({ domain, keywords: [word] }));
+    v.write(`wiki/${domain}/code/files.md`, pageNote({ domain, kind: 'concept', extra: ['applies_to:', "  - 'src/**'"] }));
   }
   return v;
 }
@@ -238,7 +238,7 @@ test('status.mjs prints the line and what the session was shown', t => {
 
 test('review status lists a root file that the projects shown a global rule share and another project lacks, as a domain candidate', t => {
   const v = makeVault(t);
-  v.write('wiki/global/rules/lua-names.md', ruleNote({ domain: 'global', applies_to: ['src/**/*.lua'], doLine: 'Name modules after their file.', notLine: 'Name modules freely.' }));
+  v.write('wiki/global/code/lua-names.md', ruleNote({ domain: 'global', applies_to: ['src/**/*.lua'], doLine: 'Name modules after their file.', notLine: 'Name modules freely.' }));
   const shared = ['one', 'two', 'three'].map(n => {
     const dir = folder(t, `vault-lua-${n}-`);
     fs.writeFileSync(path.join(dir, 'wally.toml'), '');
@@ -268,7 +268,7 @@ function candidatesAfter(v, dirs, plain) {
   const out = v.run('review.mjs', ['status']).stdout;
   return { out, found: sectionOf(out, 'Global rules that keep matching one kind of project') };
 }
-const luaRule = v => v.write('wiki/global/rules/lua-names.md', ruleNote({ domain: 'global', applies_to: ['src/**/*.lua'], doLine: 'Name modules after their file.', notLine: 'Name modules freely.' }));
+const luaRule = v => v.write('wiki/global/code/lua-names.md', ruleNote({ domain: 'global', applies_to: ['src/**/*.lua'], doLine: 'Name modules after their file.', notLine: 'Name modules freely.' }));
 
 test('two worktrees of one project count as one project for a domain candidate', t => {
   const v = makeVault(t);
@@ -328,25 +328,25 @@ test('a root file that is a link to a file counts as a domain candidate', t => {
 
 test('review status lists a library with enough rules and no entity page, two entity pages with one job and no comparison, and a topic its page leaves rules out of', t => {
   const v = makeVault(t);
-  const knowledge = (slug, topic) => v.write(`wiki/glim/rules/${slug}.md`, ruleNote({
+  const knowledge = (slug, topic) => v.write(`wiki/glim/parsing/${slug}.md`, ruleNote({
     topic, kind: 'knowledge', basis: 'source', keywords: [slug], doLine: `Use ${slug}.`, notLine: `Skip ${slug}.`,
     extra: ['as_of: 2026-10-01', 'package: { ecosystem: npm, name: zq-lib }'],
     evidence: ['- 2026-10-01 · source · session 1a2b3c4d · https://example.com/zq · dated 2026-10-01 · "zq parses screens"'],
   }));
   for (const slug of ['zq-one', 'zq-two', 'zq-three']) knowledge(slug, 'parsing');
-  for (const slug of ['ui-one', 'ui-two', 'ui-three']) v.write(`wiki/glim/rules/${slug}.md`, ruleNote({ topic: 'ui', keywords: [slug], doLine: `Do ${slug}.` }));
-  v.write('wiki/glim/topics/ui.md', pageNote({ topic: 'ui', body: ['## Rules', '- [[wiki/glim/rules/ui-one|ui-one]]'] }));
-  for (const name of ['zr-lib', 'zs-lib']) v.write(`wiki/glim/entities/${name}.md`, pageNote({ kind: 'entity', topic: 'parsing', extra: ['job: Parse screens'] }));
+  for (const slug of ['ui-one', 'ui-two', 'ui-three']) v.write(`wiki/glim/ui/${slug}.md`, ruleNote({ topic: 'ui', keywords: [slug], doLine: `Do ${slug}.` }));
+  v.write('wiki/glim/ui/ui.md', pageNote({ topic: 'ui', body: ['## Rules', '- [[wiki/glim/ui/ui-one|ui-one]]'] }));
+  for (const name of ['zr-lib', 'zs-lib']) v.write(`wiki/glim/parsing/${name}.md`, pageNote({ kind: 'entity', topic: 'parsing', extra: ['job: Parse screens'] }));
   const out = v.run('review.mjs', ['status']).stdout;
   assert.deepEqual(sectionOf(out, 'Libraries with enough rules for an entity page'), ['- npm/zq-lib: 3 rules · glim/zq-one, glim/zq-three, glim/zq-two'], out);
   assert.deepEqual(sectionOf(out, 'Entity pages that do the same job, with no comparison'), ['- glim/zr-lib and glim/zs-lib: Parse screens'], out);
   assert.deepEqual(sectionOf(out, 'Topics whose rules need a topic page to roll them up'), [
     '- glim, parsing: 3 rules, no topic page',
-    "- glim, ui: wiki/glim/topics/ui.md doesn't link glim/ui-three or glim/ui-two under ## Rules",
+    "- glim, ui: wiki/glim/ui/ui.md doesn't link glim/ui-three or glim/ui-two under ## Rules",
   ], out);
 
-  v.write('wiki/glim/entities/zq-lib.md', pageNote({ kind: 'entity', topic: 'parsing', extra: ['package: { ecosystem: npm, name: zq-lib }'] }));
-  v.write('wiki/glim/syntheses/zr-or-zs.md', pageNote({ kind: 'synthesis', topic: 'parsing', extra: ['compares: [glim/zr-lib, glim/zs-lib]'] }));
+  v.write('wiki/glim/parsing/zq-lib.md', pageNote({ kind: 'entity', topic: 'parsing', extra: ['package: { ecosystem: npm, name: zq-lib }'] }));
+  v.write('wiki/glim/parsing/zr-or-zs.md', pageNote({ kind: 'synthesis', topic: 'parsing', extra: ['compares: [glim/zr-lib, glim/zs-lib]'] }));
   const after = v.run('review.mjs', ['status']).stdout;
   assert.deepEqual(sectionOf(after, 'Libraries with enough rules for an entity page'), ['None.'], after);
   assert.deepEqual(sectionOf(after, 'Entity pages that do the same job, with no comparison'), ['None.'], after);

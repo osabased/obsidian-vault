@@ -319,27 +319,27 @@ const library = (name, body = []) => page({ kind: 'entity', extra: ['package:', 
 
 test('lint warns on two entity pages that name one package', async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/entities/zq-lib.md', library('zq-lib'));
-  v.write('wiki/global/entities/zq.md', library('zq-lib'));
-  v.write('wiki/glim/entities/other.md', library('other-lib'));
+  v.write('wiki/glim/code/zq-lib.md', library('zq-lib'));
+  v.write('wiki/global/code/zq.md', library('zq-lib'));
+  v.write('wiki/glim/code/other.md', library('other-lib'));
   const found = await lintFound(v, /package/);
   assert.equal(found.length, 2, JSON.stringify(found));
   assert.ok(found.every(f => f.level === 'warn' && /npm\/zq-lib/.test(f.msg)));
-  assert.deepEqual(found.map(f => f.file).sort(), ['wiki/glim/entities/zq-lib.md', 'wiki/global/entities/zq.md']);
+  assert.deepEqual(found.map(f => f.file).sort(), ['wiki/glim/code/zq-lib.md', 'wiki/global/code/zq.md']);
 });
 
 test('lint warns on a package that is not an ecosystem and a name', async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/entities/zq-lib.md', page({ kind: 'entity', extra: ['package: zq-lib'] }));
+  v.write('wiki/glim/code/zq-lib.md', page({ kind: 'entity', extra: ['package: zq-lib'] }));
   assert.equal((await lintFound(v, /package/)).length, 1);
 });
 
 test('lint warns on a ## Gotchas or ## Docs read line in another form', async t => {
   const v = makeVault(t);
   v.write('raw/refs/zq.md', 'zq docs');
-  v.write('wiki/glim/entities/zq-lib.md', library('zq-lib', [
+  v.write('wiki/glim/code/zq-lib.md', library('zq-lib', [
     '## Gotchas',
-    '- 2026-11-03 · session 1a2b3c4d · `src/api/client.ts` · error: "zq: no screen" · fixed by: naming the screen · [[wiki/glim/entities/zq-lib|zq-lib]]',
+    '- 2026-11-03 · session 1a2b3c4d · `src/api/client.ts` · error: "zq: no screen" · fixed by: naming the screen · [[wiki/glim/code/zq-lib|zq-lib]]',
     '- 2026-11-03 · session 1a2b3c4d · `src/x.ts` · error: "boom" · fixed by: a retry',
     '- It breaks on Tuesdays.',
     '',
@@ -354,27 +354,27 @@ test('lint warns on a ## Gotchas or ## Docs read line in another form', async t 
 
 test('lint warns on a job outside an entity page and on compares that names fewer than two entity pages', async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/entities/zq-lib.md', page({ kind: 'entity', extra: ['job: parse screens'] }));
-  v.write('wiki/glim/entities/zr-lib.md', page({ kind: 'entity', extra: ['job: parse screens'] }));
-  v.write('wiki/glim/concepts/screens.md', page({ kind: 'concept', extra: ['job: parse screens'] }));
-  v.write('wiki/glim/syntheses/zq-or-zr.md', page({ kind: 'synthesis', extra: ['compares: [glim/zq-lib, glim/zr-lib]'] }));
-  v.write('wiki/glim/syntheses/zq-alone.md', page({ kind: 'synthesis', extra: ['compares: [glim/zq-lib, glim/screens]'] }));
+  v.write('wiki/glim/code/zq-lib.md', page({ kind: 'entity', extra: ['job: parse screens'] }));
+  v.write('wiki/glim/code/zr-lib.md', page({ kind: 'entity', extra: ['job: parse screens'] }));
+  v.write('wiki/glim/code/screens.md', page({ kind: 'concept', extra: ['job: parse screens'] }));
+  v.write('wiki/glim/code/zq-or-zr.md', page({ kind: 'synthesis', extra: ['compares: [glim/zq-lib, glim/zr-lib]'] }));
+  v.write('wiki/glim/code/zq-alone.md', page({ kind: 'synthesis', extra: ['compares: [glim/zq-lib, glim/screens]'] }));
   const found = await lintFound(v, /\bjob\b|compares/);
   assert.deepEqual(found.map(f => [f.file, f.msg]).sort(), [
-    ['wiki/glim/concepts/screens.md', 'job is for entity pages, the task the library does'],
-    ['wiki/glim/syntheses/zq-alone.md', 'compares must list two or more entity pages by key, such as [global/react, global/vue]'],
+    ['wiki/glim/code/screens.md', 'job is for entity pages, the task the library does'],
+    ['wiki/glim/code/zq-alone.md', 'compares must list two or more entity pages by key, such as [global/react, global/vue]'],
   ]);
 });
 
 test('lint warns on a synthesis page whose compares is empty, and goes on', async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/syntheses/empty.md', page({ kind: 'synthesis', extra: ['compares:'] }));
+  v.write('wiki/glim/code/empty.md', page({ kind: 'synthesis', extra: ['compares:'] }));
   assert.equal((await lintFound(v, /^compares must list two or more entity pages/)).length, 1);
 });
 
 test('a rule whose retired is not a day is listed as not delivered, and the session start and search name it', async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/typo.md', ruleNote({ keywords: ['typo'], doLine: 'Spell the thing.', extra: ['retired: someday'] }));
+  v.write('wiki/glim/code/typo.md', ruleNote({ keywords: ['typo'], doLine: 'Spell the thing.', extra: ['retired: someday'] }));
   v.run('build.mjs');
   const line = v.read('index.md').split('\n').find(l => l.includes('typo|'));
   assert.match(line, / · not delivered: retired must be the day the rule was retired, as YYYY-MM-DD/);
@@ -387,12 +387,12 @@ test('a rule whose retired is not a day is listed as not delivered, and the sess
 test('lint checks what a rule says to sessions only while it is delivered, and checks its record after it is retired', async t => {
   const v = makeVault(t);
   const long = `Do the thing ${'very '.repeat(60)}carefully.`;
-  v.write('wiki/glim/rules/live.md', ruleNote({ keywords: ['live'], doLine: long }));
-  v.write('wiki/glim/rules/gone.md', ruleNote({ keywords: ['gone'], doLine: long, extra: ['retired: 2026-11-01', 'superseded_by: glim/nothing-here'] }));
+  v.write('wiki/glim/code/live.md', ruleNote({ keywords: ['live'], doLine: long }));
+  v.write('wiki/glim/code/gone.md', ruleNote({ keywords: ['gone'], doLine: long, extra: ['retired: 2026-11-01', 'superseded_by: glim/nothing-here'] }));
   const of = async (re, rel) => (await lintFound(v, re)).filter(f => f.file === rel).length;
   for (const re of [/^empty \*\*Because:\*\*/, /come to \d+ characters/]) {
-    assert.equal(await of(re, 'wiki/glim/rules/live.md'), 1, String(re));
-    assert.equal(await of(re, 'wiki/glim/rules/gone.md'), 0, String(re));
+    assert.equal(await of(re, 'wiki/glim/code/live.md'), 1, String(re));
+    assert.equal(await of(re, 'wiki/glim/code/gone.md'), 0, String(re));
   }
-  assert.equal(await of(/superseded_by names glim\/nothing-here, which has no note/, 'wiki/glim/rules/gone.md'), 1);
+  assert.equal(await of(/superseded_by names glim\/nothing-here, which has no note/, 'wiki/glim/code/gone.md'), 1);
 });

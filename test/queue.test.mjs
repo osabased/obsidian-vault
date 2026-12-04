@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeVault, sessionId, userTurn, assistantTurn, recordedCall, keepAllowed, offerOf, prompt, cleanEnv, sectionOf, zqEntityPage as zqPage, ruleNote } from './fixture.mjs';
+import { makeVault, sessionId, userTurn, assistantTurn, recordedCall, keepAllowed, offerOf, prompt, cleanEnv, sectionOf, zqEntityPage as zqPage, ruleNote, pageNote } from './fixture.mjs';
 import { today } from '../tools/lib/vault.mjs';
 import { codexInput } from './codex.mjs';
 
@@ -105,19 +105,19 @@ test('a session that is not quiet yet keeps its offers, and its own start never 
 test('the sweep closes an offer whose rule has since been retired or deleted, and queues one whose rule still stands', t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
   const slugs = ['retired', 'deleted', 'held', 'live', 'half'];
-  for (const s of slugs) v.write(`wiki/glim/rules/${s}.md`, ruleNote({ keywords: [`kw${s}`], doLine: `Do the ${s} thing.` }));
+  for (const s of slugs) v.write(`wiki/glim/code/${s}.md`, ruleNote({ keywords: [`kw${s}`], doLine: `Do the ${s} thing.` }));
   const a = started(v);
   const id = {};
   for (const s of slugs) {
     const r = v.propose(a, { change: 'retire', key: `glim/${s}`, because: 'Old.', ...(s === 'held' ? { hold: true } : {}) });
     id[s] = s === 'held' ? heldId(r) : offered(r).id;
   }
-  const retired = s => v.write(`wiki/glim/rules/${s}.md`, ruleNote({ keywords: [`kw${s}`], doLine: `Do the ${s} thing.`, extra: ['retired: 2026-11-01'] }));
+  const retired = s => v.write(`wiki/glim/code/${s}.md`, ruleNote({ keywords: [`kw${s}`], doLine: `Do the ${s} thing.`, extra: ['retired: 2026-11-01'] }));
   retired('retired');
   retired('held');
-  fs.rmSync(v.at('wiki', 'glim', 'rules', 'deleted.md'));
+  fs.rmSync(v.at('wiki', 'glim', 'code', 'deleted.md'));
   // Present but not delivered, as a half-typed edit is: the rule may come back, so its offer waits for the user.
-  v.write('wiki/glim/rules/half.md', ruleNote({ keywords: ['kwhalf'], doLine: 'Do the half thing.', extra: ['retired: someday'] }));
+  v.write('wiki/glim/code/half.md', ruleNote({ keywords: ['kwhalf'], doLine: 'Do the half thing.', extra: ['retired: someday'] }));
   quiet(v, a);
   // From a folder no domain reaches, so a sweep that judged by the notes this session reads would find none of glim's.
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-elsewhere-'));
@@ -231,7 +231,7 @@ test('keep of a queued offer points to its entry, and propose with queued offers
   assert.equal(again.text, o.text);
   const kept = keepAllowed(v, b, again.id, again.text);
   assert.equal(kept.code, 0, kept.stderr);
-  const note = v.read('wiki/glim/rules/tidy-names.md');
+  const note = v.read('wiki/glim/code/tidy-names.md');
   assert.match(note, new RegExp(`^- ${today()} · stated · session ${a.slice(0, 8)} · "call them by their screen" \\(a-[0-9a-f]{8}\\)$`, 'm'));
   const [inbox] = inboxRows(v);
   assert.equal(inbox.session, a, "the inbox row names the session the user's words were typed in");
@@ -243,13 +243,13 @@ test('keep of a queued offer points to its entry, and propose with queued offers
   const twice = v.propose(b, { queued: u });
   assert.equal(twice.code, 1);
   assert.match(twice.stderr, /^Not proposed: /);
-  const found = (await v.import('lib/lint.mjs')).lint().filter(f => f.file === 'wiki/glim/rules/tidy-names.md');
+  const found = (await v.import('lib/lint.mjs')).lint().filter(f => f.file === 'wiki/glim/code/tidy-names.md');
   assert.deepEqual(found, [], 'lint checks the quote against the inbox row of the session it was typed in');
 });
 
 test('(8) queue.mjs draft refuses basis stated, inferred and pick, refuses a new rule on reading, and writes a drafted reword on reading', async t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
-  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thing'] }));
+  v.write('wiki/glim/code/the-thing.md', ruleNote({ keywords: ['thing'] }));
   const sid = sessionId();
   // The transcript holds the quote, so only the basis check can refuse.
   v.startSession(sid, { cwd: v.root, transcript: v.transcript(sid, typed(['call them by their screen'])) });
@@ -264,7 +264,7 @@ test('(8) queue.mjs draft refuses basis stated, inferred and pick, refuses a new
   assert.equal(fresh.code, 1, fresh.stdout);
   assert.match(fresh.stderr, /vault page/);
   assert.deepEqual(queueRows(v), []);
-  const before = v.read('wiki/glim/rules/the-thing.md');
+  const before = v.read('wiki/glim/code/the-thing.md');
   const ok = v.run('queue.mjs', ['draft'], { input: JSON.stringify({ change: 'reword', key: 'glim/the-thing', basis: 'reading', reading, do: 'Name each widget after its screen.' }), env });
   assert.equal(ok.code, 0, ok.stderr);
   const [row] = queueRows(v);
@@ -273,7 +273,7 @@ test('(8) queue.mjs draft refuses basis stated, inferred and pick, refuses a new
   assert.equal(row.from, null);
   assert.equal(row.session, sid);
   assert.equal(row.quote, null);
-  assert.equal(v.read('wiki/glim/rules/the-thing.md'), before);
+  assert.equal(v.read('wiki/glim/code/the-thing.md'), before);
   assert.deepEqual(await queueLint(v), []);
 });
 
@@ -282,7 +282,7 @@ test('queue.mjs draft takes a page change with no basis, and the entry offered a
   const sid = sessionId();
   v.startSession(sid, { cwd: v.root, transcript: v.transcript(sid, typed(['call them by their screen'])) });
   const env = { CLAUDE_CODE_SESSION_ID: sid };
-  const rel = 'wiki/glim/entities/zq-lib.md';
+  const rel = 'wiki/glim/code/zq-lib.md';
   const text = zqPage();
   const r = v.run('queue.mjs', ['draft'], { input: JSON.stringify({ page: rel, text }), env });
   assert.equal(r.code, 0, r.stderr);
@@ -293,7 +293,7 @@ test('queue.mjs draft takes a page change with no basis, and the entry offered a
   assert.ok(!v.exists(rel));
   assert.deepEqual(await queueLint(v), []);
   const o = offered(v.propose(sid, { queued: row.id }));
-  assert.match(o.text, /^\*\*Keep this page change\?\*\* wiki\/glim\/entities\/zq-lib\.md · new\n/);
+  assert.match(o.text, /^\*\*Keep this page change\?\*\* wiki\/glim\/code\/zq-lib\.md · new\n/);
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
   assert.equal(v.read(rel).replace(/\r\n/g, '\n'), text);
@@ -303,7 +303,7 @@ test('a queued page change that drops open: false names the opening when offered
   const v = makeVault(t, { config: { proposals: 'ask' } });
   const sid = sessionId();
   v.startSession(sid, { cwd: v.root, transcript: v.transcript(sid, typed(['call them by their screen'])) });
-  const rel = 'wiki/glim/entities/zq-lib.md';
+  const rel = 'wiki/glim/code/zq-lib.md';
   v.write(rel, zqPage().replace('updated: 2026-10-01\n', 'updated: 2026-10-01\nopen: false\n'));
   const r = v.run('queue.mjs', ['draft'], { input: JSON.stringify({ page: rel, text: zqPage('Zq-lib parses screens and themes.') }), env: { CLAUDE_CODE_SESSION_ID: sid } });
   assert.equal(r.code, 0, r.stderr);
@@ -314,7 +314,7 @@ test('a queued page change that drops open: false names the opening when offered
 
 function draftedChange(t) {
   const v = makeVault(t, { config: { proposals: 'ask' } });
-  const rel = 'wiki/glim/entities/zq-lib.md';
+  const rel = 'wiki/glim/code/zq-lib.md';
   v.write(rel, zqPage('Zq-lib parses screens.'));
   const sid = sessionId();
   v.startSession(sid, { cwd: v.root, transcript: v.transcript(sid, typed(['call them by their screen'])) });
@@ -329,7 +329,7 @@ function draftedChange(t) {
 test('a drafted change to an existing page, offered again from the queue, writes the page once kept and closes the entry', t => {
   const { v, sid, rel, text, row } = draftedChange(t);
   const o = offered(v.propose(sid, { queued: row.id }));
-  assert.match(o.text, /^\*\*Keep this page change\?\*\* wiki\/glim\/entities\/zq-lib\.md · change\n/);
+  assert.match(o.text, /^\*\*Keep this page change\?\*\* wiki\/glim\/code\/zq-lib\.md · change\n/);
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
   assert.equal(v.read(rel), text);
@@ -349,14 +349,14 @@ test('a drafted page change is refused once the page changed since the draft, wh
   v.write(rel, zqPage('The user rewrote this.'));
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 1);
-  assert.match(k.stderr, /^Not kept: wiki\/glim\/entities\/zq-lib\.md changed since the offer/);
+  assert.match(k.stderr, /^Not kept: wiki\/glim\/code\/zq-lib\.md changed since the offer/);
   assert.match(v.read(rel), /The user rewrote this\./);
   assert.deepEqual(queueRows(v).filter(r => r.decides), []);
 });
 
 test('queue.mjs draft takes a reword, and the entry offered again changes the rule once kept', async t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
-  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thing'] }));
+  v.write('wiki/glim/code/the-thing.md', ruleNote({ keywords: ['thing'] }));
   const sid = sessionId();
   v.startSession(sid, { cwd: v.root, transcript: v.transcript(sid, typed(['call them by their screen'])) });
   const env = { CLAUDE_CODE_SESSION_ID: sid };
@@ -371,12 +371,12 @@ test('queue.mjs draft takes a reword, and the entry offered again changes the ru
   assert.match(o.text, /^\*\*Change this rule\?\*\* glim\/the-thing\n/);
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.match(v.read('wiki/glim/rules/the-thing.md'), /\*\*Do:\*\* Do the thing twice\.\r?\n/);
+  assert.match(v.read('wiki/glim/code/the-thing.md'), /\*\*Do:\*\* Do the thing twice\.\r?\n/);
 });
 
 test('queue.mjs draft takes a domain and a move into it, and walking the domain first lets the move be kept', async t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
-  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thing'] }));
+  v.write('wiki/glim/code/the-thing.md', ruleNote({ keywords: ['thing'] }));
   const sid = sessionId();
   v.startSession(sid, { cwd: v.root, transcript: v.transcript(sid, typed(['call them by their screen'])) });
   const draft = input => v.run('queue.mjs', ['draft'], { input: JSON.stringify(input), env: { CLAUDE_CODE_SESSION_ID: sid } });
@@ -396,7 +396,7 @@ test('queue.mjs draft takes a domain and a move into it, and walking the domain 
   const m = offered(v.propose(sid, { queued: moved.id }));
   const k = keepAllowed(v, sid, m.id, m.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.match(v.read('wiki/quill/rules/the-thing.md'), /^moved_from: glim\/the-thing$/m);
+  assert.match(v.read('wiki/quill/code/the-thing.md'), /^moved_from: glim\/the-thing$/m);
   assert.deepEqual(entries(v).filter(r => !queueRows(v).some(x => x.decides === r.id)), []);
 });
 
@@ -454,18 +454,18 @@ test('a held offer stays held: nothing is written, and release returns it for ke
   assert.ok(!Number.isNaN(Date.parse(released.released_at)));
   const k = keepAllowed(v, a, id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('under corrections, release writes the held rules; under off, hold still needs asked', t => {
   const v = makeVault(t);
   const a = started(v);
   heldId(v.propose(a, rule({ hold: true })));
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
   const rel = v.propose(a, { release: true });
   assert.equal(rel.code, 0, rel.stderr);
-  assert.match(rel.stdout, /^Wrote wiki\/glim\/rules\/tidy-names\.md\./);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.match(rel.stdout, /^Wrote wiki\/glim\/code\/tidy-names\.md\./);
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
 
   const off = makeVault(t, { config: { proposals: 'off' } });
   const b = started(off);
@@ -500,7 +500,7 @@ test('release reads the mode when it runs: a rule held under corrections is offe
   const rel = v.propose(a, { release: true });
   assert.equal(rel.code, 0, rel.stderr);
   assert.equal(offerOf(rel.stdout.slice(rel.stdout.indexOf('Offered'))).id, id);
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test("a subagent can't release the session's held offers or offer a queued entry again", t => {
@@ -542,10 +542,10 @@ test('under corrections, and in the vault folder, an entry proposed again with q
     v.startSession(b, { transcript: v.transcript(b, typed(['something unrelated'])), ...(vaultFolder ? { cwd: v.root } : {}) });
     const u = `u-${held.slice(2)}`;
     const again = offered(v.propose(b, { queued: u }));
-    assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'), 'the entry waits for the user, whatever the mode');
+    assert.ok(!v.exists('wiki/glim/code/tidy-names.md'), 'the entry waits for the user, whatever the mode');
     const kept = keepAllowed(v, b, again.id, again.text);
     assert.equal(kept.code, 0, kept.stderr);
-    assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+    assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
     assert.deepEqual(queueRows(v).filter(r => r.decides).map(d => [d.decides, d.decision]), [[u, 'kept']]);
     assert.deepEqual(await queueLint(v), []);
   }
@@ -742,7 +742,7 @@ function queuedEvidence(v, key, fields) {
 
 test('a queued evidence entry naming a rule by its key from before a move is proposed against the moved note', t => {
   const v = makeVault(t, { presets: ['almanac'] });
-  v.write('wiki/global/rules/ledger-close.md', ruleNote({
+  v.write('wiki/global/code/ledger-close.md', ruleNote({
     domain: 'global', topic: 'code', keywords: ['ledgerz'], doLine: 'Close the ledger zz.', notLine: 'Leave the ledger open.', extra: ['moved_from: almanac/ledger-close'],
   }));
   const sid = sessionId();
@@ -755,7 +755,7 @@ test('a queued evidence entry naming a rule by its key from before a move is pro
 
 test("a queued evidence entry whose stored checked_with is older than the rule's leaves checked_with where it is", t => {
   const v = makeVault(t, { presets: ['almanac'] });
-  v.write('wiki/almanac/rules/ledger-close.md', ruleNote({
+  v.write('wiki/almanac/ledger/ledger-close.md', ruleNote({
     domain: 'almanac', topic: 'ledger', kind: 'knowledge', basis: 'source', applies_to: ['src/**'], doLine: 'Close the ledger zz.', notLine: 'Leave the ledger open.',
     extra: ['as_of: 2026-10-01', 'package: { ecosystem: fixture, name: pkg }', "checked_with: '2.4.0'"],
     evidence: ['- 2026-10-01 · source · session 1a2b3c4d · raw/refs/ledger-guide.md · dated 2026-10-01 · "openLedger takes a path and returns the ledger" (a-00000002)'],
@@ -765,4 +765,15 @@ test("a queued evidence entry whose stored checked_with is older than the rule's
   queuedEvidence(v, 'almanac/ledger-close', { ...ledgerFailure({ repeats: 'almanac/ledger-close' }), checked_with: '2.1.0' });
   const o = offered(v.propose(sid, { queued: 'u-0badc0de' }));
   assert.doesNotMatch(o.text, /checked_with would move/, o.text);
+});
+
+test('a page may link a rule this session offered again from the queue, at the topic folder the entry names', t => {
+  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const a = started(v);
+  const o = offered(v.propose(a, rule()));
+  quiet(v, a);
+  const b = started(v, ['something unrelated']);
+  offered(v.propose(b, { queued: `u-${o.id.slice(2)}` }));
+  const out = v.propose(b, { page: 'wiki/glim/code/code.md', text: pageNote({ body: ['See [[wiki/glim/code/tidy-names|tidy names]].'] }) });
+  assert.equal(out.code, 0, out.stderr);
 });

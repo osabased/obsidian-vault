@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {
   config, vaultPath, statePath, withLock, writeText, appendLog, toPosix, inVaultFolder, reloadConfig, PROPOSAL_MODES, LOCAL_CONFIG, ALIASES,
-  CAPTURES, CAPABILITIES, configView, proposalMode, isMap,
+  CAPTURES, CAPABILITIES, configView, proposalMode, isMap, autonomyOf,
 } from './vault.mjs';
 import { joinList } from './rules.mjs';
 import { callerEntry, proposeDomains, PASS } from './sessions.mjs';
@@ -49,11 +49,16 @@ function fields(p) {
 }
 
 // The autonomy a level of vault.local.json gets: a mode's in full, else the fields given over what the level held, with a
-// proposals value it held read as the autonomy it stands for, so giving askFirst alone keeps the level's capture.
+// proposals value it held read as the autonomy it stands for, so giving askFirst alone keeps the level's capture. Only
+// the held fields lint accepts are kept, so setting one field never writes back a broken one beside it.
 function levelValue(f) {
   if (f.mode) return ALIASES[f.mode];
   const at = (f.domain ? ['domains', f.domain] : []).reduce((x, k) => (isMap(x) ? x[k] : undefined), configView().local);
-  const held = isMap(at) ? (isMap(at.autonomy) ? at.autonomy : ALIASES[at.proposals] ?? {}) : {};
+  const was = isMap(at) ? (isMap(at.autonomy) ? at.autonomy : ALIASES[at.proposals] ?? {}) : {};
+  const held = {
+    ...(CAPTURES.includes(was.capture) ? { capture: was.capture } : {}),
+    ...(Array.isArray(was.askFirst) && was.askFirst.every(c => CAPABILITIES.includes(c)) ? { askFirst: was.askFirst } : {}),
+  };
   return { ...held, ...(f.capture ? { capture: f.capture } : {}), ...(f.askFirst ? { askFirst: f.askFirst } : {}) };
 }
 
@@ -74,9 +79,10 @@ function write(f) {
 
 const CAPABILITY_NAMES = { rules: 'new rules', 'rule-changes': 'rule changes', pages: 'pages', domains: 'new domains', upkeep: 'upkeep' };
 
-// What the setting given does, in the user's terms.
-function means({ mode, capture, askFirst }) {
-  const a = mode ? ALIASES[mode] : { capture, askFirst };
+// What the level does once the setting given is written, in the user's terms: the fields given over what it held, and what
+// it takes from the level above for the rest.
+function means(f) {
+  const a = { ...autonomyOf(f.domain || 'global'), ...levelValue(f) };
   const asks = a.askFirst?.length ? `ask you first for ${joinList(a.askFirst.map(c => CAPABILITY_NAMES[c]), 'and')}` : '';
   if (a.capture === 'manual') return 'sessions outside the vault folder capture nothing, and the vault grows only through /ingest';
   if (a.capture === 'auto') return `agents write what they capture at once${asks ? `, and ${asks}` : ''}`;

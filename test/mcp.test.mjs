@@ -330,7 +330,7 @@ test('a propose call through the server writes triggers with backslashes exactly
     do: 'Zebra quartz mango.', not: 'Plover lantern ember.', applies_to: ['src/new/**'], triggers,
   }, ccMeta('toolu_t1'));
   assert.equal(r.isError, undefined, textOf(r));
-  assert.deepEqual(parse(v.read('wiki/glim/rules/new-rule.md')).data.triggers, triggers);
+  assert.deepEqual(parse(v.read('wiki/glim/code/new-rule.md')).data.triggers, triggers);
 });
 
 
@@ -345,8 +345,8 @@ test("under auto a subagent's propose writes the rule at once, held or not, and 
     do: 'Zebra quartz mango.', not: 'Plover lantern ember.', applies_to: ['src/sub/**'], hold: true,
   }, ccMeta('toolu_q0'));
   assert.equal(r.isError, undefined, textOf(r));
-  assert.match(textOf(r), /^Wrote wiki\/glim\/rules\/sub-rule\.md\./);
-  assert.ok(v.exists('wiki/glim/rules/sub-rule.md'));
+  assert.match(textOf(r), /^Wrote wiki\/glim\/code\/sub-rule\.md\./);
+  assert.ok(v.exists('wiki/glim/code/sub-rule.md'));
   assert.deepEqual(rowsIn(v, 'queue'), []);
   assert.deepEqual(rowsIn(v, 'changes').map(x => [x.kind, x.key, x.unattended]), [['rule', 'glim/sub-rule', true]]);
   assert.match(v.read('changes.md'), /glim\/sub-rule · unattended/);
@@ -365,7 +365,7 @@ test("where askFirst names rules, a subagent's propose queues the rule for the u
   assert.equal(r.isError, undefined, textOf(r));
   const id = /^Queued `(u-[0-9a-f]{8})` for the user's review; nothing is written\. Tell your caller what you queued\.$/.exec(textOf(r))?.[1];
   assert.ok(id, textOf(r));
-  assert.ok(!v.exists('wiki/glim/rules/sub-rule.md'));
+  assert.ok(!v.exists('wiki/glim/code/sub-rule.md'));
   assert.deepEqual(fs.existsSync(v.at('.state', 'offers')) ? fs.readdirSync(v.at('.state', 'offers')).filter(f => f.endsWith('.json')) : [], []);
   const rows = fs.readdirSync(v.at('raw', 'queue')).flatMap(f => v.read(`raw/queue/${f}`).trim().split('\n').map(l => JSON.parse(l)));
   assert.deepEqual(rows.map(x => [x.id, x.kind, x.why, x.unattended, x.from, x.session, x.key]), [[id, 'rule', 'unattended', 'subagent', null, sid, 'glim/sub-rule']]);
@@ -384,7 +384,7 @@ test("where askFirst names upkeep, a subagent's propose queues even a change rul
   }, ccMeta('toolu_q2'));
   assert.equal(r.isError, undefined, textOf(r));
   assert.match(textOf(r), /^Queued `u-[0-9a-f]{8}`/);
-  assert.ok(!v.exists('wiki/glim/rules/sub-rule.md'));
+  assert.ok(!v.exists('wiki/glim/code/sub-rule.md'));
   assert.deepEqual(rowsIn(v, 'queue').map(x => [x.why, x.unattended]), [['unattended', 'subagent']]);
 });
 

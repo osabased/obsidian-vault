@@ -43,7 +43,7 @@ test('in ask, propose writes nothing and returns an offer naming the rule, where
   const o = offered(r);
   assert.match(r.stdout, /^Offered `o-[0-9a-f]{8}`; nothing is written yet\. Call the vault's `keep` tool now with id `o-[0-9a-f]{8}` and offer set to the lines below, exactly\. The user allows or denies it at the prompt; a Deny ends this proposal, so don't offer it again unless they ask\.\n\n/);
   assert.equal(o.text, '**Keep this rule?** glim/tidy-names: Do: Name widgets after their screen. Not: Leave widget names bare.\nApplies to src/**/*.zq · keywords: widgetz');
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
   assert.deepEqual(inboxRows(v), []);
   assert.doesNotMatch(o.text, /Reply "keep/);
 });
@@ -54,8 +54,8 @@ test('keep with an allowed call writes the rule, and its row records consent at 
   const o = offered(v.propose(sid, rule()));
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.match(k.stdout, /^Wrote wiki\/glim\/rules\/tidy-names\.md\./);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.match(k.stdout, /^Wrote wiki\/glim\/code\/tidy-names\.md\./);
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
   const [row] = inboxRows(v);
   assert.equal(row.consent, 'prompt');
   assert.equal(row.approved, undefined);
@@ -73,7 +73,7 @@ test('keep refuses edited text, a second keep of the offer, and a run with no al
   assert.equal(edited.code, 1);
   assert.equal(edited.stderr, `Not kept: offer isn't the text propose returned for \`${o.id}\`, so the user didn't agree to what keep would write. Propose it again.\n`);
   assert.equal(JSON.parse(v.read(`.state/offers/${o.id}.json`)).state, 'used', 'a keep refused at the prompt for its lines ends the offer');
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 
   const again = offered(v.propose(sid, rule()));
   assert.equal(keepAllowed(v, sid, again.id, again.text).code, 0);
@@ -94,7 +94,7 @@ test('a Deny leaves the call unallowed, so keep refuses and the same rule propos
   const again = v.propose(sid, rule());
   assert.equal(again.code, 1);
   assert.equal(again.stderr, "Not proposed: the user denied keeping this rule at the prompt in this session. Don't offer it again unless they ask.\n");
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('a prompt keep refused for its text spends its call, so a shell rerun of that call with the real text writes nothing', t => {
@@ -109,7 +109,7 @@ test('a prompt keep refused for its text spends its call, so a shell rerun of th
   const rerun = keep(v, sid, call, { id: o.id, offer: o.text });
   assert.equal(rerun.code, 1, rerun.stdout);
   assert.equal(rerun.stderr, "Not kept: keep writes only from the vault's `keep` tool once the user allows it at the prompt; a shell run can't keep this session's offers.\n");
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
   assert.deepEqual(inboxRows(v), []);
 });
 
@@ -133,12 +133,12 @@ test('keep refuses input other than the call the user allowed, and that call is 
   const r = keep(v, sid, call, { id: o.id, offer: o.text.replace('Name widgets', 'Name all widgets') });
   assert.equal(r.code, 1);
   assert.equal(r.stderr, "Not kept: keep writes only from the vault's `keep` tool once the user allows it at the prompt; a shell run can't keep this session's offers.\n");
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
   assert.equal(JSON.parse(v.read(`.state/offers/${o.id}.json`)).state, 'pending');
   assert.ok(JSON.parse(v.read(`.state/calls/${call}.json`)).used);
   const k = keep(v, sid, call, { offer: o.text, id: o.id });
   assert.equal(k.code, 1);
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('a prompt keep refused past its call leaves the call used', t => {
@@ -155,25 +155,25 @@ test('a rule written since the offer makes keep refuse, with the offer used', t 
   const v = makeVault(t, { config: { proposals: 'ask' } });
   const sid = started(v);
   const o = offered(v.propose(sid, rule()));
-  v.write('wiki/glim/rules/tidy-names.md', ruleNote({ keywords: ['other'] }));
+  v.write('wiki/glim/code/tidy-names.md', ruleNote({ keywords: ['other'] }));
   const r = keepAllowed(v, sid, o.id, o.text);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /^Not kept: wiki\/glim\/rules\/tidy-names\.md already exists\./);
+  assert.match(r.stderr, /^Not kept: wiki\/glim\/code\/tidy-names\.md already exists\./);
   assert.equal(inboxRows(v).length, 0);
   assert.notEqual(JSON.parse(v.read(`.state/offers/${o.id}.json`)).state, 'pending');
 });
 
 test('evidence through repeats is offered and kept the same way', t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
-  v.write('wiki/glim/rules/name-widgets.md', ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
-  const before = v.read('wiki/glim/rules/name-widgets.md');
+  v.write('wiki/glim/code/name-widgets.md', ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
+  const before = v.read('wiki/glim/code/name-widgets.md');
   const sid = started(v);
   const o = offered(v.propose(sid, rule({ repeats: 'glim/name-widgets' })));
   assert.equal(o.text, '**Back this rule again?** glim/name-widgets: Do: Name widgets after their screen. Not: Leave widget names bare.\nIts note would get this Evidence: "call them by their screen".');
-  assert.equal(v.read('wiki/glim/rules/name-widgets.md'), before);
+  assert.equal(v.read('wiki/glim/code/name-widgets.md'), before);
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.match(v.read('wiki/glim/rules/name-widgets.md'), /"call them by their screen"/);
+  assert.match(v.read('wiki/glim/code/name-widgets.md'), /"call them by their screen"/);
   assert.equal(inboxRows(v)[0].consent, 'prompt');
 });
 
@@ -184,7 +184,7 @@ test('in off, propose refuses a rule in a project session even with the user\'s 
     assert.equal(r.code, 1);
     assert.equal(r.stderr, "Not proposed: capture is manual for glim: the vault grows only through /ingest in the vault folder and the user's own edits in Obsidian, so this session leaves it as it is.\n");
   }
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('a later offer of the same rule supersedes the earlier one', t => {
@@ -262,7 +262,7 @@ test('Codex: an offer carries a code and says to end the reply with it, and a ke
   const k = keep(v, s.sid, null, { id: o.id, offer: o.text });
   assert.equal(k.code, 1);
   assert.equal(k.stderr, "Not kept: the user hasn't replied since the offer. End your reply with it and wait.\n");
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('Codex: the next message with the code writes the rule, and the row keeps that reply as approved', t => {
@@ -296,7 +296,7 @@ test('Codex: a reply without the code, after a reply without the offer, or two m
     if (typeof why === 'string') assert.equal(k.stderr, why);
     else assert.match(k.stderr, why);
   }
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('Codex: an offer held, three typed messages, released, then one message with its code is kept', t => {
@@ -318,7 +318,7 @@ test('Codex: an offer held, three typed messages, released, then one message wit
 ${o.text}`), `keep ${codeOf(o.text)}`]);
   const k = keep(v, s.sid, null, { id, offer: o.text });
   assert.equal(k.code, 0, k.stderr);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('Codex: autonomy and domain go offer then code', t => {
@@ -361,7 +361,7 @@ test('Codex: lines that are not the offer leave it pending, so a keep with the r
   assert.equal(wrong.stderr, `Not kept: offer isn't the text propose returned for \`${o.id}\`. Pass its lines exactly.\n`);
   const k = keep(v, s.sid, null, { id: o.id, offer: o.text });
   assert.equal(k.code, 0, k.stderr);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
   assert.match(keep(v, s.sid, null, { id: o.id, offer: o.text }).stderr, /^Not kept: offer `o-[0-9a-f]{8}` was already kept\./);
 });
 
@@ -375,7 +375,7 @@ test('Codex: a keep of an offer the user denied says so, and writes nothing', t 
   const k = keep(v, s.sid, null, { id: o.id, offer: o.text });
   assert.equal(k.code, 1);
   assert.equal(k.stderr, `Not kept: the user denied keeping offer \`${o.id}\` at the prompt in this session. Don't offer it again unless they ask.\n`);
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('Codex: every code is four characters with at least one digit', async t => {
@@ -388,20 +388,20 @@ test('Codex: every code is four characters with at least one digit', async t => 
   }
 });
 
-const ENTITY_REL = 'wiki/glim/entities/zq-lib.md';
+const ENTITY_REL = 'wiki/glim/code/zq-lib.md';
 
 test('propose with page and text offers a page change, and keep writes the page and its log line', t => {
   const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   const sid = started(v);
   const o = offered(v.propose(sid, { page: ENTITY_REL, text: entityPage() }));
-  assert.match(o.text, /^\*\*Keep this page change\?\*\* wiki\/glim\/entities\/zq-lib\.md · new\n/);
+  assert.match(o.text, /^\*\*Keep this page change\?\*\* wiki\/glim\/code\/zq-lib\.md · new\n/);
   assert.match(o.text, /Zq-lib parses screens\./);
   assert.ok(!v.exists(ENTITY_REL));
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
   assert.equal(v.read(ENTITY_REL).replace(/\r\n/g, '\n'), entityPage());
   assert.match(v.read('log.md'), /wrote page glim\/zq-lib · session /);
-  assert.match(v.read('index.md'), /\[\[wiki\/glim\/entities\/zq-lib\|zq-lib\]\]/);
+  assert.match(v.read('index.md'), /\[\[wiki\/glim\/code\/zq-lib\|zq-lib\]\]/);
 });
 
 test('a page change offers a diff, and keep refuses once the page changed since the offer', t => {
@@ -409,13 +409,13 @@ test('a page change offers a diff, and keep refuses once the page changed since 
   v.write(ENTITY_REL, entityPage());
   const sid = started(v);
   const o = offered(v.propose(sid, { page: ENTITY_REL, text: entityPage('Zq-lib parses screens and themes.') }));
-  assert.match(o.text, /^\*\*Keep this page change\?\*\* wiki\/glim\/entities\/zq-lib\.md · change\n/);
+  assert.match(o.text, /^\*\*Keep this page change\?\*\* wiki\/glim\/code\/zq-lib\.md · change\n/);
   assert.match(o.text, /^-Zq-lib parses screens\.$/m);
   assert.match(o.text, /^\+Zq-lib parses screens and themes\.$/m);
   v.write(ENTITY_REL, entityPage('The user rewrote this.'));
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 1);
-  assert.match(k.stderr, /^Not kept: wiki\/glim\/entities\/zq-lib\.md changed since the offer/);
+  assert.match(k.stderr, /^Not kept: wiki\/glim\/code\/zq-lib\.md changed since the offer/);
   assert.match(v.read(ENTITY_REL), /The user rewrote this\./);
 });
 
@@ -444,7 +444,7 @@ const OPENS = ' · opens it: agents may then write this page without asking';
 test('a page offer that takes open: false off a page names the opening in its head line, and keep writes it', t => {
   const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
   const sid = started(v);
-  for (const [rel, text] of [[ENTITY_REL, entityPage()], ['wiki/glim/entities/zq-other.md', opened(entityPage())]]) {
+  for (const [rel, text] of [[ENTITY_REL, entityPage()], ['wiki/glim/code/zq-other.md', opened(entityPage())]]) {
     v.write(rel, opened(entityPage(), 'false'));
     const o = offered(v.propose(sid, { page: rel, text }));
     assert.ok(o.text.startsWith(`**Keep this page change?** ${rel} · change${OPENS}\n`), o.text);
@@ -459,10 +459,10 @@ test('a page offer names no opening for a new page, a page that is open already,
   const sid = started(v);
   const o = offered(v.propose(sid, { page: ENTITY_REL, text: entityPage('Zq-lib parses screens and themes.') }));
   assert.ok(o.text.startsWith(`**Keep this page change?** ${ENTITY_REL} · change\n`), o.text);
-  const fresh = 'wiki/glim/entities/zq-fresh.md';
+  const fresh = 'wiki/glim/code/zq-fresh.md';
   const n = offered(v.propose(sid, { page: fresh, text: entityPage() }));
   assert.ok(n.text.startsWith(`**Keep this page change?** ${fresh} · new\n`), n.text);
-  const shut = 'wiki/glim/entities/zq-shut.md';
+  const shut = 'wiki/glim/code/zq-shut.md';
   const f = offered(v.propose(sid, { page: shut, text: opened(entityPage(), 'false') }));
   assert.ok(f.text.startsWith(`**Keep this page change?** ${shut} · new\n`), f.text);
   v.write(shut, opened(entityPage(), 'false'));
@@ -493,7 +493,7 @@ test('an agent writing a page directly makes an offer on that page made before i
   v.write(ENTITY_REL, entityPage('Zq-lib parses screens and themes.'));
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 1);
-  assert.match(k.stderr, /^Not kept: wiki\/glim\/entities\/zq-lib\.md changed since the offer/);
+  assert.match(k.stderr, /^Not kept: wiki\/glim\/code\/zq-lib\.md changed since the offer/);
   assert.match(v.read(ENTITY_REL), /screens and themes/);
 });
 
@@ -503,7 +503,7 @@ test("propose's text field says a text that drops open: false asks the user to o
   assert.match(s.inputSchema.properties.text.description, /A text that drops open: false asks the user to let agents write that page directly\.?$/);
 });
 
-const WHERE = 'Not proposed: page must be a page under wiki/, like wiki/<domain>/<folder>/<slug>.md.\n';
+const WHERE = 'Not proposed: page must be a page under wiki/, like wiki/<domain>/<topic>/<slug>.md.\n';
 
 test('a page path with a backslash or a . or .. segment is refused, so nothing is written outside wiki/<domain>/', t => {
   const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
@@ -519,11 +519,11 @@ test('a page path with a backslash or a . or .. segment is refused, so nothing i
 
 test("a page change is refused when another note already has the page's key", t => {
   const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
-  v.write('wiki/glim/rules/zq-lib.md', ruleNote({ keywords: ['zq'] }));
+  v.write('wiki/glim/layout/zq-lib.md', ruleNote({ topic: 'layout', keywords: ['zq'] }));
   const sid = started(v);
   const r = v.propose(sid, { page: ENTITY_REL, text: entityPage() });
   assert.equal(r.code, 1, r.stdout);
-  assert.equal(r.stderr, 'Not proposed: wiki/glim/rules/zq-lib.md already exists. Pick another slug, or leave that note to the user.\n');
+  assert.equal(r.stderr, 'Not proposed: wiki/glim/layout/zq-lib.md already exists. Pick another slug, or leave that note to the user.\n');
   assert.ok(!v.exists(ENTITY_REL));
 });
 
@@ -546,7 +546,7 @@ test('a changed page whose diff must pass pages.maxOfferChars is refused before 
   const sid = started(v);
   const r = v.propose(sid, { page: ENTITY_REL, text: entityPage(Array.from({ length: 40 }, (_, i) => `Reading line ${i}.`).join('\n')) });
   assert.equal(r.code, 1, r.stdout);
-  assert.match(r.stderr, /^Not proposed: the offer for wiki\/glim\/entities\/zq-lib\.md comes to at least \d+ characters, over pages\.maxOfferChars \(600\)\. Split the change/);
+  assert.match(r.stderr, /^Not proposed: the offer for wiki\/glim\/code\/zq-lib\.md comes to at least \d+ characters, over pages\.maxOfferChars \(600\)\. Split the change/);
 });
 
 test('a page change is refused when it would be a rule, has a note error, or its lines pass pages.maxOfferChars', t => {
@@ -562,18 +562,18 @@ test('a page change is refused when it would be a rule, has a note error, or its
 
 test('a page change is refused for the links lint reports: one by key, a slug two notes share, and one to no note', t => {
   const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
-  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thing'] }));
-  v.write('wiki/glim/rules/twin.md', ruleNote({ keywords: ['twin'] }));
-  v.write('wiki/global/rules/twin.md', ruleNote({ domain: 'global', keywords: ['twin'] }));
+  v.write('wiki/glim/code/the-thing.md', ruleNote({ keywords: ['thing'] }));
+  v.write('wiki/glim/code/twin.md', ruleNote({ keywords: ['twin'] }));
+  v.write('wiki/global/code/twin.md', ruleNote({ domain: 'global', keywords: ['twin'] }));
   const sid = started(v);
   const refused = link => v.propose(sid, { page: ENTITY_REL, text: entityPage(`Zq-lib parses screens, as ${link} says.`) });
   const byKey = refused('[[glim/the-thing]]');
   assert.equal(byKey.code, 1, byKey.stdout);
-  assert.equal(byKey.stderr, 'Not proposed: wiki/glim/entities/zq-lib.md links [[glim/the-thing]], a note at wiki/glim/rules/the-thing.md. Link it by that path, as [[wiki/glim/rules/the-thing|the-thing]].\n');
-  assert.equal(refused('[[twin]]').stderr, 'Not proposed: wiki/glim/entities/zq-lib.md links [[twin]], which names more than one note. Write its path from the vault root: [[wiki/glim/rules/twin]] or [[wiki/global/rules/twin]].\n');
-  assert.equal(refused('[[wiki/glim/rules/no-such-rule|no-such-rule]]').stderr, 'Not proposed: wiki/glim/entities/zq-lib.md links [[wiki/glim/rules/no-such-rule]], which has no note.\n');
+  assert.equal(byKey.stderr, 'Not proposed: wiki/glim/code/zq-lib.md links [[glim/the-thing]], a note at wiki/glim/code/the-thing.md. Link it by that path, as [[wiki/glim/code/the-thing|the-thing]].\n');
+  assert.equal(refused('[[twin]]').stderr, 'Not proposed: wiki/glim/code/zq-lib.md links [[twin]], which names more than one note. Write its path from the vault root: [[wiki/glim/code/twin]] or [[wiki/global/code/twin]].\n');
+  assert.equal(refused('[[wiki/glim/code/no-such-rule|no-such-rule]]').stderr, 'Not proposed: wiki/glim/code/zq-lib.md links [[wiki/glim/code/no-such-rule]], which has no note.\n');
   assert.ok(!v.exists(ENTITY_REL));
-  offered(refused('[[wiki/glim/rules/the-thing|the-thing]]'));
+  offered(refused('[[wiki/glim/code/the-thing|the-thing]]'));
 });
 
 test("a page change may link a note this session holds an offer for, and isn't refused for a link the page already had", t => {
@@ -581,15 +581,15 @@ test("a page change may link a note this session holds an offer for, and isn't r
   v.write(ENTITY_REL, entityPage('Zq-lib parses screens, as [[glim/old-rule]] said.'));
   const sid = started(v);
   assert.match(v.propose(sid, { ...rule(), hold: true }).stdout, /^Held `o-[0-9a-f]{8}`/);
-  const rules = '## Rules\n- [[wiki/glim/rules/tidy-names|tidy-names]]';
+  const rules = '## Rules\n- [[wiki/glim/code/tidy-names|tidy-names]]';
   const text = entityPage(`Zq-lib parses screens, as [[glim/old-rule]] said.\n\n${rules}`);
   assert.match(v.propose(sid, { page: ENTITY_REL, text, hold: true }).stdout, /^Held `o-[0-9a-f]{8}`/);
   const out = v.propose(sid, { release: true });
   assert.equal(out.code, 0, out.stderr);
   const [, page] = out.stdout.split(/\n\n(?=Offered)/).map(offerOf).filter(Boolean);
   const other = started(v);
-  const elsewhere = v.propose(other, { page: 'wiki/glim/entities/zq-kit.md', text: entityPage(`Zq-kit wraps zq-lib.\n\n${rules}`) });
-  assert.equal(elsewhere.stderr, 'Not proposed: wiki/glim/entities/zq-kit.md links [[wiki/glim/rules/tidy-names]], which has no note.\n', "another session's offer isn't this one's");
+  const elsewhere = v.propose(other, { page: 'wiki/glim/code/zq-kit.md', text: entityPage(`Zq-kit wraps zq-lib.\n\n${rules}`) });
+  assert.equal(elsewhere.stderr, 'Not proposed: wiki/glim/code/zq-kit.md links [[wiki/glim/code/tidy-names]], which has no note.\n', "another session's offer isn't this one's");
   const k = keepAllowed(v, sid, page.id, page.text);
   assert.equal(k.code, 0, k.stderr);
   assert.equal(v.read(ENTITY_REL), text);
@@ -602,7 +602,7 @@ test("a link already in a user's page doesn't stop an Agent notes line, but one 
   const sid = started(v);
   const notes = line => page.replace(/\n$/, `\n\n## Agent notes\n\n${line}\n`);
   offered(v.propose(sid, { page: ENTITY_REL, text: notes('It parses themes too.') }));
-  assert.equal(v.propose(sid, { page: ENTITY_REL, text: notes('See [[glim/gone]].') }).stderr, 'Not proposed: wiki/glim/entities/zq-lib.md links [[glim/gone]], which has no note.\n');
+  assert.equal(v.propose(sid, { page: ENTITY_REL, text: notes('See [[glim/gone]].') }).stderr, 'Not proposed: wiki/glim/code/zq-lib.md links [[glim/gone]], which has no note.\n');
 });
 
 test('a page change is an offer when pages ask first, and held until release', t => {
@@ -624,13 +624,13 @@ test('a page change writes at once when pages do not ask first, but one to a pag
   assert.equal(out.code, 0, out.stderr);
   assert.equal(offerOf(out.stdout), null, out.stdout);
   assert.equal(v.read(ENTITY_REL), entityPage());
-  const shut = 'wiki/glim/entities/zq-shut.md';
+  const shut = 'wiki/glim/code/zq-shut.md';
   v.write(shut, opened(entityPage(), 'false'));
   offered(v.propose(sid, { page: shut, text: opened(entityPage('Zq-lib parses screens and themes.'), 'false') }));
   assert.equal(v.read(shut), opened(entityPage(), 'false'));
 });
 
-const OLD_RULE = 'wiki/glim/rules/the-thing.md';
+const OLD_RULE = 'wiki/glim/code/the-thing.md';
 const reword = (o = {}) => ({ change: 'reword', key: 'glim/the-thing', do: 'Do the thing twice.', basis: 'stated', quote: 'call them by their screen', ...o });
 
 test('a reword offer shows the old and new text, and once kept changes the Do line and adds an Evidence line', async t => {
@@ -715,14 +715,14 @@ test('a reword of a note that starts with a byte order mark replaces its Do line
   assert.match(after, /\n---\n\n\*\*Do:\*\* Do the thing twice\.\n\*\*Not:\*\* Skip the thing\.\n/);
 });
 
-const TOPIC_PAGE = 'wiki/glim/topics/code.md';
-const linkingPage = () => `---\ntype: page\nkind: topic\ndomain: glim\ntopic: code\nsummary: 'Code taste.'\n---\n\nSee [[wiki/glim/rules/the-thing|the-thing]] and [[wiki/glim/rules/the-thing]].\n\n## Rules\n- [[wiki/glim/rules/the-thing|the-thing]]\n`;
+const TOPIC_PAGE = 'wiki/glim/code/code.md';
+const linkingPage = () => `---\ntype: page\nkind: topic\ndomain: glim\ntopic: code\nsummary: 'Code taste.'\n---\n\nSee [[wiki/glim/code/the-thing|the-thing]] and [[wiki/glim/code/the-thing]].\n\n## Rules\n- [[wiki/glim/code/the-thing|the-thing]]\n`;
 const thingRow = { id: 'a-00000001', at: '2026-10-01T10:00:00.000Z', source: 'agent', kind: 'stated', text: 'do the thing', note: 'glim/the-thing', session: '1a2b3c4d-0000-4000-8000-000000000001', transcript: null, cwd: null, domain: 'glim' };
 
 test('a retire offer, once kept, writes retired and why, the rule stops reaching sessions, and index.md marks it', async t => {
   const v = makeVault(t, { config: { autonomy: ASK_CHANGES } });
   v.write(OLD_RULE, ruleNote({ keywords: ['thing'] }));
-  v.write('wiki/glim/rules/the-thing-two.md', ruleNote({ keywords: ['thing'], doLine: 'Do the newer thing.' }));
+  v.write('wiki/glim/code/the-thing-two.md', ruleNote({ keywords: ['thing'], doLine: 'Do the newer thing.' }));
   v.write(TOPIC_PAGE, linkingPage());
   const sid = started(v);
   const o = offered(v.propose(sid, { change: 'retire', key: 'glim/the-thing', because: 'The thing moved to a newer rule.', superseded_by: 'glim/the-thing-two' }));
@@ -749,7 +749,7 @@ test('a move offer, once kept, moves the note, rewrites the links to it and writ
   v.write(OLD_RULE, ruleNote({ keywords: ['thing'] }));
   v.write(TOPIC_PAGE, linkingPage());
   v.write('raw/inbox/2026-10-01-1a2b3c4d.jsonl', `${JSON.stringify(thingRow)}\n`);
-  v.write('wiki/quill/rules/taken.md', ruleNote({ domain: 'quill', keywords: ['taken'] }));
+  v.write('wiki/quill/code/taken.md', ruleNote({ domain: 'quill', keywords: ['taken'] }));
   const sid = started(v);
   const move = to => v.propose(sid, { change: 'move', key: 'glim/the-thing', domain: to });
   assert.match(move('nope').stderr, /there's no domain nope/);
@@ -759,23 +759,23 @@ test('a move offer, once kept, moves the note, rewrites the links to it and writ
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
   assert.ok(!v.exists(OLD_RULE));
-  const moved = v.read('wiki/quill/rules/the-thing.md');
+  const moved = v.read('wiki/quill/code/the-thing.md');
   assert.match(moved, /^domain: quill$/m);
   assert.match(moved, /^moved_from: glim\/the-thing$/m);
   const page = v.read(TOPIC_PAGE);
-  assert.doesNotMatch(page, /wiki\/glim\/rules\/the-thing/);
-  assert.equal((page.match(/\[\[wiki\/quill\/rules\/the-thing\|the-thing\]\]/g) ?? []).length, 3);
+  assert.doesNotMatch(page, /wiki\/glim\/code\/the-thing/);
+  assert.equal((page.match(/\[\[wiki\/quill\/code\/the-thing\|the-thing\]\]/g) ?? []).length, 3);
   assert.deepEqual(await lintFound(v, /the-thing|a-00000001/), [], "the inbox row naming the old key still backs the moved note's Evidence");
-  v.write('wiki/glim/rules/taken.md', ruleNote({ keywords: ['taken'], doLine: 'Do the taken thing.' }));
-  assert.match(v.propose(sid, { change: 'move', key: 'glim/taken', domain: 'quill' }).stderr, /wiki\/quill\/rules\/taken\.md already exists/);
+  v.write('wiki/glim/code/taken.md', ruleNote({ keywords: ['taken'], doLine: 'Do the taken thing.' }));
+  assert.match(v.propose(sid, { change: 'move', key: 'glim/taken', domain: 'quill' }).stderr, /wiki\/quill\/code\/taken\.md already exists/);
 });
 
 test('a moved rule can move back, a session shown it before the move is not shown it again, and lint points a user page at its new path', async t => {
   const v = makeVault(t, { config: { autonomy: ASK_CHANGES }, domains: { quill: { title: 'Quill', topics: ['code'], markers: ['quill.project'] } } });
   fs.writeFileSync(path.join(v.project, 'quill.project'), '');
   v.write(OLD_RULE, ruleNote({ keywords: ['thing'] }));
-  const MINE = 'wiki/glim/concepts/mine.md';
-  v.write(MINE, pageNote({ kind: 'concept', extra: ['author: user'], body: ['See [[wiki/glim/rules/the-thing]].'] }));
+  const MINE = 'wiki/glim/code/mine.md';
+  v.write(MINE, pageNote({ kind: 'concept', extra: ['author: user'], body: ['See [[wiki/glim/code/the-thing]].'] }));
   const context = out => out?.hookSpecificOutput?.additionalContext ?? '';
   const seen = started(v);
   assert.match(context(prompt(v, seen, 'do the thing please')), /glim\/the-thing:/);
@@ -788,8 +788,8 @@ test('a moved rule can move back, a session shown it before the move is not show
   move('glim/the-thing', 'quill');
   assert.doesNotMatch(context(prompt(v, seen, 'do the thing once more')), /the-thing:/, 'a session shown the rule before its move has it in mind');
   assert.match(context(prompt(v, started(v), 'do the thing please')), /quill\/the-thing:/);
-  assert.match(v.read(MINE), /\[\[wiki\/glim\/rules\/the-thing\]\]/, "the move leaves the user's page as they wrote it");
-  assert.deepEqual((await lintFound(v, /the-thing/)).map(f => f.msg), ['links [[wiki/glim/rules/the-thing]], a note at wiki/quill/rules/the-thing.md. Link it by that path, as [[wiki/quill/rules/the-thing|the-thing]]']);
+  assert.match(v.read(MINE), /\[\[wiki\/glim\/code\/the-thing\]\]/, "the move leaves the user's page as they wrote it");
+  assert.deepEqual((await lintFound(v, /the-thing/)).map(f => f.msg), ['links [[wiki/glim/code/the-thing]], a note at wiki/quill/code/the-thing.md. Link it by that path, as [[wiki/quill/code/the-thing|the-thing]]']);
   move('quill/the-thing', 'glim');
   assert.match(v.read(OLD_RULE), /^moved_from: quill\/the-thing$/m);
   assert.deepEqual(await lintFound(v, /the-thing/), []);
@@ -818,7 +818,7 @@ test('repeats naming a moved rule by its old key backs the moved note, and the s
   const r = v.propose(sid, { ...base, quote: 'the thing again please', repeats: 'glim/the-thing' });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /\*\*Rule backed again\*\* quill\/the-thing: /);
-  assert.equal(v.read('wiki/quill/rules/the-thing.md').split('\n').filter(l => l.includes('"the thing again please"')).length, 1);
+  assert.equal(v.read('wiki/quill/code/the-thing.md').split('\n').filter(l => l.includes('"the thing again please"')).length, 1);
   assert.equal(inboxRows(v).at(-1).note, 'quill/the-thing');
 });
 
@@ -838,7 +838,7 @@ test('a move whose rename fails writes nothing: the note stays where it was and 
   const stub = path.join(v.root, 'busy.mjs');
   fs.writeFileSync(stub, [
     "import fs from 'node:fs';",
-    "const busy = p => String(p).split(String.fromCharCode(92)).join('/').endsWith('wiki/glim/rules/the-thing.md');",
+    "const busy = p => String(p).split(String.fromCharCode(92)).join('/').endsWith('wiki/glim/code/the-thing.md');",
     "const fail = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });",
     'for (const name of ["renameSync", "rmSync", "unlinkSync"]) {',
     '  const real = fs[name];',
@@ -849,7 +849,7 @@ test('a move whose rename fails writes nothing: the note stays where it was and 
   const k = moveKept(v, sid, 'glim/the-thing', 'quill', { NODE_OPTIONS: `--import=${pathToFileURL(stub).href}` });
   assert.equal(k.code, 1, k.stdout);
   assert.match(k.stderr, /^Not kept: /);
-  assert.equal(v.exists('wiki/quill/rules/the-thing.md'), false, 'no second copy of the rule');
+  assert.equal(v.exists('wiki/quill/code/the-thing.md'), false, 'no second copy of the rule');
   assert.equal(v.read(OLD_RULE), before.note);
   assert.equal(v.read(TOPIC_PAGE), before.page);
   assert.equal(v.exists('log.md') ? v.read('log.md') : '', before.log);
@@ -858,12 +858,12 @@ test('a move whose rename fails writes nothing: the note stays where it was and 
 test('a move that relinks another rule leaves that rule shown to the sessions it was shown to', t => {
   const { v, sid } = quillVault(t);
   v.write(OLD_RULE, ruleNote({ keywords: ['thing'] }));
-  v.write('wiki/glim/rules/other-thing.md', ruleNote({ keywords: ['gadget'], doLine: 'Do the gadget after [[wiki/glim/rules/the-thing|the-thing]].' }));
+  v.write('wiki/glim/code/other-thing.md', ruleNote({ keywords: ['gadget'], doLine: 'Do the gadget after [[wiki/glim/code/the-thing|the-thing]].' }));
   const context = out => out?.hookSpecificOutput?.additionalContext ?? '';
   const seen = started(v);
   assert.match(context(prompt(v, seen, 'fix the gadget')), /glim\/other-thing:/);
   assert.equal(moveKept(v, sid, 'glim/the-thing', 'quill').code, 0);
-  assert.match(v.read('wiki/glim/rules/other-thing.md'), /\[\[wiki\/quill\/rules\/the-thing\|the-thing\]\]/);
+  assert.match(v.read('wiki/glim/code/other-thing.md'), /\[\[wiki\/quill\/code\/the-thing\|the-thing\]\]/);
   assert.doesNotMatch(context(prompt(v, seen, 'fix the gadget again')), /other-thing:/, 'its wording is new only in its link');
   assert.match(context(prompt(v, started(v), 'fix the gadget')), /glim\/other-thing:/);
 });

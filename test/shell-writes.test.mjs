@@ -40,7 +40,7 @@ test('6.3d: a rule-covered file a shell command wrote this turn gets that rule o
   assert.equal(context(out), [
     'Rules apply to a file this turn wrote. Re-read the change against them before you stop.',
     'src/a.zq:',
-    `- glim/zq-trigger: Do: Set values through a named step. Not: Set a value inline. Because: The user traces values by step name. More: ${v.at('wiki', 'glim', 'topics', 'code.md').replace(/\\/g, '/')}`,
+    `- glim/zq-trigger: Do: Set values through a named step. Not: Set a value inline. Because: The user traces values by step name. More: ${v.at('wiki', 'glim', 'code', 'code.md').replace(/\\/g, '/')}`,
   ].join('\n'));
   assert.equal(stop(v, sid, true), null, 'the next stop passes');
   // Stop shows rules only, so the page on the file still comes up on its first edit.
@@ -52,7 +52,7 @@ test('6.3d: a rule-covered file a shell command wrote this turn gets that rule o
 test('files changed before the turn started are left to the user', t => {
   const v = makeVault(t);
   gitProject(v);
-  v.write('wiki/glim/rules/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
+  v.write('wiki/glim/code/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
   const sid = sessionId();
   v.startSession(sid);
   write(v, 'src/a.txt', 'saved earlier', new Date(Date.now() - 60e3));
@@ -63,9 +63,9 @@ test('files changed before the turn started are left to the user', t => {
 test('a file written through the gated Edit path is not taken for a shell write', t => {
   const v = makeVault(t);
   gitProject(v);
-  v.write('wiki/glim/rules/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
+  v.write('wiki/glim/code/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
   // Its trigger misses the edit's new text but matches the file, so only the record of the edit keeps it out.
-  v.write('wiki/glim/rules/todo-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Track work in issues.' }), 'TODO'));
+  v.write('wiki/glim/code/todo-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Track work in issues.' }), 'TODO'));
   const sid = sessionId();
   v.startSession(sid);
   prompt(v, sid, 'edit the file');
@@ -77,7 +77,7 @@ test('a file written through the gated Edit path is not taken for a shell write'
 
 test('a project that is not a git repository gets no Stop output', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
+  v.write('wiki/glim/code/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
   const sid = sessionId();
   v.startSession(sid);
   prompt(v, sid, 'write the file with a script');
@@ -88,7 +88,7 @@ test('a project that is not a git repository gets no Stop output', t => {
 test('a shell-written file fires a rule by its triggers against the file as it is now', t => {
   const v = makeVault(t);
   gitProject(v);
-  v.write('wiki/glim/rules/todo-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Track work in issues.' }), 'TODO'));
+  v.write('wiki/glim/code/todo-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Track work in issues.' }), 'TODO'));
   const sid = sessionId();
   v.startSession(sid);
   prompt(v, sid, 'write files with a script');
@@ -102,7 +102,7 @@ test('a shell-written file fires a rule by its triggers against the file as it i
 test('a file a subagent wrote through the gated Edit path is not taken for a shell write at the parent\'s stop', t => {
   const v = makeVault(t);
   gitProject(v);
-  v.write('wiki/glim/rules/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
+  v.write('wiki/glim/code/ui-rule.md', ruleNote({ applies_to: ['src/**/*.txt'] }));
   const sid = sessionId();
   v.startSession(sid);
   prompt(v, sid, 'have a subagent edit the file');
@@ -115,7 +115,7 @@ test('a file a subagent wrote through the gated Edit path is not taken for a she
 test('a file the gate let through on a trigger miss is checked again when a shell command writes it in a later turn', t => {
   const v = makeVault(t);
   gitProject(v);
-  v.write('wiki/glim/rules/todo-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Track work in issues.' }), 'TODO'));
+  v.write('wiki/glim/code/todo-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Track work in issues.' }), 'TODO'));
   const sid = sessionId();
   v.startSession(sid);
   prompt(v, sid, 'edit the file');
@@ -130,8 +130,8 @@ test('a file the gate let through on a trigger miss is checked again when a shel
 test('a shell-written file with a BOM and CRLF line ends fires triggers as the edit hook reads text', t => {
   const v = makeVault(t);
   gitProject(v);
-  v.write('wiki/glim/rules/head-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Head the file.' }), '^# head'));
-  v.write('wiki/glim/rules/pair-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Pair the lines.' }), 'one[^a-z]two'));
+  v.write('wiki/glim/code/head-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Head the file.' }), '^# head'));
+  v.write('wiki/glim/code/pair-rule.md', withTriggers(ruleNote({ applies_to: ['src/**/*.txt'], doLine: 'Pair the lines.' }), 'one[^a-z]two'));
   const sid = sessionId();
   v.startSession(sid);
   prompt(v, sid, 'write the file with a script');
@@ -145,7 +145,7 @@ test("the vault's own files a shell command writes get no rule at Stop, vault.lo
   const v = makeVault(t);
   const env = cleanEnv({ GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' });
   execFileSync('git', ['init', '-q'], { cwd: v.root, env, stdio: 'pipe' });
-  v.write('wiki/global/rules/json-rule.md', ruleNote({ domain: 'global', applies_to: ['*.json'], doLine: 'Sort the keys.' }));
+  v.write('wiki/global/code/json-rule.md', ruleNote({ domain: 'global', applies_to: ['*.json'], doLine: 'Sort the keys.' }));
   const sid = sessionId();
   v.startSession(sid, { cwd: v.root });
   prompt(v, sid, 'change the settings with a script', { cwd: v.root });
@@ -160,7 +160,7 @@ test("log.md, which the vault's tools append to, gets no rule at Stop", t => {
   const v = makeVault(t);
   const env = cleanEnv({ GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' });
   execFileSync('git', ['init', '-q'], { cwd: v.root, env, stdio: 'pipe' });
-  v.write('wiki/global/rules/md-rule.md', ruleNote({ domain: 'global', applies_to: ['**/*.md'], doLine: 'Wrap at 100.' }));
+  v.write('wiki/global/code/md-rule.md', ruleNote({ domain: 'global', applies_to: ['**/*.md'], doLine: 'Wrap at 100.' }));
   const sid = sessionId();
   v.startSession(sid, { cwd: v.root });
   prompt(v, sid, 'log the run with a script', { cwd: v.root });

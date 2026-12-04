@@ -18,7 +18,7 @@ test(`at 3,000 notes and 3,000 files in raw/refs/, a session start that builds t
     v.write(`raw/refs/bulk/page-${i}.md`, `---\nurl: https://pkg.invalid/page-${i}\nfetched: 2026-10-01\n---\n${'Some saved text. '.repeat(1200)}\n`, { saved: null });
   }
   v.run('build.mjs');
-  const rel = 'wiki/ui/rules/rule-0.md';
+  const rel = 'wiki/ui/layout/rule-0.md';
   const timed = change => {
     change();
     const start = performance.now();

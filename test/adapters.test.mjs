@@ -127,7 +127,7 @@ for (const d of [claudeCode, codex]) {
 
   test(`${d.name}: an editTools MCP tool is gated in its namespace`, t => {
     const { v, sid } = started(t);
-    v.write('wiki/glim/rules/tree-rule.md', ruleNote({ applies_to: ['glim-tree:A.**'], doLine: 'Name nodes plainly.' }));
+    v.write('wiki/glim/code/tree-rule.md', ruleNote({ applies_to: ['glim-tree:A.**'], doLine: 'Name nodes plainly.' }));
     const call = () => d.toolCall(v, sid, 'mcp__fixture__set_property', { path: 'A.B.C', value: 'x' });
     assert.match(d.deny(call()) ?? '', /^Rules apply to glim-tree:A\.B\.C:\n- glim\/tree-rule: Do: Name nodes plainly\./);
     assert.equal(call(), null);
@@ -135,7 +135,7 @@ for (const d of [claudeCode, codex]) {
 
   test(`${d.name}: a call of the vault's own tool is not gated by the edit hook, whatever a rule names`, t => {
     const { v, sid } = started(t);
-    v.write('wiki/glim/rules/vault-rule.md', ruleNote({ extra: ['tools:', "  - 'mcp__vault__propose'", "  - 'mcp__other__propose'"], doLine: 'Gate the call.' }));
+    v.write('wiki/glim/code/vault-rule.md', ruleNote({ extra: ['tools:', "  - 'mcp__vault__propose'", "  - 'mcp__other__propose'"], doLine: 'Gate the call.' }));
     assert.equal(d.toolCall(v, sid, 'mcp__vault__propose', { domain: 'glim' }), null);
     assert.match(d.deny(d.toolCall(v, sid, 'mcp__other__propose', { domain: 'glim' })) ?? '', /glim\/vault-rule: Do: Gate the call\./);
   });
@@ -149,7 +149,7 @@ for (const d of [claudeCode, codex]) {
     };
     const r = v.run('propose.mjs', [], { input: rule, env: { [sessionVar]: sid } });
     assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /^Wrote wiki\/glim\/rules\/own-session\.md\./);
+    assert.match(r.stdout, /^Wrote wiki\/glim\/naming\/own-session\.md\./);
   });
 
   test(`${d.name}: propose refuses a session id other than the agent's own, whatever agents lists`, async t => {

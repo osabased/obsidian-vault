@@ -188,11 +188,13 @@ export function addDomain(sid, p, { kept = null, mainWorktree, queued = null, qu
   if (kept && offerText(offer, kept.code) !== kept.text) refuse("the vault changed since the offer, so it isn't what the user agreed to. Propose it again.");
   const file = vaultPath(LOCAL_CONFIG);
   let before = null;
+  let after = null;
   // Under queue.lock too for a queued entry, so a drop can't land between the check and the kept row.
   const entry = withLock(statePath('config.lock'), () => (queued ? queueLocked : g => g())(() => {
     if (queued) openEntry(queued.id);
     before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
     const written = write(f);
+    after = fs.readFileSync(file, 'utf8');
     if (f.root) addReach(sid, { domain: f.name, root: f.root });
     appendLog([`added domain ${f.name} · session ${shortName(sid, session.agent)}`]);
     if (queued) closeEntry({ id: queued.id, decision: 'kept', offer: kept.offer ?? null, sid, agentName: session.agent });
@@ -201,7 +203,7 @@ export function addDomain(sid, p, { kept = null, mainWorktree, queued = null, qu
   // Journaled once config.lock is free, since an undo takes changes.lock before it.
   if (auto) {
     guarded('journal', () => journal({
-      kind: 'domain', key: f.name, name: shortName(sid, session.agent), sid, files: [{ rel: LOCAL_CONFIG, before, after: fs.readFileSync(file, 'utf8') }], unattended: queueAs?.unattended,
+      kind: 'domain', key: f.name, name: shortName(sid, session.agent), sid, files: [{ rel: LOCAL_CONFIG, before, after }], unattended: queueAs?.unattended,
     }));
   }
   // index.md lists the domains, so it is rebuilt; the config is written by now, so a failed build costs only the generated files.

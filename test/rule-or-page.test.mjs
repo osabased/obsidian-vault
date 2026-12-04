@@ -6,7 +6,7 @@ import { makeVault, sessionId, userTurn, assistantTurn, ruleNote, pageNote, prom
 // failure or a dated source; the rest goes on pages, and a rule drawn from a page points to it.
 
 const SAID = 'call them by their screen';
-const RULE = 'wiki/glim/rules/the-thing.md';
+const RULE = 'wiki/glim/code/the-thing.md';
 const rule = (o = {}) => ({
   domain: 'glim', slug: 'tidy-names', topic: 'code', kind: 'taste', basis: 'stated', quote: SAID,
   do: 'Name widgets after their screen.', not: 'Leave widget names bare.', keywords: ['widgetz'], ...o,
@@ -29,7 +29,7 @@ test('propose refuses a new rule on basis reading or inferred and sends the agen
   const sid = started(v);
   refusedToPage(v.propose(sid, reading()));
   refusedToPage(v.propose(sid, rule({ basis: 'inferred' })));
-  assert.equal(v.exists('wiki/glim/rules/tidy-names.md'), false);
+  assert.equal(v.exists('wiki/glim/code/tidy-names.md'), false);
   assert.equal(v.propose(sid, rule()).code, 0, 'the same rule on the user\'s words is written');
 });
 
@@ -59,11 +59,11 @@ test('a delivered rule ends with the page it is drawn from, else its topic\'s pa
   const v = makeVault(t);
   v.write(RULE, ruleNote({ keywords: ['thingz'] }));
   assert.doesNotMatch(delivered(v, 'about thingz'), /More:/);
-  v.write('wiki/glim/topics/code.md', pageNote({ body: ['What the vault holds on code.'] }));
-  assert.ok(delivered(v, 'about thingz').includes(morePath(v, 'wiki/glim/topics/code.md')), delivered(v, 'about thingz'));
-  v.write('wiki/glim/syntheses/thing-notes.md', pageNote({ kind: 'synthesis', body: ['Why the thing.', '', '## Rules', '- [[wiki/glim/rules/the-thing|the-thing]]'] }));
+  v.write('wiki/glim/code/code.md', pageNote({ body: ['What the vault holds on code.'] }));
+  assert.ok(delivered(v, 'about thingz').includes(morePath(v, 'wiki/glim/code/code.md')), delivered(v, 'about thingz'));
+  v.write('wiki/glim/code/thing-notes.md', pageNote({ kind: 'synthesis', body: ['Why the thing.', '', '## Rules', '- [[wiki/glim/code/the-thing|the-thing]]'] }));
   const out = delivered(v, 'about thingz');
-  assert.ok(out.includes(morePath(v, 'wiki/glim/syntheses/thing-notes.md')), out);
+  assert.ok(out.includes(morePath(v, 'wiki/glim/code/thing-notes.md')), out);
   assert.equal(out.match(/More:/g).length, 1, 'one page only');
 });
 
@@ -72,9 +72,9 @@ test('a rule\'s page link leaves its delivery hash alone, so adding a page redel
   v.write(RULE, ruleNote({ keywords: ['thingz'] }));
   const { liveRules, loadNotes } = await v.import('lib/rules.mjs');
   const before = liveRules(loadNotes())['glim/the-thing'];
-  v.write('wiki/glim/topics/code.md', pageNote({ body: ['What the vault holds on code.'] }));
+  v.write('wiki/glim/code/code.md', pageNote({ body: ['What the vault holds on code.'] }));
   const after = liveRules(loadNotes())['glim/the-thing'];
-  assert.equal(after.page, 'wiki/glim/topics/code.md');
+  assert.equal(after.page, 'wiki/glim/code/code.md');
   assert.equal(after.hash, before.hash);
 });
 

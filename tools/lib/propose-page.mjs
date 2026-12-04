@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import { vaultPath, writeSettled, appendLog, config, plainText, plainLayout, restore, inside } from './vault.mjs';
 import { PAGE_WHERE, parseNote, noteErrors, noteLinks, vaultFile, joinList, loadNotes, rulePath, isOpen, QUOTED } from './rules.mjs';
-import { userNoteGuard, pagePlace, kindProblem } from './note-guards.mjs';
+import { userNoteGuard, pagePlace, placeProblem } from './note-guards.mjs';
 import { lintLinks, linkIndex, markdownFiles } from './lint.mjs';
 import { openOffers } from './offers.mjs';
+import { entryOf } from './queue.mjs';
 import { sha256 } from './sources.mjs';
 import { refuse, line } from './input.mjs';
 
@@ -78,9 +79,11 @@ const CONTEXT = 3;
 
 // Held offers are released and kept together, so a page may link a rule or page this session has offered and not yet
 // kept, whichever the user keeps first.
+// An offer made again from a queue entry stores only the entry's id, so its topic or page is the entry's.
 const offeredPaths = sid => openOffers(sid).flatMap(o => {
-  if (o.kind === 'rule' && typeof o.key === 'string') return [rulePath(o.key)];
-  if (o.kind === 'page' && typeof o.fields?.page === 'string') return [o.fields.page];
+  const fields = typeof o.fields?.queued === 'string' ? { ...entryOf(o.fields.queued).entry?.fields, ...o.fields } : o.fields;
+  if (o.kind === 'rule' && typeof o.key === 'string') return [rulePath(o.key, fields?.topic)];
+  if (o.kind === 'page' && typeof fields?.page === 'string') return [fields.page];
   return [];
 }).map(p => p.replace(/\.md$/i, '').toLowerCase());
 
@@ -194,7 +197,7 @@ export function pageChange(p, { sid, domains, vault, kept, queued = null, base: 
   if (was?.type === 'rule') refuse(`${rel} is a rule. Change it with change and key.`);
   const n = parseNote(after, rel);
   if (n.type === 'rule') refuse(`the text would make ${rel} a rule. Propose a rule with do and not instead.`);
-  const misplaced = kindProblem(n, place, rel);
+  const misplaced = placeProblem(n, place, rel, was);
   if (misplaced) refuse(misplaced);
   const guard = userNoteGuard(rel, before ?? '', after);
   if (guard) refuse(guard);

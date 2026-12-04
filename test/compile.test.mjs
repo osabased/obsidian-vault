@@ -46,7 +46,7 @@ const compile = (v, ...dirs) => v.run('compile.mjs', dirs.length ? dirs : [v.pro
 const agentsOf = (v, dir = v.project) => path.join(dir, 'AGENTS.md');
 const lintOf = async v => (await v.import('lib/lint.mjs')).lint().filter(f => !f.file.startsWith('wiki/'));
 const bytes = file => fs.readFileSync(file);
-const reword = (v, doLine) => v.write('wiki/glim/rules/keyword-rule.md', ruleNote({ keywords: ['shimmer'], doLine, notLine: 'Flash a shimmer on at once.', because: 'The user found the flash harsh.' }));
+const reword = (v, doLine) => v.write('wiki/glim/code/keyword-rule.md', ruleNote({ keywords: ['shimmer'], doLine, notLine: 'Flash a shimmer on at once.', because: 'The user found the flash harsh.' }));
 const folder = (t, files = {}) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-compile-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -70,7 +70,7 @@ test('compile writes the project\'s AGENTS.md section byte for byte: always rule
 // The section goes to other machines and repos, where the vault's paths lead nowhere.
 test('compile leaves out the page a delivered rule points to', t => {
   const v = glimVault(t);
-  v.write('wiki/glim/topics/code.md', pageNote({ body: ['What the vault holds on code.', '', '## Rules', '- [[wiki/glim/rules/keyword-rule|keyword-rule]]'] }));
+  v.write('wiki/glim/code/code.md', pageNote({ body: ['What the vault holds on code.', '', '## Rules', '- [[wiki/glim/code/keyword-rule|keyword-rule]]'] }));
   assert.equal(compile(v).code, 0);
   assert.equal(fs.readFileSync(agentsOf(v), 'utf8'), SECTION);
 });
@@ -182,9 +182,9 @@ test('exit 2 for a path that isn\'t a folder, a project no opted-in domain reach
 
 test('only live file-glob and keyword rules compile: a namespace glob, a tools rule and a retired rule are left out, and a ! entry reads as "except"', t => {
   const v = glimVault(t);
-  v.write('wiki/glim/rules/ns-rule.md', ruleNote({ applies_to: ['glim-tree:Panel.*'], doLine: 'Name panels.', notLine: 'Leave panels bare.' }));
-  v.write('wiki/glim/rules/mixed.md', ruleNote({ applies_to: ['glim-tree:Panel.*', 'docs/**/*.md', '!docs/drafts/**'], doLine: 'Head each doc.', notLine: 'Start without a head.' }));
-  v.write('wiki/glim/rules/retired.md', ruleNote({ applies_to: ['docs/**/*.md'], doLine: 'Old.', notLine: 'Older.', extra: ['superseded_by: glim/mixed'] }));
+  v.write('wiki/glim/code/ns-rule.md', ruleNote({ applies_to: ['glim-tree:Panel.*'], doLine: 'Name panels.', notLine: 'Leave panels bare.' }));
+  v.write('wiki/glim/code/mixed.md', ruleNote({ applies_to: ['glim-tree:Panel.*', 'docs/**/*.md', '!docs/drafts/**'], doLine: 'Head each doc.', notLine: 'Start without a head.' }));
+  v.write('wiki/glim/code/retired.md', ruleNote({ applies_to: ['docs/**/*.md'], doLine: 'Old.', notLine: 'Older.', extra: ['superseded_by: glim/mixed'] }));
   assert.equal(compile(v).code, 0);
   const got = fs.readFileSync(agentsOf(v), 'utf8');
   assert.doesNotMatch(got, /ns-rule|retired|ask-rule|Panel/);
@@ -193,8 +193,8 @@ test('only live file-glob and keyword rules compile: a namespace glob, a tools r
 
 test('rules go in key order within a group, and a rule with two channels is listed under both', t => {
   const v = glimVault(t);
-  v.write('wiki/glim/rules/b-two.md', ruleNote({ applies_to: ['src/**/*.zq'], keywords: ['shimmer'], doLine: 'B.', notLine: 'Not B.' }));
-  v.write('wiki/glim/rules/a-two.md', ruleNote({ applies_to: ['src/**/*.zq'], doLine: 'A.', notLine: 'Not A.' }));
+  v.write('wiki/glim/code/b-two.md', ruleNote({ applies_to: ['src/**/*.zq'], keywords: ['shimmer'], doLine: 'B.', notLine: 'Not B.' }));
+  v.write('wiki/glim/code/a-two.md', ruleNote({ applies_to: ['src/**/*.zq'], doLine: 'A.', notLine: 'Not A.' }));
   assert.equal(compile(v).code, 0);
   const lines = fs.readFileSync(agentsOf(v), 'utf8').split('\n').filter(l => l.startsWith('- '));
   assert.deepEqual(lines.map(l => l.match(/^- ([^:]+):/)[1]), ['glim/always-rule', 'glim/a-two', 'glim/b-two', 'glim/zq-trigger', 'glim/b-two', 'glim/keyword-rule']);
@@ -210,7 +210,7 @@ test('a domain whose marker sits below the project folder gets its globs under t
 
 test('over compile.maxBytes the section stops at a rule and ends with an overflow line that names no path on this machine, and fits the limit', t => {
   const v = glimVault(t, { config: { compile: { maxBytes: 700 } } });
-  for (let i = 0; i < 8; i++) v.write(`wiki/glim/rules/long-${i}.md`, ruleNote({ keywords: [`word${i}`], doLine: `Do thing number ${i} in the usual way.`, notLine: `Skip thing number ${i}.` }));
+  for (let i = 0; i < 8; i++) v.write(`wiki/glim/code/long-${i}.md`, ruleNote({ keywords: [`word${i}`], doLine: `Do thing number ${i} in the usual way.`, notLine: `Skip thing number ${i}.` }));
   const r = compile(v);
   assert.equal(r.code, 0, r.stderr);
   const section = fs.readFileSync(agentsOf(v), 'utf8');
@@ -324,7 +324,7 @@ test('an unclosed fence hides no marker, so compiling twice leaves one section',
 
 test('compile.maxBytes caps the section as written, markers and CRLF endings included, and the overflow line counts only rules', t => {
   const v = glimVault(t, { config: { compile: { maxBytes: 700 } } });
-  for (let i = 0; i < 8; i++) v.write(`wiki/glim/rules/long-${i}.md`, ruleNote({ keywords: [`word${i}`], doLine: `Do thing number ${i} in the usual way.`, notLine: `Skip thing number ${i}.` }));
+  for (let i = 0; i < 8; i++) v.write(`wiki/glim/code/long-${i}.md`, ruleNote({ keywords: [`word${i}`], doLine: `Do thing number ${i} in the usual way.`, notLine: `Skip thing number ${i}.` }));
   fs.writeFileSync(agentsOf(v), 'x\r\n');
   assert.equal(compile(v).code, 0);
   const got = fs.readFileSync(agentsOf(v), 'utf8');

@@ -26,7 +26,7 @@ test('a stated quote the user typed is written', t => {
   const v = session(t, [userTurn('please, I want scripts in strict mode always')]);
   const r = v.propose(SID, rule({ quote: 'I want scripts in strict mode always' }));
   assert.equal(r.code, 0, r.stderr);
-  assert.match(v.read('wiki/glim/rules/strict-scripts.md'), /"I want scripts in strict mode always"/);
+  assert.match(v.read('wiki/glim/code/strict-scripts.md'), /"I want scripts in strict mode always"/);
 });
 
 test('case, spacing and curly quotes do not count against a quote', t => {
@@ -44,7 +44,7 @@ test('an ellipsis may skip words, in order, within one message', t => {
 test('a stated quote the user never typed is refused', t => {
   const v = session(t, [userTurn('make the buttons bigger')]);
   notTyped(v.propose(SID, rule({ quote: 'I want scripts in strict mode always' })));
-  assert.equal(v.exists('wiki/glim/rules/strict-scripts.md'), false);
+  assert.equal(v.exists('wiki/glim/code/strict-scripts.md'), false);
 });
 
 test("the agent's own words, tool output and injected context are not the user's", t => {
@@ -105,7 +105,7 @@ test('text blocks of a user message count', t => {
 // A new rule can't stand on basis inferred, so a reword carries it.
 test('an inferred quote is checked too', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thing'] }));
+  v.write('wiki/glim/code/the-thing.md', ruleNote({ keywords: ['thing'] }));
   v.startSession(SID, { transcript: v.transcript(SID, [userTurn('no, that one should be strict')]) });
   const reword = quote => v.propose(SID, { change: 'reword', key: 'glim/the-thing', basis: 'inferred', quote, do: 'Make each script strict.' });
   notTyped(reword('every script should be strict'));
@@ -131,7 +131,7 @@ test('a session whose transcript can\'t be read cannot back a stated rule', t =>
 
 test('a reading needs no transcript', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thing'] }));
+  v.write('wiki/glim/code/the-thing.md', ruleNote({ keywords: ['thing'] }));
   v.startSession(SID);
   const r = v.propose(SID, { change: 'reword', key: 'glim/the-thing', basis: 'reading', reading: 'the UI files all open with a purpose line', do: 'Open each file with a purpose line.' });
   assert.equal(r.code, 0, r.stderr);
@@ -227,7 +227,7 @@ test('a quote from a session whose transcript is gone is checked against the row
   const v = session(t, [userTurn('please, I want scripts in strict mode always')]);
   assert.equal(v.propose(SID, rule({ quote: 'I want scripts in strict mode always' })).code, 0);
   fs.rmSync(v.at('.transcripts', `${SID}.jsonl`));
-  const rel = 'wiki/glim/rules/strict-scripts.md';
+  const rel = 'wiki/glim/code/strict-scripts.md';
   assert.deepEqual(await wikiFound(v, rel), []);
   assert.deepEqual(await wikiFound(v, 'wiki'), []);
   const text = v.read(rel);
@@ -241,19 +241,19 @@ test('a row another session recorded does not back a quote from a session whose 
   const v = session(t, [userTurn('please, I want scripts in strict mode always')]);
   assert.equal(v.propose(SID, rule({ quote: 'I want scripts in strict mode always' })).code, 0);
   fs.rmSync(v.at('.transcripts', `${SID}.jsonl`));
-  const text = v.read('wiki/glim/rules/strict-scripts.md');
+  const text = v.read('wiki/glim/code/strict-scripts.md');
   const id = text.match(/\((a-[0-9a-f]{8})\)/)[1];
-  v.write('wiki/glim/rules/borrowed.md', ruleNote({ keywords: ['borrow'], evidence: [`- 2026-10-02 · stated · session deadbeef · "I want scripts in strict mode always" (${id})`] }));
-  assert.deepEqual((await wikiFound(v, 'wiki/glim/rules/borrowed.md')).map(f => f.msg), [`"I want scripts in strict mode always" isn't in what row ${id} recorded for session deadbeef: it was recorded in session ${SID.slice(0, 8)}`]);
-  assert.deepEqual(await wikiFound(v, 'wiki/glim/rules/strict-scripts.md'), []);
-  v.write('wiki/glim/rules/renamed.md', text);
-  assert.deepEqual(await wikiFound(v, 'wiki/glim/rules/renamed.md'), []);
+  v.write('wiki/glim/code/borrowed.md', ruleNote({ keywords: ['borrow'], evidence: [`- 2026-10-02 · stated · session deadbeef · "I want scripts in strict mode always" (${id})`] }));
+  assert.deepEqual((await wikiFound(v, 'wiki/glim/code/borrowed.md')).map(f => f.msg), [`"I want scripts in strict mode always" isn't in what row ${id} recorded for session deadbeef: it was recorded in session ${SID.slice(0, 8)}`]);
+  assert.deepEqual(await wikiFound(v, 'wiki/glim/code/strict-scripts.md'), []);
+  v.write('wiki/glim/code/renamed.md', text);
+  assert.deepEqual(await wikiFound(v, 'wiki/glim/code/renamed.md'), []);
 });
 
 const goneSession = (v, extra = '') => {
-  v.write('wiki/glim/rules/no-row.md', ruleNote({ keywords: ['x'], evidence: ['- 2026-10-01 · stated · session 0badc0de · "do the thing" (a-0badc0de)', '- 2026-10-01 · stated · session 0badc0de · "and no id at all"'] }));
-  v.write('wiki/glim/rules/from-url.md', ruleNote({ keywords: ['y'], kind: 'knowledge', basis: 'source', extra: ['as_of: 2026-10-01'], evidence: [`- 2026-10-01 · source · session 0badc0de · https://example.com/notes · dated 2026-10-01 · "what the page says${extra}" (a-0badc0df)`] }));
-  v.write('wiki/glim/sources/source-shop.md', sourcePage({ source: 'https://example.com/shop', body: ['## You said', '- 2026-10-01 · session 0badc0de · "the tabs feel cramped"', '', "## Agent's reading", '', '## Rules'] }));
+  v.write('wiki/glim/code/no-row.md', ruleNote({ keywords: ['x'], evidence: ['- 2026-10-01 · stated · session 0badc0de · "do the thing" (a-0badc0de)', '- 2026-10-01 · stated · session 0badc0de · "and no id at all"'] }));
+  v.write('wiki/glim/code/from-url.md', ruleNote({ keywords: ['y'], kind: 'knowledge', basis: 'source', extra: ['as_of: 2026-10-01'], evidence: [`- 2026-10-01 · source · session 0badc0de · https://example.com/notes · dated 2026-10-01 · "what the page says${extra}" (a-0badc0df)`] }));
+  v.write('wiki/glim/code/source-shop.md', sourcePage({ source: 'https://example.com/shop', body: ['## You said', '- 2026-10-01 · session 0badc0de · "the tabs feel cramped"', '', "## Agent's reading", '', '## Rules'] }));
 };
 
 test('lint tallies the quotes it can\'t check in one warning: URLs, and sessions whose transcript is gone with no row', async t => {
@@ -263,7 +263,7 @@ test('lint tallies the quotes it can\'t check in one warning: URLs, and sessions
   assert.deepEqual(found.map(f => [f.level, f.msg]), [['warn', "4 quotes can't be checked: 1 cites a URL, 3 a session whose transcript is gone. node tools/review.mjs status lists them."]]);
   assert.deepEqual((await (await v.import('lib/lint.mjs')).lint()).filter(f => /can't be checked|isn't in/.test(f.msg) && f.file !== 'wiki'), []);
   const one = makeVault(t);
-  one.write('wiki/glim/rules/from-url.md', ruleNote({ keywords: ['y'], kind: 'knowledge', basis: 'source', extra: ['as_of: 2026-10-01'], evidence: ['- 2026-10-01 · source · session 0badc0de · https://example.com/notes · dated 2026-10-01 · "what the page says" (a-0badc0df)'] }));
+  one.write('wiki/glim/code/from-url.md', ruleNote({ keywords: ['y'], kind: 'knowledge', basis: 'source', extra: ['as_of: 2026-10-01'], evidence: ['- 2026-10-01 · source · session 0badc0de · https://example.com/notes · dated 2026-10-01 · "what the page says" (a-0badc0df)'] }));
   assert.deepEqual((await wikiFound(one, 'wiki')).map(f => f.msg), ["1 quote can't be checked: 1 cites a URL. node tools/review.mjs status lists them."]);
 });
 
@@ -274,10 +274,10 @@ test("review.mjs status lists the quotes lint can't check, each clipped to 80 ch
   const out = v.run('review.mjs', ['status']);
   assert.equal(out.code, 0, out.stderr);
   assert.deepEqual(sectionOf(out.stdout, "Quotes lint can't check"), [
-    '- wiki/glim/rules/from-url.md · https://example.com/notes · "what the page says, and it goes on long past where the status line would cut it…"',
-    '- wiki/glim/rules/no-row.md · session 0badc0de · "do the thing"',
-    '- wiki/glim/rules/no-row.md · session 0badc0de · "and no id at all"',
-    '- wiki/glim/sources/source-shop.md · session 0badc0de · "the tabs feel cramped"',
+    '- wiki/glim/code/from-url.md · https://example.com/notes · "what the page says, and it goes on long past where the status line would cut it…"',
+    '- wiki/glim/code/no-row.md · session 0badc0de · "do the thing"',
+    '- wiki/glim/code/no-row.md · session 0badc0de · "and no id at all"',
+    '- wiki/glim/code/source-shop.md · session 0badc0de · "the tabs feel cramped"',
   ]);
 });
 
@@ -289,8 +289,8 @@ const evidenceWarnings = async (v, rel) => (await (await v.import('lib/lint.mjs'
 
 test('lint warns once per quote it cannot check against a binary with no derived text', async t => {
   const v = makeVault(t, { presets: ['archive'] });
-  v.write('wiki/glim/rules/talk-rule.md', sourceRule('talk', 'raw/refs/talk.mp4 · dated 2026-10-01 · "the talk opens on cells"', 'raw/refs/talk.mp4 · dated 2026-10-01 · "and closes on grids"'));
-  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/rules/talk-rule.md'), [
+  v.write('wiki/glim/code/talk-rule.md', sourceRule('talk', 'raw/refs/talk.mp4 · dated 2026-10-01 · "the talk opens on cells"', 'raw/refs/talk.mp4 · dated 2026-10-01 · "and closes on grids"'));
+  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/code/talk-rule.md'), [
     '"the talk opens on cells" can\'t be checked: raw/refs/talk.mp4 has no derived text. Run node tools/extract.mjs raw/refs/talk.mp4, or save it as UTF-8',
     '"and closes on grids" can\'t be checked: raw/refs/talk.mp4 has no derived text. Run node tools/extract.mjs raw/refs/talk.mp4, or save it as UTF-8',
   ]);
@@ -298,8 +298,8 @@ test('lint warns once per quote it cannot check against a binary with no derived
 
 test('lint checks a quote from a binary against its derived text', async t => {
   const v = makeVault(t, { presets: ['archive'] });
-  v.write('wiki/glim/rules/paper-rule.md', sourceRule('paper', 'raw/refs/paper.pdf · dated 2026-10-01 · "counts each lit cell. A cell lit twice"', 'raw/refs/paper.pdf · dated 2026-10-01 · "a cell lit twice counts twice"'));
-  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/rules/paper-rule.md'), [
+  v.write('wiki/glim/code/paper-rule.md', sourceRule('paper', 'raw/refs/paper.pdf · dated 2026-10-01 · "counts each lit cell. A cell lit twice"', 'raw/refs/paper.pdf · dated 2026-10-01 · "a cell lit twice counts twice"'));
+  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/code/paper-rule.md'), [
     '"a cell lit twice counts twice" isn\'t in raw/refs/paper.pdf. Quote the file\'s own words, with … where you leave some out',
   ]);
 });
@@ -307,9 +307,9 @@ test('lint checks a quote from a binary against its derived text', async t => {
 test('lint warns once per line that quotes an image as a source', async t => {
   const v = makeVault(t);
   v.write('raw/refs/shot.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
-  v.write('wiki/glim/rules/shot-rule.md', sourceRule('shot', 'raw/refs/shot.png · dated 2026-10-01 · "the tabs sit on top"', 'raw/refs/shot.png · dated 2026-10-01 · "the cards are wide"'));
+  v.write('wiki/glim/code/shot-rule.md', sourceRule('shot', 'raw/refs/shot.png · dated 2026-10-01 · "the tabs sit on top"', 'raw/refs/shot.png · dated 2026-10-01 · "the cards are wide"'));
   const warning = 'an Evidence line quotes raw/refs/shot.png, an image, as a source. What an image shows is a reading: give it basis reading';
-  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/rules/shot-rule.md'), [warning, warning]);
+  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/code/shot-rule.md'), [warning, warning]);
 });
 
 // A file no buffer holds (2 GiB) can't be written in a test, so the read that fails on it is stubbed.
@@ -344,14 +344,14 @@ test('a character cut by the end of the first bytes is not mistaken for a binary
 test('a file too large to read whole is a binary: no text, no derived text, and lint says so', async t => {
   const v = makeVault(t, { presets: ['archive'] });
   v.write('raw/refs/huge.txt', 'the log is long\n');
-  v.write('wiki/glim/rules/huge-rule.md', sourceRule('huge', 'raw/refs/huge.txt · dated 2026-10-01 · "the log is long"'));
+  v.write('wiki/glim/code/huge-rule.md', sourceRule('huge', 'raw/refs/huge.txt · dated 2026-10-01 · "the log is long"'));
   readFails(t, 'huge.txt', 'ERR_FS_FILE_TOO_LARGE');
   const { sourceTexts, quoteTexts } = await v.import('lib/quotes.mjs');
   const { lineCount } = await v.import('lib/sources.mjs');
   assert.equal(sourceTexts('raw/refs/huge.txt'), null);
   assert.deepEqual(quoteTexts('raw/refs/huge.txt'), { why: 'no derived text' });
   assert.equal(lineCount('raw/refs/huge.txt'), null);
-  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/rules/huge-rule.md'), [
+  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/code/huge-rule.md'), [
     '"the log is long" can\'t be checked: raw/refs/huge.txt has no derived text. Run node tools/extract.mjs raw/refs/huge.txt, or save it as UTF-8',
   ]);
 });
@@ -359,9 +359,9 @@ test('a file too large to read whole is a binary: no text, no derived text, and 
 test("a file another program holds open still passes lint's quote check, as a transient failure", async t => {
   const v = makeVault(t, { presets: ['archive'] });
   v.write('raw/refs/busy.txt', 'the log is long\n');
-  v.write('wiki/glim/rules/busy-rule.md', sourceRule('busy', 'raw/refs/busy.txt · dated 2026-10-01 · "the log is long"'));
+  v.write('wiki/glim/code/busy-rule.md', sourceRule('busy', 'raw/refs/busy.txt · dated 2026-10-01 · "the log is long"'));
   readFails(t, 'busy.txt', 'EBUSY');
-  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/rules/busy-rule.md'), []);
+  assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/code/busy-rule.md'), []);
 });
 
 test('quoteTexts hashes a binary through the hash its caller gives it', async t => {

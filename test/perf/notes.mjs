@@ -4,7 +4,7 @@ const TOPICS = ['layout', 'color', 'code', 'tests', 'perf', 'naming', 'errors', 
 const WORDS = ['button', 'padding', 'retry', 'cache', 'schema', 'index', 'deploy', 'docker', 'query', 'tween', 'font', 'color', 'grid', 'layout', 'auth', 'token', 'logger', 'metrics', 'queue', 'worker'];
 const EXTS = ['txt', 'ts', 'tsx', 'py', 'go', 'sql', 'md', 'json'];
 const OTHERS = ['backend', 'infra', 'data'];
-const KINDS = { topic: 'topics', concept: 'concepts', source: 'sources', entity: 'entities', synthesis: 'syntheses' };
+const KINDS = ['topic', 'concept', 'source', 'entity', 'synthesis'];
 const DOMAINS = ['ui', ...OTHERS, 'global'];
 
 const globOf = i => `src/${WORDS[i % WORDS.length]}/**/*.${EXTS[i % EXTS.length]}`;
@@ -24,26 +24,26 @@ export function addNotes(v, from, to) {
     const run = Math.floor(i / 25);
     if (Math.floor(i / 5) % 5 < 3) {
       const always = (i * 0.618) % 1 < 0.03;
-      v.write(`wiki/${domain}/rules/rule-${i}.md`, ruleNote({
+      v.write(`wiki/${domain}/${topic}/rule-${i}.md`, ruleNote({
         domain, topic, always, applies_to: [glob, `**/*.${EXTS[(i + 1) % EXTS.length]}`], keywords: always ? [] : kw,
         doLine: `Rule ${i}: use the ${kw[0]} helper for every ${kw[1]} call in this module.`, notLine: `Inline the ${kw[1]} logic by hand.`,
         because: `Consistency across ${domain}.`, extra: i === 4 ? ['tools: [AskUserQuestion]'] : [],
         evidence: [`- 2026-10-01 · stated · session 1a2b3c4d · "use the ${kw[0]} helper" (a-${String(i).padStart(8, '0')})`],
       }));
     } else {
-      const kind = Object.keys(KINDS)[(i + run) % 5];
+      const kind = KINDS[(i + run) % 5];
       const ref = `raw/refs/ref-${i % 50}.md`;
       const sections = kind === 'source' ? ['## You said', '', "## Agent's reading", '', '## Rules'] : ['## Rules'];
       const body = [
         ...Array.from({ length: 20 }, (_, k) => {
           const j = 25 * run + (k * 7 + i) % 15;
-          return `Paragraph ${k} about ${kw[0]} and ${kw[1]} with a claim.[^${k % 3 + 1}] See [[wiki/${DOMAINS[j % DOMAINS.length]}/rules/rule-${j}|rule]].`;
+          return `Paragraph ${k} about ${kw[0]} and ${kw[1]} with a claim.[^${k % 3 + 1}] See [[wiki/${DOMAINS[j % DOMAINS.length]}/${TOPICS[j % TOPICS.length]}/rule-${j}|rule]].`;
         }),
         '', ...sections, '',
         `[^1]: ${ref} · dated 2026-10-01`, `[^2]: https://example.com/${i}`, `[^3]: raw/refs/ref-${(i + 1) % 50}.md`,
       ];
       const page = { domain, topic, summary: `'Page ${i} on ${kw.join(' and ')}.'`, keywords: kw, applies_to: [glob], body };
-      v.write(`wiki/${domain}/${KINDS[kind]}/${kind === 'source' ? `source-page-${i}` : `page-${i}`}.md`, kind === 'source' ? sourcePage({ ...page, source: ref }) : pageNote({ ...page, kind }));
+      v.write(`wiki/${domain}/${topic}/${kind === 'source' ? `source-page-${i}` : `page-${i}`}.md`, kind === 'source' ? sourcePage({ ...page, source: ref }) : pageNote({ ...page, kind }));
     }
   }
 }

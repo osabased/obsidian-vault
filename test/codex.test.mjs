@@ -11,7 +11,7 @@ const SCHEMAS = path.join(import.meta.dirname, 'fixtures', 'codex', 'schema');
 const EVENTS = { SessionStart: 'session-start', UserPromptSubmit: 'user-prompt-submit', PreToolUse: 'pre-tool-use', SubagentStart: 'subagent-start', Stop: 'stop' };
 const schema = (event, side) => JSON.parse(fs.readFileSync(path.join(SCHEMAS, `${EVENTS[event]}.command.${side}.schema.json`), 'utf8'));
 // The glim preset's topic page links its rules, so the rule points to it.
-const zqLine = v => `- glim/zq-trigger: Do: Set values through a named step. Not: Set a value inline. Because: The user traces values by step name. More: ${v.at('wiki', 'glim', 'topics', 'code.md').replace(/\\/g, '/')}`;
+const zqLine = v => `- glim/zq-trigger: Do: Set values through a named step. Not: Set a value inline. Because: The user traces values by step name. More: ${v.at('wiki', 'glim', 'code', 'code.md').replace(/\\/g, '/')}`;
 const LEAD = 'Rules apply to a file this turn wrote. Re-read the change against them before you stop.';
 
 // The JSON Schema keys the copied schemas use: type, const, enum, required, properties, additionalProperties, $ref into
@@ -161,14 +161,14 @@ test('a move onto a page and an add then update on a page are guarded as the tex
   const sid = sessionId();
   const said = '- 2026-10-01 · session 1a2b3c4d · "the cards breathe"';
   v.write('raw/refs/cards.md', 'Cards.\n');
-  v.write('wiki/glim/sources/source-cards.md', sourcePage({ source: 'raw/refs/cards.md', body: ['## You said', said, '', "## Agent's reading", 'Roomy cards.', '', '## Rules'] }));
-  v.write('wiki/glim/concepts/x.md', pageNote({ kind: 'concept', body: ['Something else entirely.'] }));
+  v.write('wiki/glim/code/source-cards.md', sourcePage({ source: 'raw/refs/cards.md', body: ['## You said', said, '', "## Agent's reading", 'Roomy cards.', '', '## Rules'] }));
+  v.write('wiki/glim/code/x.md', pageNote({ kind: 'concept', body: ['Something else entirely.'] }));
   const edit = ops => hook(v, 'edit', patchCall(sid, v.root, ops));
-  const over = denied(edit([{ update: 'wiki/glim/concepts/x.md', moveTo: 'wiki/glim/sources/source-cards.md', chunks: [{ context: '', lines: ['+more'] }] }])) ?? '';
-  assert.match(over, /This edit removes the user's words or a rule's evidence from wiki\/glim\/sources\/source-cards\.md/);
+  const over = denied(edit([{ update: 'wiki/glim/code/x.md', moveTo: 'wiki/glim/code/source-cards.md', chunks: [{ context: '', lines: ['+more'] }] }])) ?? '';
+  assert.match(over, /This edit removes the user's words or a rule's evidence from wiki\/glim\/code\/source-cards\.md/);
   const page = ['---', 'kind: concept', 'domain: glim', '---', 'Body.'];
-  const claimed = denied(edit([{ add: 'wiki/glim/concepts/n.md', lines: page }, { update: 'wiki/glim/concepts/n.md', chunks: [{ lines: [' domain: glim', '+author: user'] }] }])) ?? '';
-  assert.match(claimed, /wiki\/glim\/concepts\/n\.md would be marked author: user/);
+  const claimed = denied(edit([{ add: 'wiki/glim/code/n.md', lines: page }, { update: 'wiki/glim/code/n.md', chunks: [{ lines: [' domain: glim', '+author: user'] }] }])) ?? '';
+  assert.match(claimed, /wiki\/glim\/code\/n\.md would be marked author: user/);
 });
 
 test("after() on wiki notes: dropping the user's words is refused, notes under ## Agent notes pass, and an unfound chunk refuses a user's page", t => {
@@ -176,16 +176,16 @@ test("after() on wiki notes: dropping the user's words is refused, notes under #
   const sid = sessionId();
   const said = '- 2026-10-01 · session 1a2b3c4d · "the cards breathe"';
   v.write('raw/refs/cards.md', 'Cards.\n');
-  v.write('wiki/glim/sources/source-cards.md', sourcePage({ source: 'raw/refs/cards.md', body: ['## You said', said, '', "## Agent's reading", 'Roomy cards.', '', '## Rules'] }));
-  v.write('wiki/glim/concepts/mine.md', pageNote({ kind: 'concept', extra: ['author: user'], body: ['My words.', '', '## Agent notes', '- first note'] }));
+  v.write('wiki/glim/code/source-cards.md', sourcePage({ source: 'raw/refs/cards.md', body: ['## You said', said, '', "## Agent's reading", 'Roomy cards.', '', '## Rules'] }));
+  v.write('wiki/glim/code/mine.md', pageNote({ kind: 'concept', extra: ['author: user'], body: ['My words.', '', '## Agent notes', '- first note'] }));
   const edit = ops => hook(v, 'edit', patchCall(sid, v.root, ops));
-  const dropped = denied(edit([{ update: 'wiki/glim/sources/source-cards.md', chunks: [{ context: '## You said', lines: [`-${said}`] }] }])) ?? '';
-  assert.match(dropped, /This edit removes the user's words or a rule's evidence from wiki\/glim\/sources\/source-cards\.md/);
-  assert.equal(edit([{ update: 'wiki/glim/concepts/mine.md', chunks: [{ context: '## Agent notes', lines: [' - first note', '+- second note'] }] }]), null);
-  const unfound = denied(edit([{ update: 'wiki/glim/concepts/mine.md', chunks: [{ lines: ['-not in the page', '+x'] }] }])) ?? '';
-  assert.match(unfound, /wiki\/glim\/concepts\/mine\.md is the user's own writing/);
-  const deleted = denied(edit([{ delete: 'wiki/glim/concepts/mine.md' }])) ?? '';
-  assert.match(deleted, /wiki\/glim\/concepts\/mine\.md is the user's own writing/, 'a delete leaves the page empty');
+  const dropped = denied(edit([{ update: 'wiki/glim/code/source-cards.md', chunks: [{ context: '## You said', lines: [`-${said}`] }] }])) ?? '';
+  assert.match(dropped, /This edit removes the user's words or a rule's evidence from wiki\/glim\/code\/source-cards\.md/);
+  assert.equal(edit([{ update: 'wiki/glim/code/mine.md', chunks: [{ context: '## Agent notes', lines: [' - first note', '+- second note'] }] }]), null);
+  const unfound = denied(edit([{ update: 'wiki/glim/code/mine.md', chunks: [{ lines: ['-not in the page', '+x'] }] }])) ?? '';
+  assert.match(unfound, /wiki\/glim\/code\/mine\.md is the user's own writing/);
+  const deleted = denied(edit([{ delete: 'wiki/glim/code/mine.md' }])) ?? '';
+  assert.match(deleted, /wiki\/glim\/code\/mine\.md is the user's own writing/, 'a delete leaves the page empty');
 });
 
 test('Stop continues the turn with decision block, and the continuation is neither a turn nor the user\'s words', async t => {
@@ -249,19 +249,19 @@ test('two Codex sessions whose ids share their first 8 characters keep their own
     const out = v.propose(sid, r);
     assert.equal(out.code, 0, out.stderr);
   }
-  assert.match(v.read('wiki/glim/rules/roomy-cards.md'), /· session aaaa0001 · "keep the cards roomy"/);
-  assert.match(v.read('wiki/glim/rules/tight-tabs.md'), /· session bbbb0002 · "keep the tabs tight"/);
+  assert.match(v.read('wiki/glim/roomy-cards/roomy-cards.md'), /· session aaaa0001 · "keep the cards roomy"/);
+  assert.match(v.read('wiki/glim/tight-tabs/tight-tabs.md'), /· session bbbb0002 · "keep the tabs tight"/);
   assert.deepEqual(fs.readdirSync(v.at('raw', 'inbox')).map(f => f.slice(11)).filter(f => /^(aaaa|bbbb|019a)/.test(f)).sort(), ['aaaa0001.jsonl', 'bbbb0002.jsonl']);
   const { transcriptFor } = await v.import('lib/sessions.mjs');
   assert.deepEqual([transcriptFor('aaaa0001')?.session, transcriptFor('bbbb0002')?.session, transcriptFor('019a0fb1')], [a, b, null]);
   v.write('raw/refs/cards.md', 'Cards.\n');
-  v.write('wiki/glim/sources/source-cards.md', sourcePage({ source: 'raw/refs/cards.md', body: ['## You said', `- 2026-10-01 · session aaaa0001 · "${said[a]}"`, `- 2026-10-01 · session bbbb0002 · "${said[a]}"`, '', "## Agent's reading", '', '## Rules'] }));
+  v.write('wiki/glim/code/source-cards.md', sourcePage({ source: 'raw/refs/cards.md', body: ['## You said', `- 2026-10-01 · session aaaa0001 · "${said[a]}"`, `- 2026-10-01 · session bbbb0002 · "${said[a]}"`, '', "## Agent's reading", '', '## Rules'] }));
   const quotes = async () => (await v.import('lib/lint.mjs')).lint().filter(f => /isn't in|can't be checked/.test(f.msg)).map(f => `${f.file}: ${f.msg}`);
-  assert.deepEqual(await quotes(), [`wiki/glim/sources/source-cards.md: "${said[a]}" isn't in what the user typed in session bbbb0002. Quote their exact words, with … where you leave some out`]);
-  const id = v.read('wiki/glim/rules/tight-tabs.md').match(/\((a-[0-9a-f]{8})\)/)[1];
-  v.write('wiki/glim/rules/borrowed.md', ruleNote({ keywords: ['borrow'], evidence: [`- 2026-10-02 · stated · session aaaa0001 · "${said[b]}" (${id})`] }));
+  assert.deepEqual(await quotes(), [`wiki/glim/code/source-cards.md: "${said[a]}" isn't in what the user typed in session bbbb0002. Quote their exact words, with … where you leave some out`]);
+  const id = v.read('wiki/glim/tight-tabs/tight-tabs.md').match(/\((a-[0-9a-f]{8})\)/)[1];
+  v.write('wiki/glim/code/borrowed.md', ruleNote({ keywords: ['borrow'], evidence: [`- 2026-10-02 · stated · session aaaa0001 · "${said[b]}" (${id})`] }));
   for (const sid of [a, b]) fs.rmSync(v.at('.transcripts', `rollout-2026-11-01T00-00-00-${sid}.jsonl`));
-  assert.deepEqual((await quotes()).filter(q => q.startsWith('wiki/glim/rules/')), [`wiki/glim/rules/borrowed.md: "${said[b]}" isn't in what row ${id} recorded for session aaaa0001: it was recorded in session bbbb0002`]);
+  assert.deepEqual((await quotes()).filter(q => q.startsWith('wiki/glim/code/')), [`wiki/glim/code/borrowed.md: "${said[b]}" isn't in what row ${id} recorded for session aaaa0001: it was recorded in session bbbb0002`]);
 });
 
 test('SessionStart source maps to the reason, an unknown one read as new', async t => {
@@ -380,7 +380,7 @@ test('every codexInput payload, and every output the adapter writes, fits the co
 test('a Codex rule on an MCP tool is refused once, and a tool Codex never sends the hook gives no event', async t => {
   const v = codexVault(t);
   const sid = sessionId();
-  v.write('wiki/glim/rules/mcp-rule.md', ruleNote({ topic: 'layout', extra: ['tools:', "  - 'mcp__fixture__ask'"], doLine: 'Ask with options.' }));
+  v.write('wiki/glim/layout/mcp-rule.md', ruleNote({ topic: 'layout', extra: ['tools:', "  - 'mcp__fixture__ask'"], doLine: 'Ask with options.' }));
   const call = tool => hook(v, 'edit', codexInput('PreToolUse', { session_id: sid, cwd: v.project, tool_name: tool, tool_input: { q: 'which?' } }));
   assert.match(denied(call('mcp__fixture__ask')) ?? '', /glim\/mcp-rule: Do: Ask with options\./);
   assert.equal(call('mcp__fixture__ask'), null);

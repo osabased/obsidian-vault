@@ -45,7 +45,7 @@ test('with no proposals setting, a project session writes a proposed rule at onc
   const r = v.propose(sid, rule());
   assert.equal(r.code, 0, r.stderr);
   assert.equal(offerOf(r.stdout), null);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('in ask, keep with the call the user allowed lets the rule through, and the row says the prompt agreed', t => {
@@ -54,7 +54,7 @@ test('in ask, keep with the call the user allowed lets the rule through, and the
   const o = offered(v.propose(sid, rule()));
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
   const [row] = inboxRows(v);
   assert.equal(row.consent, 'prompt');
   assert.ok(!Object.hasOwn(row, 'approved'));
@@ -70,7 +70,7 @@ test('in ask, approved is no field, and a session with no transcript is offered 
   const bare = started(v, null);
   const o = offered(v.propose(bare.sid, failed()));
   assert.equal(keepAllowed(v, bare.sid, o.id, o.text).code, 0);
-  assert.ok(v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('off reads as capture manual: a project session hears so, and propose.mjs refuses a rule, asked for or not, showing none', t => {
@@ -82,7 +82,7 @@ test('off reads as capture manual: a project session hears so, and propose.mjs r
     assert.match(r.stderr, /capture is manual for glim/);
     assert.doesNotMatch(r.stderr, /Do: Name widgets/);
   }
-  assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(!v.exists('wiki/glim/code/tidy-names.md'));
 });
 
 test('a domain sets its own mode over the top-level one, and global takes the top-level one', t => {
@@ -95,17 +95,17 @@ test('a domain sets its own mode over the top-level one, and global takes the to
     do: 'Call gizmos plainly.', not: 'Dress gizmo names up.', keywords: ['gizmoz'],
   }));
   offered(g);
-  assert.ok(!v.exists('wiki/global/rules/plain-gizmos.md'));
+  assert.ok(!v.exists('wiki/global/code/plain-gizmos.md'));
 });
 
 test('in ask, adding evidence to a rule through repeats is offered too', t => {
   const v = vaultIn(t, 'ask');
-  v.write('wiki/glim/rules/name-widgets.md', ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
-  const before = v.read('wiki/glim/rules/name-widgets.md');
+  v.write('wiki/glim/code/name-widgets.md', ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
+  const before = v.read('wiki/glim/code/name-widgets.md');
   const { sid } = started(v, ['call them by their screen']);
   const o = offered(v.propose(sid, rule({ repeats: 'glim/name-widgets' })));
   assert.match(o.text, /^\*\*Back this rule again\?\*\* glim\/name-widgets: /);
-  assert.equal(v.read('wiki/glim/rules/name-widgets.md'), before);
+  assert.equal(v.read('wiki/glim/code/name-widgets.md'), before);
 });
 
 test('a session in the vault folder follows the setting: corrections writes a rule at once, ask and off offer it without asked', t => {
@@ -114,15 +114,15 @@ test('a session in the vault folder follows the setting: corrections writes a ru
   const w = fresh.propose(at.sid, rule());
   assert.equal(w.code, 0, w.stderr);
   assert.equal(offerOf(w.stdout), null, w.stdout);
-  assert.ok(fresh.exists('wiki/glim/rules/tidy-names.md'));
+  assert.ok(fresh.exists('wiki/glim/code/tidy-names.md'));
   for (const mode of ['ask', 'off']) {
     const v = vaultIn(t, mode);
     const { sid } = started(v, ['call them by their screen'], { cwd: v.root });
     const o = offered(v.propose(sid, rule()));
-    assert.ok(!v.exists('wiki/glim/rules/tidy-names.md'), mode);
+    assert.ok(!v.exists('wiki/glim/code/tidy-names.md'), mode);
     const k = keepAllowed(v, sid, o.id, o.text);
     assert.equal(k.code, 0, k.stderr);
-    assert.ok(v.exists('wiki/glim/rules/tidy-names.md'), mode);
+    assert.ok(v.exists('wiki/glim/code/tidy-names.md'), mode);
   }
 });
 

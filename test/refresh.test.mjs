@@ -158,7 +158,7 @@ test('a git check that finds the cited text again after a revert writes no copy'
   const repo = gitRepo(t, { 'docs/a.md': 'Alpha.\n' });
   const v = makeVault(t);
   saved(v, 'raw/refs/a.md', { repo: repo.dir, path: 'docs/a.md', commit: repo.commit, fetched: '2026-10-01' }, 'Alpha.\n');
-  v.write('wiki/glim/rules/alpha-fact.md', knowledgeRule('glim', 'raw/refs/a.md', 'Alpha'));
+  v.write('wiki/glim/code/alpha-fact.md', knowledgeRule('glim', 'raw/refs/a.md', 'Alpha'));
   repo.change({ 'docs/a.md': 'Alpha, briefly.\n' });
   const back = repo.change({ 'docs/a.md': 'Alpha.\n' });
   const before = filesUnder(v, 'raw');
@@ -255,7 +255,7 @@ test('a source saved with no sha256 gets a baseline copy, which marks nothing un
   const v = makeVault(t);
   const url = server.url('/notes');
   saved(v, 'raw/refs/notes.md', { url, fetched: '2026-10-01' }, 'Old text.\n');
-  v.write('wiki/glim/rules/notes-fact.md', knowledgeRule('glim', 'raw/refs/notes.md', 'Old text'));
+  v.write('wiki/glim/code/notes-fact.md', knowledgeRule('glim', 'raw/refs/notes.md', 'Old text'));
   let r = await refresh(v);
   const base = `raw/refs/notes.${sha256('Served text.\n').slice(0, 8)}.md`;
   assert.ok(lines(r).includes(`baseline ${url}: ${base}`), r.stdout);
@@ -282,7 +282,7 @@ test('a web page served again with only its markup changed is unchanged, and one
   const v = makeVault(t);
   const url = server.url('/sbd');
   saved(v, 'raw/refs/sbd.md', { url, fetched: '2026-10-01', sha256: sha256(first) }, first);
-  v.write('wiki/glim/rules/sbd-fact.md', knowledgeRule('glim', 'raw/refs/sbd.md', 'preserve options'));
+  v.write('wiki/glim/code/sbd-fact.md', knowledgeRule('glim', 'raw/refs/sbd.md', 'preserve options'));
   const before = filesUnder(v, 'raw');
   let r = await refresh(v);
   assert.ok(lines(r).includes(`unchanged ${url} (same text)`), r.stdout);
@@ -336,7 +336,7 @@ test("a doc set's changed manifest gets a copy, and its line counts the links an
   const v = makeVault(t);
   saved(v, 'raw/refs/docs/llms.txt', { url: server.url('/llms.txt'), fetched: '2026-10-01', sha256: sha256(old) }, old);
   saved(v, 'raw/refs/docs/one.md', { url: page('one.md'), fetched: '2026-10-01', sha256: sha256('Page one.\n') }, 'Page one.\n');
-  v.write('wiki/glim/rules/page-one.md', knowledgeRule('glim', 'raw/refs/docs/one.md', 'Page one'));
+  v.write('wiki/glim/code/page-one.md', knowledgeRule('glim', 'raw/refs/docs/one.md', 'Page one'));
   const r = await refresh(v);
   const copy = `llms.${sha256(now).slice(0, 8)}.txt`;
   assert.ok(lines(r).includes(`changed raw/refs/docs: ${copy}, 1 link added, 1 removed; cited pages no longer listed: one.md`), r.stdout);
@@ -353,7 +353,7 @@ test('review status names a source page in another domain whose source is a late
   const v = makeVault(t, { presets: ['almanac'], sources: { url: server.url('/ledger'), repo: repo.dir, commit: repo.commit } });
   const r = await refresh(v);
   const copy = lines(r).find(l => l.startsWith('changed ')).split(': ').at(-1);
-  v.write('wiki/glim/sources/source-ledger-news.md', sourcePage({ domain: 'glim', topic: 'layout', summary: "'What the newer guide says.'", source: copy }));
+  v.write('wiki/glim/layout/source-ledger-news.md', sourcePage({ domain: 'glim', topic: 'layout', summary: "'What the newer guide says.'", source: copy }));
   const newer = sectionOf(v.run('review.mjs', ['status'], { cwd: v.projects.almanac }).stdout, 'Knowledge rules a newer source on their topic may override') ?? [];
   assert.match(newer.join('\n'), /^- almanac\/ledger-v2, as of \d{4}-\d\d-\d\d: glim\/source-ledger-news \(a later copy\)$/m);
   assert.match(newer.join('\n'), /^- almanac\/ledger-v3, as of \d{4}-\d\d-\d\d: glim\/source-ledger-news \(a later copy\)$/m);
@@ -382,7 +382,7 @@ test("a domain's knowledge settings override the vault's, and a check that goes 
   const server = await serve(t, { '/ledger': { body: LEDGER_GUIDE, etag: '"ledger-1"' } });
   const repo = gitRepo(t, { 'docs/ledger.md': 'openLedger returns the ledger it opened.\n' });
   const sources = { url: server.url('/ledger'), repo: repo.dir, commit: repo.commit };
-  const stale = v => v.run('lint.mjs').stdout.split('\n').filter(l => l.startsWith('warn wiki/almanac/rules/ledger-v2.md') && /days (?:old|ago)/.test(l));
+  const stale = v => v.run('lint.mjs').stdout.split('\n').filter(l => l.startsWith('warn wiki/almanac/ledger/ledger-v2.md') && /days (?:old|ago)/.test(l));
   const strict = makeVault(t, { presets: ['almanac'], sources, config: { knowledge: { staleAfterDays: 10 } } });
   assert.equal(stale(strict).length, 1, 'a rule 30 days past as_of with staleAfterDays 10 has no age warning');
   assert.match(stale(strict)[0], /as_of is 30 days old/);

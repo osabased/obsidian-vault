@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {
   vaultPath, vaultRel, changesFile, changeRows, today, appendJsonl, appendLog, newId, plainText, plainLayout, restore, writeText, writeSettled,
-  removeFile, readJsonSafe, writeJson, statePath, withLock, clock, LOCAL_CONFIG, reloadConfig,
+  rewriteText, removeFile, readJsonSafe, writeJson, statePath, withLock, clock, LOCAL_CONFIG, reloadConfig,
 } from './vault.mjs';
 import { refuse } from './input.mjs';
 import { deleteIn } from './json.mjs';
@@ -55,6 +55,15 @@ export function undoneAsLeft(kind, key) {
   const rows = changeRows();
   const undone = undoneIds(rows);
   return rows.findLast(r => undone.has(r.id) && r.kind === kind && r.key === key && r.files.every(f => readOrNull(vaultPath(...f.rel.split('/'))) === f.before))?.id ?? null;
+}
+
+// The notes lint --fix moved away that the user moved back by undo, while each still holds what the undo put back, so
+// the next lint --fix leaves them where the user wants them.
+export function undoneMoves() {
+  const rows = changeRows();
+  const undone = undoneIds(rows);
+  return new Set(rows.filter(r => r.kind === 'fix' && undone.has(r.id))
+    .flatMap(r => r.files.filter(f => f.before !== null && f.after === null && readOrNull(vaultPath(...f.rel.split('/'))) === f.before).map(f => f.rel)));
 }
 
 // A contradiction upkeep found between notes, which it never fixes: a row with no files that changes.md lists until the
@@ -131,10 +140,12 @@ function withoutDomain(f, name) {
   return deleteIn(raw, ['domains', name]);
 }
 
-// Every file must still hold what the change wrote, but for a domain's entry in vault.local.json, which is taken out alone, so an undo never loses an edit made since. A file the change made
-// is removed; the rest get their text back in the layout the file has now.
+// Every file must still hold what the change wrote, but for a domain's entry in vault.local.json, which is taken out alone,
+// so an undo never loses an edit made since. A file the change made is removed; the rest get their text back in the
+// layout the file has now, or, for a note the change moved away, in the layout and day of the file it moved to.
+// vault.local.json is read and written under config.lock, which set-mode and add-domain write it under.
 export function undoChange(id, { sid, name }) {
-  return withLock(statePath('propose.lock'), () => withLock(LOCK(), () => {
+  return withLock(statePath('propose.lock'), () => withLock(LOCK(), () => withLock(statePath('config.lock'), () => {
     const rows = changeRows();
     const row = rows.find(r => r.id === id && !r.undoes);
     if (!row) refuse(`there's no change \`${id}\` in raw/changes/.`);
@@ -146,7 +157,10 @@ export function undoChange(id, { sid, name }) {
       f.without = row.kind === 'domain' ? withoutDomain(f, row.key) : null;
       if (f.without === null) refuse(`${f.rel} changed since \`${id}\`, so undoing it would lose the newer text. Leave it, or change it back by hand.`);
     }
-    for (const f of now) {
+    const base = rel => rel.slice(rel.lastIndexOf('/') + 1);
+    const movedTo = f => now.find(g => g.before === null && base(g.rel) === base(f.rel) && fs.existsSync(g.abs));
+    // A file the change made goes last, so a note moved back can still take its layout and day from it.
+    for (const f of [...now.filter(g => g.before !== null || g.without), ...now.filter(g => g.before === null && !g.without)]) {
       if (f.without) {
         writeText(f.abs, f.without);
         continue;
@@ -157,6 +171,11 @@ export function undoChange(id, { sid, name }) {
       }
       let raw = null;
       try { raw = fs.readFileSync(f.abs, 'utf8'); } catch {}
+      const to = raw === null ? movedTo(f) : null;
+      if (to) {
+        rewriteText(f.abs, restore(f.before, plainLayout(fs.readFileSync(to.abs, 'utf8'))), to.abs);
+        continue;
+      }
       const text = restore(f.before, raw === null ? { eol: '\n', bom: false } : plainLayout(raw));
       (f.rel.startsWith('wiki/') ? writeSettled : writeText)(f.abs, text);
     }
@@ -165,7 +184,7 @@ export function undoChange(id, { sid, name }) {
     appendLog([`undid ${id} (${VERB[row.kind] ?? row.kind} ${row.key}) · session ${name}`]);
     writeChanges();
     return { row, files: now.map(f => f.rel) };
-  }));
+  })));
 }
 
 export const changeCount = () => {

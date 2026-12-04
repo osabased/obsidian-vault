@@ -118,8 +118,8 @@ test('log: JSON that does not name one operation, or names a wrong page, logs no
 
 test('search: JSON prints what the argv form prints, with every option', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/zebra-stripes.md', ruleNote({ keywords: ['zebra'], doLine: 'Paint zebra.' }));
-  v.write('wiki/glim/concepts/zebra.md', page({ kind: 'concept', keywords: ['zebra'], summary: "'Zebra stripes.'" }));
+  v.write('wiki/glim/code/zebra-stripes.md', ruleNote({ keywords: ['zebra'], doLine: 'Paint zebra.' }));
+  v.write('wiki/glim/code/zebra.md', page({ kind: 'concept', keywords: ['zebra'], summary: "'Zebra stripes.'" }));
   v.write('raw/refs/zebra-notes.md', 'Zebra notes on stripes.\n');
   const cases = [
     [['zebra'], { words: 'zebra' }],

@@ -19,8 +19,8 @@ function hookIn(root, name, input, env = {}) {
 
 test('6.6d: on a fresh clone with an empty .state/, every committed note applies at once', t => {
   const v = makeVault(t, { presets: ['glim'] });
-  v.write('wiki/glim/concepts/quartz.md', pageNote({ kind: 'concept', keywords: ['quartz'] }));
-  v.write('wiki/glim/topics/layout.md', pageNote({ topic: 'layout', keywords: ['prism'] }));
+  v.write('wiki/glim/code/quartz.md', pageNote({ kind: 'concept', keywords: ['quartz'] }));
+  v.write('wiki/glim/layout/layout.md', pageNote({ topic: 'layout', keywords: ['prism'] }));
   v.checkout();
   const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-clone-'));
   t.after(() => fs.rmSync(clone, { recursive: true, force: true }));
@@ -41,7 +41,7 @@ test('6.6d: on a fresh clone with an empty .state/, every committed note applies
 
 test('6.6d: a note dated in the future is delivered once its text has held for settleSeconds, and lint warns on it', async t => {
   const v = makeVault(t, { presets: ['glim'], config: { delivery: { settleSeconds: 1 } } });
-  const rel = 'wiki/glim/rules/keyword-rule.md';
+  const rel = 'wiki/glim/code/keyword-rule.md';
   v.write(rel, v.read(rel), { saved: new Date(Date.now() + 86400e3) });
   const sid = sessionId();
   v.startSession(sid);
@@ -53,9 +53,9 @@ test('6.6d: a note dated in the future is delivered once its text has held for s
 
 test('a note saved again with new text waits for settleSeconds, however old its last text was', async t => {
   const v = makeVault(t, { config: { delivery: { settleSeconds: 1 } } });
-  v.write('wiki/glim/rules/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Mind the zebra.' }));
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Mind the zebra.' }));
   assert.match(context(prompt(v, sessionId(), 'the zebra')), /Mind the zebra\./);
-  v.write('wiki/glim/rules/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Feed the zebra.' }), { settled: false });
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Feed the zebra.' }), { settled: false });
   assert.equal(prompt(v, sessionId(), 'the zebra'), null);
   await sleep(1500);
   assert.match(context(prompt(v, sessionId(), 'the zebra')), /Feed the zebra\./);
@@ -63,9 +63,9 @@ test('a note saved again with new text waits for settleSeconds, however old its 
 
 test("the hooks walk only the session's domains and wiki/global/", t => {
   const v = makeVault(t, { domains: { other: { title: 'Other', markers: ['other.project'] } } });
-  v.write('wiki/glim/rules/gate.md', ruleNote({ applies_to: ['src/**'] }));
-  v.write('wiki/global/rules/word.md', ruleNote({ domain: 'global', keywords: ['zebra'] }));
-  v.write('wiki/other/rules/far.md', ruleNote({ domain: 'other', applies_to: ['**'] }));
+  v.write('wiki/glim/code/gate.md', ruleNote({ applies_to: ['src/**'] }));
+  v.write('wiki/global/code/word.md', ruleNote({ domain: 'global', keywords: ['zebra'] }));
+  v.write('wiki/other/code/far.md', ruleNote({ domain: 'other', applies_to: ['**'] }));
   const cached = () => (fs.existsSync(v.at('.state', 'cache')) ? fs.readdirSync(v.at('.state', 'cache')).sort() : []);
   assert.ok(denied(edit(v, sessionId(), 'src/a.txt')));
   const sid = sessionId();
@@ -80,24 +80,24 @@ test("the hooks walk only the session's domains and wiki/global/", t => {
 
 test('session start builds only when a note changed since the last build', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Mind the zebra.' }));
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Mind the zebra.' }));
   v.startSession(sessionId());
   assert.match(v.read('index.md'), /Mind the zebra|glim\/word|word/);
   fs.rmSync(v.at('index.md'));
   v.startSession(sessionId());
   assert.ok(!v.exists('index.md'), 'nothing changed, so nothing was built');
-  v.write('wiki/glim/rules/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Feed the zebra.' }));
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Feed the zebra.' }));
   v.startSession(sessionId());
   assert.ok(v.exists('index.md'), 'a changed note builds again');
   fs.rmSync(v.at('index.md'));
-  fs.rmSync(v.at('wiki', 'glim', 'rules', 'word.md'));
+  fs.rmSync(v.at('wiki', 'glim', 'code', 'word.md'));
   v.startSession(sessionId());
   assert.ok(v.exists('index.md'), 'a deleted note builds again');
 });
 
 test('a hook past its deadline stops and logs why', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/gate.md', ruleNote({ applies_to: ['src/**'] }));
+  v.write('wiki/glim/code/gate.md', ruleNote({ applies_to: ['src/**'] }));
   const r = v.run('hooks/edit.mjs', [], {
     input: { session_id: sessionId(), cwd: v.project, hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(v.project, 'src', 'a.txt'), old_string: 'a', new_string: 'b' } },
     cwd: v.project, env: { VAULT_HOOK_TIMEOUT: '0.001' },
@@ -149,7 +149,7 @@ test('guarded rethrows a deadline error, and git stops at the time left', async 
 
 test('a domain named built keeps its cache apart from the build record', t => {
   const v = makeVault(t, { domain: 'built' });
-  v.write('wiki/built/rules/word.md', ruleNote({ domain: 'built', keywords: ['zebra'] }));
+  v.write('wiki/built/code/word.md', ruleNote({ domain: 'built', keywords: ['zebra'] }));
   v.startSession(sessionId());
   fs.rmSync(v.at('index.md'));
   v.startSession(sessionId());
@@ -159,7 +159,7 @@ test('a domain named built keeps its cache apart from the build record', t => {
 test('a domain folder stored NFD is walked by its NFC name in vault.config.json', async t => {
   const name = 'café';
   const v = makeVault(t, { domain: name });
-  v.write(`wiki/${name.normalize('NFD')}/rules/word.md`, ruleNote({ domain: name, keywords: ['zebra'] }));
+  v.write(`wiki/${name.normalize('NFD')}/code/word.md`, ruleNote({ domain: name, keywords: ['zebra'] }));
   const { loadNotes } = await v.import('lib/rules.mjs');
   assert.deepEqual(loadNotes([name]).map(n => n.key), [`${name}/word`]);
   assert.deepEqual(loadNotes().map(n => n.key), [`${name}/word`]);
@@ -168,7 +168,7 @@ test('a domain folder stored NFD is walked by its NFC name in vault.config.json'
 
 test('a note dated in the future is read once, not on every call', async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/word.md', ruleNote({ keywords: ['zebra'] }), { saved: new Date(Date.now() + 3600e3) });
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'] }), { saved: new Date(Date.now() + 3600e3) });
   const { loadNotes } = await v.import('lib/rules.mjs');
   loadNotes();
   const before = v.read('.state/cache/glim.json');
@@ -179,8 +179,8 @@ test('a note dated in the future is read once, not on every call', async t => {
 
 test('a cache that cannot be written leaves the hooks working, and is logged once', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/gate.md', ruleNote({ applies_to: ['src/**'], doLine: 'Gate it.' }));
-  v.write('wiki/global/rules/word.md', ruleNote({ domain: 'global', keywords: ['zebra'] }));
+  v.write('wiki/glim/code/gate.md', ruleNote({ applies_to: ['src/**'], doLine: 'Gate it.' }));
+  v.write('wiki/global/code/word.md', ruleNote({ domain: 'global', keywords: ['zebra'] }));
   for (const b of ['glim', 'global']) fs.mkdirSync(v.at('.state', 'cache', `${b}.json`), { recursive: true });
   const r = v.run('hooks/edit.mjs', [], {
     input: { session_id: sessionId(), cwd: v.project, hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(v.project, 'src', 'a.txt'), old_string: 'a', new_string: 'b' } },
@@ -193,13 +193,13 @@ test('a cache that cannot be written leaves the hooks working, and is logged onc
 
 test('a note that cannot be read for a moment keeps its last entry, and a note never read fails the call', async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/a.md', ruleNote({ keywords: ['x'], doLine: 'Do a.' }));
-  v.write('wiki/glim/rules/b.md', ruleNote({ keywords: ['y'], doLine: 'Do b.' }));
+  v.write('wiki/glim/code/a.md', ruleNote({ keywords: ['x'], doLine: 'Do a.' }));
+  v.write('wiki/glim/code/b.md', ruleNote({ keywords: ['y'], doLine: 'Do b.' }));
   const { loadNotes } = await v.import('lib/rules.mjs');
   const seen = loadNotes().find(n => n.key === 'glim/b').seen;
   const halfHourAgo = new Date(Date.now() - 1800e3);
-  fs.utimesSync(v.at('wiki', 'glim', 'rules', 'b.md'), halfHourAgo, halfHourAgo);
-  v.write('wiki/glim/rules/c.md', ruleNote({ keywords: ['z'], doLine: 'Do c.' }));
+  fs.utimesSync(v.at('wiki', 'glim', 'code', 'b.md'), halfHourAgo, halfHourAgo);
+  v.write('wiki/glim/code/c.md', ruleNote({ keywords: ['z'], doLine: 'Do c.' }));
   const read = fs.readFileSync;
   const busy = new Set(['b.md', 'c.md']);
   t.mock.method(fs, 'readFileSync', function (p, ...rest) {
@@ -216,7 +216,7 @@ test('a note that cannot be read for a moment keeps its last entry, and a note n
 test('loadNotesAsync gives the notes loadNotes does, for some domains and for all', async t => {
   const v = makeVault(t);
   v.write('wiki/glim/a.md', pageNote({ topic: 'layout' }));
-  v.write('wiki/glim/rules/b.md', ruleNote({ keywords: ['y'], doLine: 'Do b.' }), { settled: false });
+  v.write('wiki/glim/code/b.md', ruleNote({ keywords: ['y'], doLine: 'Do b.' }), { settled: false });
   v.write('wiki/global/c.md', pageNote({}));
   const { loadNotes, loadNotesAsync } = await v.import('lib/rules.mjs');
   for (const domains of [['glim'], null, ['glim', 'absent', 'global']]) {
@@ -227,7 +227,7 @@ test('loadNotesAsync gives the notes loadNotes does, for some domains and for al
 
 test('a walk stopped at the deadline keeps the notes it read', async t => {
   const v = makeVault(t);
-  for (let i = 0; i < 5; i++) v.write(`wiki/glim/rules/r${i}.md`, ruleNote({ keywords: [`k${i}`], doLine: `Do ${i}.` }));
+  for (let i = 0; i < 5; i++) v.write(`wiki/glim/code/r${i}.md`, ruleNote({ keywords: [`k${i}`], doLine: `Do ${i}.` }));
   const { cachedNotes } = await v.import('lib/cache.mjs');
   const { armDeadline } = await v.import('lib/deadline.mjs');
   const given = process.env.VAULT_HOOK_TIMEOUT;
@@ -242,7 +242,7 @@ test('a walk stopped at the deadline keeps the notes it read', async t => {
 
 test('a change to cache.mjs reads every note again', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/word.md', ruleNote({ keywords: ['zebra'] }));
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'] }));
   const stamp = () => JSON.parse(v.read('.state/cache/glim.json')).stamp;
   prompt(v, sessionId(), 'the zebra');
   const before = stamp();
@@ -253,7 +253,7 @@ test('a change to cache.mjs reads every note again', t => {
 
 test('session start builds when vault.config.json changed, and not after another tool built', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/word.md', ruleNote({ keywords: ['zebra'] }));
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'] }));
   v.startSession(sessionId());
   const cfg = JSON.parse(v.read('vault.config.json'));
   cfg.domains.glim.title = 'Renamed';
@@ -263,7 +263,7 @@ test('session start builds when vault.config.json changed, and not after another
   const check = v.run('build.mjs', ['--check']);
   assert.equal(check.code, 0, check.stdout + check.stderr);
 
-  v.write('wiki/glim/rules/other.md', ruleNote({ keywords: ['okapi'], doLine: 'Mind the okapi.' }));
+  v.write('wiki/glim/code/other.md', ruleNote({ keywords: ['okapi'], doLine: 'Mind the okapi.' }));
   assert.equal(v.run('build.mjs').code, 0);
   fs.rmSync(v.at('index.md'));
   v.startSession(sessionId());
@@ -272,7 +272,7 @@ test('session start builds when vault.config.json changed, and not after another
 
 test('a build waits for one already running, and session start skips its build rather than wait long', async t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/word.md', ruleNote({ keywords: ['zebra'] }));
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'] }));
   fs.mkdirSync(v.at('.state'), { recursive: true });
   fs.writeFileSync(v.at('.state', 'build.lock'), `${process.pid}:0123456789ab`);
   const { build } = await v.import('lib/build.mjs');

@@ -16,19 +16,25 @@ export const KEY_RE = /^[\p{Ll}\p{Lm}\p{Lo}\p{Nd}\p{M}-]+\/[\p{Ll}\p{Lm}\p{Lo}\p
 const PREFERENCE_BASES = ['stated', 'inferred', 'pick', 'reading'];
 export const BASES = { taste: PREFERENCE_BASES, practice: PREFERENCE_BASES, knowledge: ['stated', 'failure', 'source'] };
 export const RULE_KINDS = Object.keys(BASES);
-export const PAGE_WHERE = 'page must be a page under wiki/, like wiki/<domain>/<folder>/<slug>.md.';
-export const rulePath = key => `wiki/${key.replace('/', '/rules/')}.md`;
+export const PAGE_WHERE = 'page must be a page under wiki/, like wiki/<domain>/<topic>/<slug>.md.';
 export const PAGE_KINDS = ['topic', 'concept', 'entity', 'synthesis', 'source'];
-const FOLDERS = { topic: 'topics', concept: 'concepts', entity: 'entities', synthesis: 'syntheses', source: 'sources' };
-// The folder of its domain a note's type and kind put it in, or null for a page with no kind lint knows.
-export const kindFolder = n => (n.type === 'rule' ? 'rules' : n.type === 'page' ? FOLDERS[n.kind] ?? null : null);
+// A note sits in its domain's folder for its topic, and one with no topic in general/.
+const topicFolder = topic => normTopic(topic) || 'general';
+// The folder a note goes in, or null for a file that is neither a rule nor a page.
+export const noteFolder = n => (n.type === 'rule' || n.type === 'page' ? topicFolder(n.topic) : null);
+export const rulePath = (key, topic) => `wiki/${key.replace('/', `/${topicFolder(topic)}/`)}.md`;
 export const joinList = (xs, word) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${word} ${xs.at(-1)}`);
 export const wrongBasis = (kind, basis) => (kind === 'knowledge' ? `a knowledge rule's basis must be ${joinList(BASES.knowledge, 'or')}`
   : BASES.knowledge.includes(basis) ? `basis ${basis} is for knowledge rules; set kind: knowledge` : `basis must be ${joinList(BASES.taste, 'or')}`);
 export const isUrl = s => typeof s === 'string' && /^https?:\/\/\S+$/i.test(s);
-export const normTopic = s => String(s ?? '').trim().toLowerCase();
+export const normTopic = s => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 export const validDay = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 export const KEBAB = /^[\p{Ll}\p{Lm}\p{Lo}\p{Nd}\p{M}]+(?:-[\p{Ll}\p{Lm}\p{Lo}\p{Nd}\p{M}]+)*$/u;
+// A topic names the note's folder, so it is one kebab-case word or none.
+export const topicError = topic => {
+  const t = normTopic(topic);
+  return !t || KEBAB.test(t) ? null : `topic ${t} must be lowercase-kebab-case, since it names the note's folder: use ${t.replace(/[^\p{L}\p{Nd}\p{M}]+/gu, '-').replace(/^-|-$/g, '') || 'ui-design'}.`;
+};
 const nfc = s => String(s).normalize('NFC');
 const HEAD = [
   '# Rules',
@@ -461,11 +467,8 @@ export function livePages(notes = loadNotes()) {
 }
 
 export const kindLabel = kind => (PAGE_KINDS.includes(kind) ? `${kind} page` : 'page');
-// Where lint and a page change say a note of its type and kind goes, for a note kindFolder gives a folder.
-export const kindPlace = (n, domain) => {
-  const what = n.type === 'rule' ? 'rule' : kindLabel(n.kind);
-  return `${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} goes in wiki/${domain}/${kindFolder(n)}/`;
-};
+// Where lint and a page change say a note goes, for a note noteFolder gives a folder.
+export const notePlace = (n, domain) => `${n.topic ? `a note on topic ${n.topic}` : 'a note with no topic'} goes in wiki/${domain}/${noteFolder(n)}/`;
 
 // A bare line leaves out the summary, for the pages past what a refusal describes.
 export const pageLine = (k, p, bare = false) => `- ${k} (${kindLabel(p.kind)}): ${p.summary && !bare ? `${clip(sentence(p.summary), 150)} ` : ''}${toPosix(vaultPath(...p.rel.split('/')))}${labelled(p)}`;
@@ -916,6 +919,10 @@ export function editBody(text, rel, edits) {
   return edits(n).sort((a, b) => b.at - a.at)
     .reduce((t, e) => `${t.slice(0, at + e.at)}${e.text}${t.slice(at + e.at + e.length)}`, text);
 }
+
+// A note moving to another folder keeps where its ./ and ../ links point by naming each from the vault root.
+export const rebase = fromRel => text => editBody(text, fromRel, n => noteLinkSpans(n)
+  .filter(s => !s.wiki && s.raw !== s.target && !s.target.startsWith('../')).map(s => ({ at: s.at, length: s.raw.length, text: s.target })));
 
 // Rewrites the links whose target picks gives to name note. A link keeps its heading and alias. One with no alias gets
 // the note's name, escaped in a table row as Obsidian escapes it.

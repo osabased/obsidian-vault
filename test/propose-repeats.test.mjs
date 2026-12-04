@@ -27,11 +27,11 @@ test('a rule alone goes straight through and lands in the inbox', t => {
   const { v, sid } = setup(t);
   const r = v.propose(sid, proposal());
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /^Wrote wiki\/glim\/rules\/new-rule\.md\./);
+  assert.match(r.stdout, /^Wrote wiki\/glim\/code\/new-rule\.md\./);
   assert.match(r.stdout, /\*\*New rule\*\* glim\/new-rule: Do: Zebra quartz mango\. Not: Plover lantern ember\./);
   assert.match(r.stdout, /It applies from now on\./);
-  assert.ok(v.exists('wiki/glim/rules/new-rule.md'));
-  assert.match(v.read('wiki/glim/rules/new-rule.md'), /· stated · session a1b2c3d4 · "rewrite the screen the way I said" \(a-[0-9a-f]{8}\)/);
+  assert.ok(v.exists('wiki/glim/code/new-rule.md'));
+  assert.match(v.read('wiki/glim/code/new-rule.md'), /· stated · session a1b2c3d4 · "rewrite the screen the way I said" \(a-[0-9a-f]{8}\)/);
   const files = fs.readdirSync(v.at('raw', 'inbox'));
   assert.equal(files.length, 1);
   assert.match(files[0], /^\d{4}-\d\d-\d\d-a1b2c3d4\.jsonl$/);
@@ -54,13 +54,13 @@ test('a shared glob refuses once with the list, the identical retry goes through
   assert.match(first.stderr, /^Not proposed: it may repeat these rules:/);
   assert.match(first.stderr, /- glim\/old-rule: Do: Alpha bravo charlie\. Not: Delta foxtrot golf\. \[not shown in this session\]/);
   assert.match(first.stderr, /"repeats": "<that rule's key>"/);
-  assert.ok(!v.exists('wiki/glim/rules/new-rule.md'));
+  assert.ok(!v.exists('wiki/glim/code/new-rule.md'));
   assert.equal(fs.existsSync(v.at('raw', 'inbox')), false);
 
   const retry = v.propose(sid, proposal());
   assert.equal(retry.code, 0, retry.stderr);
   assert.match(retry.stdout, /It may overlap glim\/old-rule\./);
-  assert.ok(v.exists('wiki/glim/rules/new-rule.md'));
+  assert.ok(v.exists('wiki/glim/code/new-rule.md'));
 });
 
 test('a shared keyword lists the rule', t => {
@@ -113,7 +113,7 @@ test('repeats adds an Evidence line to the named note instead of writing a new o
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^Added the Evidence line to wiki\/glim\/old-rule\.md\./);
   assert.match(r.stdout, /\*\*Rule backed again\*\* glim\/old-rule: Do: Alpha bravo charlie\./);
-  assert.ok(!v.exists('wiki/glim/rules/new-rule.md'));
+  assert.ok(!v.exists('wiki/glim/code/new-rule.md'));
   const note = v.read('wiki/glim/old-rule.md');
   const evidence = note.split('## Evidence\n')[1].trim().split('\n');
   assert.equal(evidence.length, 2);
@@ -149,7 +149,7 @@ test("a knowledge rule's because that gives its own As of date is refused, new o
   const fresh = v.propose(sid, proposal({ ...knowledge, because: 'The 2026 docs say so. As of 2026-09-01.' }));
   assert.equal(fresh.code, 1);
   assert.match(fresh.stderr, why);
-  assert.equal(v.exists('wiki/glim/rules/new-rule.md'), false);
+  assert.equal(v.exists('wiki/glim/code/new-rule.md'), false);
   const taste = v.propose(sid, proposal({ because: 'As of 2026-09-01 the team agreed.' }));
   assert.equal(taste.code, 0, taste.stderr);
   v.write('wiki/glim/old-api.md', ruleNote({ kind: 'knowledge', basis: 'source', applies_to: ['src/**'], extra: ['as_of: 2026-01-01'] }));
@@ -242,7 +242,7 @@ test('the same stated words back two rules: refused once, then through', t => {
   assert.equal(r.code, 1);
   assert.match(r.stderr, /these words already back glim\/first-rule\./);
   assert.equal(v.propose(sid, second).code, 0);
-  assert.ok(v.exists('wiki/glim/rules/second-rule.md'));
+  assert.ok(v.exists('wiki/glim/layout/second-rule.md'));
 });
 
 test('always: true is refused', t => {
@@ -250,7 +250,7 @@ test('always: true is refused', t => {
   const r = v.propose(sid, proposal({ always: true }));
   assert.equal(r.code, 1);
   assert.match(r.stderr, /^Not proposed: always is the user's to set in Obsidian\./);
-  assert.ok(!v.exists('wiki/glim/rules/new-rule.md'));
+  assert.ok(!v.exists('wiki/glim/code/new-rule.md'));
 });
 
 test('a rule over 300 characters is refused', t => {
@@ -258,7 +258,7 @@ test('a rule over 300 characters is refused', t => {
   const r = v.propose(sid, proposal({ do: `${'Word '.repeat(70)}end.`, not: 'Plover lantern ember.' }));
   assert.equal(r.code, 1);
   assert.match(r.stderr, /Do, Not and Because come to \d+ characters; keep them under 300 together\./);
-  assert.ok(!v.exists('wiki/glim/rules/new-rule.md'));
+  assert.ok(!v.exists('wiki/glim/code/new-rule.md'));
 });
 
 test('a taste rule with neither keywords nor applies_to is refused', t => {
@@ -290,7 +290,7 @@ test("with no session id given, propose takes the agent's own session, and refus
   assert.match(none.stderr, /there's no session id to propose for\. The vault's tools pass the session id themselves\. From a shell, pass it as the first argument/);
   const r = v.run('propose.mjs', [], { input: proposal(), env: { [sessionVar]: sid } });
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /^Wrote wiki\/glim\/rules\/new-rule\.md\./);
+  assert.match(r.stdout, /^Wrote wiki\/glim\/code\/new-rule\.md\./);
 });
 
 test('setField changes a field in text that starts with a byte-order mark', () => {
@@ -305,7 +305,7 @@ test('three proposes at once all write their notes and inbox rows', async t => {
   const rules = unrelatedRules('glim', 'at-once');
   const results = await proposeAtOnce(v, rules, { timeout: 30e3 });
   assert.deepEqual(results.map(r => r.code), [0, 0, 0], results.map(r => r.stderr.trim()).filter(Boolean).join('\n'));
-  for (const { slug } of rules) assert.ok(v.exists(`wiki/glim/rules/${slug}.md`), `${slug} was written`);
+  for (const { slug, topic } of rules) assert.ok(v.exists(`wiki/glim/${topic}/${slug}.md`), `${slug} was written`);
   assert.deepEqual(inbox(v).map(r => r.note).sort(), rules.map(r => `glim/${r.slug}`));
 });
 
@@ -316,7 +316,7 @@ test('a field propose does not take is refused by name, and requires and tools a
     assert.equal(r.code, 1);
     assert.equal(r.stderr, `Not proposed: ${field} isn't a field propose.mjs takes. Fields like requires and tools are added to the note by hand. The \`propose\` tool's schema lists the fields.\n`);
   }
-  assert.equal(v.exists('wiki/glim/rules/new-rule.md'), false);
+  assert.equal(v.exists('wiki/glim/code/new-rule.md'), false);
 });
 
 test('propose --help says the vault folder takes any domain that is not vaultOnly', t => {
@@ -340,7 +340,7 @@ const ledgerFailure = o => ({
   domain: 'almanac', kind: 'knowledge', topic: 'ledger', basis: 'failure', error: 'TypeError: ledger.shut is not a function', fix: 'Called ledger.close.', file: 'src/ledger.txt',
   slug: 'ledger-shut', do: 'Close a ledger with ledger.close.', not: 'Call ledger.shut.', keywords: ['shutz'], ...o,
 });
-const checkedRule = (v, checked) => v.write('wiki/almanac/rules/ledger-close.md', ruleNote({
+const checkedRule = (v, checked) => v.write('wiki/almanac/ledger/ledger-close.md', ruleNote({
   domain: 'almanac', topic: 'ledger', kind: 'knowledge', basis: 'source', applies_to: ['src/**'], doLine: 'Close the ledger zz.', notLine: 'Leave the ledger open.',
   extra: ['as_of: 2026-10-01', 'package: { ecosystem: fixture, name: pkg }', `checked_with: '${checked}'`],
   evidence: ['- 2026-10-01 · source · session 1a2b3c4d · raw/refs/ledger-guide.md · dated 2026-10-01 · "openLedger takes a path and returns the ledger" (a-00000002)'],
@@ -367,7 +367,7 @@ test("under corrections, evidence from a project on a newer version moves the ru
   v.hook('session-start', codexInput('SessionStart', { session_id: sid, cwd: v.projects.almanac, transcript_path: null }), { agent: 'codex' });
   const r = v.propose(sid, ledgerFailure({ repeats: 'almanac/ledger-close' }));
   assert.equal(r.code, 0, r.stderr);
-  const note = v.read('wiki/almanac/rules/ledger-close.md');
+  const note = v.read('wiki/almanac/ledger/ledger-close.md');
   assert.match(note, /· failure · .*TypeError: ledger\.shut is not a function/);
   assert.match(note, /^checked_with: '?2\.4\.0'?\r?$/m);
 });

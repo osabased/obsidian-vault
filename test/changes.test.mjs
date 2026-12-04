@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeVault, sessionId, userTurn, assistantTurn, offerOf, keepAllowed, editVault, denied, pageNote, ruleNote } from './fixture.mjs';
+import { makeVault, sessionId, userTurn, assistantTurn, offerOf, keepAllowed, editVault, denied, pageNote, ruleNote, prompt } from './fixture.mjs';
 
 // What agents change on their own is journaled in raw/changes/, listed in changes.md until the user marks it seen, and
 // undone by id.
@@ -19,7 +19,7 @@ const rule = (o = {}) => ({
   domain: 'glim', slug: 'tidy-names', topic: 'code', basis: 'stated', quote: QUOTE,
   do: 'Name widgets after their screen.', not: 'Leave widget names bare.', keywords: ['widgetz'], ...o,
 });
-const RULE = 'wiki/glim/rules/tidy-names.md';
+const RULE = 'wiki/glim/code/tidy-names.md';
 
 const rows = v => {
   const dir = v.at('raw', 'changes');
@@ -55,7 +55,7 @@ test('a rule written at once is journaled, undo deletes it, and the same words c
 
 test("a retirement the user undid isn't written again while the rule is as the undo left it, unless they ask", t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thingz'] }));
+  v.write('wiki/glim/code/the-thing.md', ruleNote({ keywords: ['thingz'] }));
   const retire = { change: 'retire', key: 'glim/the-thing', because: 'Nothing uses it any more.' };
   const sid = started(v, []);
   assert.equal(v.propose(sid, retire).code, 0);
@@ -73,7 +73,7 @@ test("a retirement the user undid isn't written again while the rule is as the u
 
 test('a retirement goes through again once the rule changed since the user undid one', t => {
   const v = makeVault(t);
-  const rel = 'wiki/glim/rules/the-thing.md';
+  const rel = 'wiki/glim/code/the-thing.md';
   v.write(rel, ruleNote({ keywords: ['thingz'] }));
   const retire = { change: 'retire', key: 'glim/the-thing', because: 'Nothing uses it any more.' };
   assert.equal(v.propose(started(v, []), retire).code, 0);
@@ -99,23 +99,23 @@ test('a rule the user kept through an offer is not journaled', t => {
 
 test('an auto reword is journaled, undo puts the old text back, and refuses once the note changed since', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thingz'] }));
-  const old = v.read('wiki/glim/rules/the-thing.md');
+  v.write('wiki/glim/code/the-thing.md', ruleNote({ keywords: ['thingz'] }));
+  const old = v.read('wiki/glim/code/the-thing.md');
   const sid = started(v, [QUOTE]);
   const out = v.propose(sid, { change: 'reword', key: 'glim/the-thing', do: 'Do the thing twice.', basis: 'stated', quote: QUOTE });
   assert.equal(out.code, 0, out.stderr);
-  assert.match(v.read('wiki/glim/rules/the-thing.md'), /Do the thing twice\./);
+  assert.match(v.read('wiki/glim/code/the-thing.md'), /Do the thing twice\./);
   const c = changes(v).find(r => r.kind === 'reword');
   assert.ok(c, JSON.stringify(rows(v)));
 
   const u = undo(v, { id: c.id });
   assert.equal(u.code, 0, u.stderr);
-  assert.equal(v.read('wiki/glim/rules/the-thing.md').replace(/\r\n/g, '\n'), old.replace(/\r\n/g, '\n'));
+  assert.equal(v.read('wiki/glim/code/the-thing.md').replace(/\r\n/g, '\n'), old.replace(/\r\n/g, '\n'));
 
   const sid2 = started(v, [QUOTE, 'do it thrice']);
   assert.equal(v.propose(sid2, { change: 'reword', key: 'glim/the-thing', do: 'Do the thing thrice.', basis: 'stated', quote: 'do it thrice' }).code, 0);
   const c2 = changes(v).find(r => r.kind === 'reword' && r.id !== c.id);
-  v.write('wiki/glim/rules/the-thing.md', `${v.read('wiki/glim/rules/the-thing.md')}\nA hand edit.\n`);
+  v.write('wiki/glim/code/the-thing.md', `${v.read('wiki/glim/code/the-thing.md')}\nA hand edit.\n`);
   const refused = undo(v, { id: c2.id });
   assert.notEqual(refused.code, 0);
   assert.match(refused.stderr, /changed since/);
@@ -123,7 +123,7 @@ test('an auto reword is journaled, undo puts the old text back, and refuses once
 
 test('a page a project session writes through the edit hook is journaled, and undo restores it', t => {
   const v = makeVault(t);
-  const rel = 'wiki/glim/topics/code.md';
+  const rel = 'wiki/glim/code/code.md';
   const was = pageNote();
   v.write(rel, was);
   const sid = started(v, []);
@@ -140,7 +140,7 @@ test('a page a project session writes through the edit hook is journaled, and un
 
 test("a subagent's page edit is journaled as unattended", t => {
   const v = makeVault(t);
-  const rel = 'wiki/glim/topics/code.md';
+  const rel = 'wiki/glim/code/code.md';
   v.write(rel, pageNote());
   const sid = started(v, []);
   const now = pageNote({ body: ['Body.', '', 'What upkeep found.'] });
@@ -151,7 +151,7 @@ test("a subagent's page edit is journaled as unattended", t => {
 
 test("a subagent can't edit a page again while it is as the user's undo left it; the session can", t => {
   const v = makeVault(t);
-  const rel = 'wiki/glim/topics/code.md';
+  const rel = 'wiki/glim/code/code.md';
   v.write(rel, pageNote());
   const sid = started(v, []);
   const write = (content, agent) => v.edit(sid, 'Write', { file_path: v.at(...rel.split('/')), content }, agent ? { agent } : {});
@@ -171,8 +171,7 @@ test('an undone rule comes back from the same words once the user\'s latest mess
   assert.equal(v.propose(sid, rule()).code, 0);
   assert.equal(undo(v, { id: changes(v)[0].id }).code, 0);
   const asking = started(v, [QUOTE, 'put the tidy names rule back']);
-  // The words back a note that is gone, which refuses once, as for one the user deleted.
-  assert.match(v.propose(asking, rule({ asked: 'put the tidy names rule back' })).stderr, /since been deleted/);
+  // The undone change's words back nothing now, so nothing asks to check a deleted note first.
   const out = v.propose(asking, rule({ asked: 'put the tidy names rule back' }));
   assert.equal(out.code, 0, out.stderr);
   assert.ok(v.exists(RULE));
@@ -192,7 +191,7 @@ test('a rule written at a release is journaled', t => {
 
 test('a page written with CRLF line endings is journaled as plain text, so undo still takes it back', t => {
   const v = makeVault(t);
-  const rel = 'wiki/glim/topics/code.md';
+  const rel = 'wiki/glim/code/code.md';
   const was = pageNote();
   v.write(rel, was);
   const sid = started(v, []);
@@ -206,7 +205,7 @@ test('a page written with CRLF line endings is journaled as plain text, so undo 
 
 test('a page edit the agent never applied is not listed in changes.md', t => {
   const v = makeVault(t);
-  const rel = 'wiki/glim/topics/code.md';
+  const rel = 'wiki/glim/code/code.md';
   v.write(rel, pageNote());
   const sid = started(v, []);
   assert.equal(denied(editVault(v, sid, rel, 'Write', { content: pageNote({ body: ['Body.', '', 'More.'] }) }, v.project)), null);
@@ -217,7 +216,7 @@ test('a page edit the agent never applied is not listed in changes.md', t => {
 
 test('auto evidence through repeats is journaled, and undo takes the Evidence line back off', t => {
   const v = makeVault(t);
-  const rel = 'wiki/glim/rules/name-widgets.md';
+  const rel = 'wiki/glim/code/name-widgets.md';
   v.write(rel, ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
   const was = v.read(rel);
   const sid = started(v, [QUOTE]);
@@ -233,21 +232,21 @@ test('auto evidence through repeats is journaled, and undo takes the Evidence li
 
 test('an auto move is journaled, and undo puts the note back at its old path with the links to it as they were', t => {
   const v = makeVault(t, { domains: { quill: { title: 'Quill', topics: ['code'], markers: ['quill.project'] } } });
-  const old = 'wiki/glim/rules/the-thing.md';
-  const page = 'wiki/glim/topics/code.md';
+  const old = 'wiki/glim/code/the-thing.md';
+  const page = 'wiki/glim/code/code.md';
   v.write(old, ruleNote({ keywords: ['thing'] }));
-  v.write(page, pageNote({ body: ['See [[wiki/glim/rules/the-thing|the-thing]].'] }));
+  v.write(page, pageNote({ body: ['See [[wiki/glim/code/the-thing|the-thing]].'] }));
   const [note, linking] = [v.read(old), v.read(page)];
   const sid = started(v, []);
   const out = v.propose(sid, { change: 'move', key: 'glim/the-thing', domain: 'quill' });
   assert.equal(out.code, 0, out.stderr);
-  assert.ok(v.exists('wiki/quill/rules/the-thing.md') && !v.exists(old), out.stdout);
+  assert.ok(v.exists('wiki/quill/code/the-thing.md') && !v.exists(old), out.stdout);
   assert.notEqual(v.read(page), linking);
   const c = changes(v).find(r => r.kind === 'move');
   assert.ok(c, JSON.stringify(rows(v)));
   const u = undo(v, { id: c.id });
   assert.equal(u.code, 0, u.stderr);
-  assert.ok(!v.exists('wiki/quill/rules/the-thing.md'));
+  assert.ok(!v.exists('wiki/quill/code/the-thing.md'));
   assert.equal(v.read(old), note);
   assert.equal(v.read(page), linking);
 });
@@ -308,4 +307,51 @@ test('changes.md and the status line list unseen changes until they are marked s
   assert.equal(seen.code, 0, seen.stderr);
   assert.doesNotMatch(v.read('changes.md'), new RegExp(c.id));
   assert.doesNotMatch(v.run('status.mjs', [sid]).stdout, /changes \d/);
+});
+
+test('evidence the user undid is added again only when they ask', t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/code/name-widgets.md';
+  v.write(rel, ruleNote({ keywords: ['widgetz'], doLine: 'Name widgets after their screen.', notLine: 'Leave widget names bare.' }));
+  const sid = started(v, [QUOTE]);
+  assert.equal(v.propose(sid, rule({ repeats: 'glim/name-widgets' })).code, 0);
+  assert.equal(undo(v, { id: changes(v).find(r => r.kind === 'evidence').id }).code, 0);
+  const unasked = v.propose(sid, rule({ repeats: 'glim/name-widgets' }));
+  assert.notEqual(unasked.code, 0);
+  assert.match(unasked.stderr, /undid/);
+  const asking = started(v, [QUOTE, 'add that evidence back']);
+  const out = v.propose(asking, rule({ repeats: 'glim/name-widgets', asked: 'add that evidence back' }));
+  assert.equal(out.code, 0, out.stderr);
+  assert.match(v.read(rel), /call them by their screen/);
+});
+
+test("changes.md lists a project session's page edit once its turn stops, though the edit landed after the row", t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/code/code.md';
+  v.write(rel, pageNote());
+  const sid = started(v, []);
+  prompt(v, sid, 'note what we learned');
+  const now = pageNote({ body: ['Body.', '', 'More we learned.'] });
+  assert.equal(denied(editVault(v, sid, rel, 'Write', { content: now }, v.project)), null);
+  v.write(rel, now);
+  const c = changes(v).find(r => r.kind === 'page');
+  assert.doesNotMatch(v.read('changes.md'), new RegExp(c.id));
+  v.hook('stop', { session_id: sid, cwd: v.project, hook_event_name: 'Stop' });
+  assert.match(v.read('changes.md'), new RegExp(c.id));
+});
+
+test("undoing a domain waits for config.lock, which the autonomy and domain tools write vault.local.json under", async t => {
+  const v = makeVault(t);
+  const sid = started(v, [], quillDir(t, v));
+  assert.equal(v.run('domain.mjs', [sid], { input: QUILL }).code, 0);
+  const c = changes(v).find(r => r.kind === 'domain');
+  // A live holder's lock, which goes stale only after 30 s.
+  v.write('.state/config.lock', `${process.pid}:held`, { settled: false });
+  const running = v.runAsync('undo.mjs', ['--json', sessionId()], { input: { id: c.id } });
+  await new Promise(r => setTimeout(r, 1500));
+  assert.ok(JSON.parse(v.read('vault.local.json')).domains?.quill, 'undo wrote vault.local.json while config.lock was held');
+  fs.rmSync(v.at('.state', 'config.lock'));
+  const u = await running;
+  assert.equal(u.code, 0, u.stderr);
+  assert.equal(JSON.parse(v.read('vault.local.json')).domains?.quill, undefined);
 });

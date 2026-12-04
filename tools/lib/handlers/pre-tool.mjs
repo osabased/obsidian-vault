@@ -80,7 +80,7 @@ function pageGuard(rel, c, event, cwd) {
 // answer. The user's own edits in Obsidian reach no hook.
 function wikiGuard(rel, c, inVault, event, cwd) {
   // A note that exists but can't be read may be a rule, so the vault folder refuses it as one rather than let it through.
-  const kind = c ? ruleChange(rel, c) : inVault ? 'changed' : null;
+  const kind = c ? ruleChange(c) : inVault ? 'changed' : null;
   if (inVault) {
     if (kind === 'new') return `\`${rel}\` would be a new rule. Rules are kept only through the vault's \`propose\` tool. Propose it there.`;
     if (kind) return `\`${rel}\` is a rule. Its Do, Not, Because and frontmatter change only through the vault's \`propose\` tool with \`key\`. Add Evidence lines as before.`;

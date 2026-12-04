@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { makeVault, sessionId, userTurn, assistantTurn, ruleNote, keepAllowed, offerOf, lintFound } from './fixture.mjs';
 
 const SAID = 'call them by their screen';
-const RULE = 'wiki/glim/rules/the-thing.md';
+const RULE = 'wiki/glim/code/the-thing.md';
 const rule = (o = {}) => ({
   domain: 'glim', slug: 'tidy-names', topic: 'code', basis: 'stated', quote: SAID,
   do: 'Name widgets after their screen.', not: 'Leave widget names bare.', keywords: ['widgetz'], ...o,
@@ -36,14 +36,14 @@ test('a practice rule takes the taste bases, is written with kind practice, and 
   assert.match(v.propose(sid, rule({ kind: 'practice', basis: 'source', source: 'https://example.com', quote: SAID })).stderr, /basis source is for knowledge rules/);
   const r = v.propose(sid, rule({ kind: 'practice' }));
   assert.equal(r.code, 0, r.stderr);
-  assert.match(v.read('wiki/glim/rules/tidy-names.md'), /^kind: practice\r?$/m);
+  assert.match(v.read('wiki/glim/code/tidy-names.md'), /^kind: practice\r?$/m);
   assert.deepEqual(await lintFound(v, /tidy-names/), []);
 });
 
 test('a taste and a practice rule are ranked against each other by basis', async t => {
   const v = makeVault(t);
   v.write(RULE, ruleNote({ keywords: ['thing'], basis: 'reading', evidence: ['- 2026-10-01 · agent\'s reading · session 1a2b3c4d · 2026-10-01: saw it. (a-00000001)'] }));
-  v.write('wiki/glim/rules/other-thing.md', ruleNote({ kind: 'practice', keywords: ['thing'], doLine: 'Do the other thing.' }));
+  v.write('wiki/glim/code/other-thing.md', ruleNote({ kind: 'practice', keywords: ['thing'], doLine: 'Do the other thing.' }));
   const { rankPair, loadNotes } = await import(`file://${v.at('tools', 'lib', 'rules.mjs').replace(/\\/g, '/')}`);
   const notes = loadNotes();
   const [a, b] = ['glim/the-thing', 'glim/other-thing'].map(k => notes.find(n => n.key === k));

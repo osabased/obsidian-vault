@@ -143,13 +143,13 @@ test('lint takes open as true or false on a page, and reports any other value, o
   v.write('wiki/glim/open-true.md', pushed({ keywords: ['x'], extra: ['open: true'] }));
   v.write('wiki/glim/open-false.md', pushed({ keywords: ['x'], extra: ['open: false'] }));
   v.write('wiki/glim/open-yes.md', pushed({ keywords: ['x'], extra: ['open: yes'] }));
-  v.write('wiki/glim/rules/open-rule.md', ruleNote({ keywords: ['x'], extra: ['open: true'] }));
-  v.write('wiki/glim/rules/shut-rule.md', ruleNote({ keywords: ['y'], extra: ['open: false'] }));
+  v.write('wiki/glim/code/open-rule.md', ruleNote({ keywords: ['x'], extra: ['open: true'] }));
+  v.write('wiki/glim/code/shut-rule.md', ruleNote({ keywords: ['y'], extra: ['open: false'] }));
   const found = await lintFound(v, /^open /);
   assert.deepEqual(found.map(f => [f.level, f.file, f.msg]).sort(), [
+    ['error', 'wiki/glim/code/open-rule.md', 'open is only for pages'],
+    ['error', 'wiki/glim/code/shut-rule.md', 'open is only for pages'],
     ['error', 'wiki/glim/open-yes.md', 'open must be true or false'],
-    ['error', 'wiki/glim/rules/open-rule.md', 'open is only for pages'],
-    ['error', 'wiki/glim/rules/shut-rule.md', 'open is only for pages'],
   ]);
 });
 

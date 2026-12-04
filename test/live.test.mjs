@@ -11,7 +11,7 @@ const HOOKS = path.resolve(import.meta.dirname, '..', '.githooks');
 
 test('a copy of tools/ inside the vault reads and writes the vault, and names tools rather than scripts', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/said.md', ruleNote({ always: true, doLine: 'Zebra quartz mango.' }));
+  v.write('wiki/glim/code/said.md', ruleNote({ always: true, doLine: 'Zebra quartz mango.' }));
   v.makeLive();
   const r = spawnSync(process.execPath, [v.at(v.live('hooks/session-start.mjs'))], {
     input: JSON.stringify({ session_id: sessionId(), cwd: v.project, hook_event_name: 'SessionStart', source: 'startup' }), env: cleanEnv(), encoding: 'utf8',
@@ -168,12 +168,12 @@ test('pre-commit keeps the generated files out of a commit that lacks a note the
   fs.mkdirSync(v.at('.git', 'hooks'), { recursive: true });
   fs.copyFileSync(path.join(HOOKS, 'pre-commit'), v.at('.git', 'hooks', 'pre-commit'));
 
-  v.write('wiki/glim/rules/zebra-rule.md', ruleNote({ always: true, doLine: 'Zebra quartz mango.' }));
+  v.write('wiki/glim/code/zebra-rule.md', ruleNote({ always: true, doLine: 'Zebra quartz mango.' }));
   git('add', 'wiki');
   git('commit', '-q', '-m', 'a note');
   assert.ok(committed().includes('zebra-rule'), 'a commit that holds every note carries the index built from them');
 
-  v.write('wiki/glim/rules/plover-rule.md', ruleNote({ always: true, doLine: 'Plover lantern fig.' }));
+  v.write('wiki/glim/code/plover-rule.md', ruleNote({ always: true, doLine: 'Plover lantern fig.' }));
   v.write('memo.txt', 'one\n');
   git('add', 'memo.txt');
   const r = git('commit', '-m', 'a file, the new note left out');

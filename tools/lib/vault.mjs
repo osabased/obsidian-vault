@@ -143,6 +143,7 @@ export const vaultOwn = rel => typeof rel === 'string' && VAULT_OWN.test(rel);
 
 const caseFolds = process.platform === 'win32' || process.platform === 'darwin';
 const fold = name => (caseFolds ? name.toLowerCase() : name);
+export const foldCase = fold;
 
 // A marker is a file name, so one with a folder in it, or . or .., which name folders, never matches.
 export const isMarkerName = m => typeof m === 'string' && Boolean(m.trim()) && !/[\\/]/.test(m) && !/^\.+$/.test(m.trim());
@@ -391,6 +392,10 @@ export function recordWrites(fn) {
   try {
     const out = fn();
     return { out, before: recording };
+  } catch (e) {
+    // What was written before the throw stays written, so the caller can still journal it.
+    if (e && typeof e === 'object') e.before ??= recording;
+    throw e;
   } finally {
     recording = null;
   }

@@ -8,7 +8,7 @@ import { makeVault, ruleNote, pageNote, sessionId, userTurn, assistantTurn, rows
 const DAY = 864e5;
 const ago = ms => new Date(Date.now() - ms);
 const slash = s => s.replace(/\\/g, '/');
-const note = (v, slug, doLine, saved) => v.write(`wiki/glim/rules/${slug}.md`, ruleNote({ doLine, because: 'It reads better.' }), saved ? { saved } : {});
+const note = (v, slug, doLine, saved) => v.write(`wiki/glim/code/${slug}.md`, ruleNote({ doLine, because: 'It reads better.' }), saved ? { saved } : {});
 const lintLines = (v, sid = sessionId(), cwd) => (v.startSession(sid, cwd ? { cwd } : {})?.hookSpecificOutput.additionalContext ?? '')
   .split('\n\n').filter(l => l.startsWith('Vault: /lint') || l.includes('in `.state/errors.log`'));
 const overdue = v => {
@@ -147,7 +147,7 @@ test('under capture manual a project session can still draft into the review que
   const v = makeVault(t, { config: { autonomy: { capture: 'manual', askFirst: [] } } });
   const sid = sessionId();
   v.startSession(sid, { transcript: v.transcript(sid, [userTurn('hi'), assistantTurn('Noted.')]) });
-  const rel = 'wiki/glim/topics/zq.md';
+  const rel = 'wiki/glim/general/zq.md';
   const r = v.run('queue.mjs', ['draft', sid], { input: JSON.stringify({ page: rel, text: '---\ntype: page\nkind: topic\ndomain: glim\nsummary: Zq.\n---\n\n# Zq\n\nZq parses screens.\n' }) });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^Drafted `u-/);
@@ -158,7 +158,7 @@ test("a subagent's page edit is refused where askFirst names upkeep, and the ses
   const v = makeVault(t, { config: { autonomy: { capture: 'auto', askFirst: ['upkeep'] } } });
   const sid = sessionId();
   v.startSession(sid);
-  const file = v.at('wiki', 'glim', 'topics', 'zq.md');
+  const file = v.at('wiki', 'glim', 'general', 'zq.md');
   const content = '---\ntype: page\nkind: topic\ndomain: glim\nsummary: Zq.\n---\n\n# Zq\n\nZq parses screens.\n';
   const sub = v.edit(sid, 'Write', { file_path: file, content }, { agent: 'agent-1' });
   assert.equal(sub?.hookSpecificOutput?.permissionDecision, 'deny', JSON.stringify(sub));
@@ -170,17 +170,24 @@ test("a subagent's page edit is refused where askFirst names upkeep, and the ses
 test('lint --fix journals the notes it rewrites, so the user can undo them', t => {
   const v = makeVault(t);
   note(v, 'one', 'Do thing one.');
-  v.write('wiki/glim/topics/code.md', pageNote({ body: ['See [[glim/one]].'] }));
-  const before = v.read('wiki/glim/topics/code.md');
+  v.write('wiki/glim/code/code.md', pageNote({ body: ['See [[glim/one]].'] }));
+  const before = v.read('wiki/glim/code/code.md');
   const sid = sessionId();
   v.startSession(sid);
   const r = v.run('lint.mjs', ['--fix'], { env: { CLAUDE_CODE_SESSION_ID: sid } });
   assert.equal(r.code === 0 || r.code === 1, true, r.stderr);
-  const after = v.read('wiki/glim/topics/code.md');
+  const after = v.read('wiki/glim/code/code.md');
   assert.notEqual(after, before, r.stdout + r.stderr);
   const rows = rowsIn(v, 'changes').filter(x => x.kind === 'fix');
   assert.equal(rows.length, 1, JSON.stringify(rowsIn(v, 'changes')));
-  assert.deepEqual(rows[0].files.map(f => f.rel), ['wiki/glim/topics/code.md']);
+  assert.deepEqual(rows[0].files.map(f => f.rel), ['wiki/glim/code/code.md']);
   assert.equal(v.run('undo.mjs', [rows[0].id]).code, 0);
-  assert.equal(v.read('wiki/glim/topics/code.md'), before);
+  assert.equal(v.read('wiki/glim/code/code.md'), before);
+});
+
+test("a session whose output budget leaves out the upkeep line claims no upkeep, so the next session is told", t => {
+  const v = makeVault(t, { config: { delivery: { maxContextChars: 1200 } }, topics: Array.from({ length: 200 }, (_, i) => `topic-${i}-padding`) });
+  overdue(v);
+  assert.deepEqual(lintLines(v), []);
+  assert.equal(JSON.parse(v.read('.state/lint.json')).nudged, undefined);
 });

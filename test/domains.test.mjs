@@ -92,7 +92,7 @@ test('a session no domain reaches proposes to global, and another domain is refu
   const { sid } = started(v, folder(t), [WIDGETS]);
   const r = v.propose(sid, widgetRule('global'));
   assert.equal(r.code, 0, r.stderr);
-  assert.ok(v.exists('wiki/global/rules/name-widgets.md'));
+  assert.ok(v.exists('wiki/global/code/name-widgets.md'));
   const other = v.propose(sid, { ...widgetRule('glim'), slug: 'other-widgets' });
   assert.equal(other.code, 1);
   assert.match(other.stderr, /^Not proposed: domain must be global\. .*the vault's `domain` tool/);
@@ -214,7 +214,7 @@ test('after a marker write the session proposes for the domain, gets its always 
   // Before the fixture note below, which no build has seen.
   assert.deepEqual(lintErrors(v), []);
   assert.deepEqual(lintLines(v).filter(l => /quill reaches no project|no other quill rule has topic/.test(l)), []);
-  v.write('wiki/quill/rules/quill-always.md', ruleNote({ domain: 'quill', topic: 'code', always: true, doLine: 'Open each quill file with its purpose.' }));
+  v.write('wiki/quill/code/quill-always.md', ruleNote({ domain: 'quill', topic: 'code', always: true, doLine: 'Open each quill file with its purpose.' }));
   assert.match(context(prompt(v, sid, 'next step', { cwd: dir })), /quill\/quill-always: Do: Open each quill file with its purpose\./);
   const file = path.join(dir, 'src', 'a.txt');
   assert.match(denied(edit(v, sid, '', { abs: file, cwd: dir })) ?? '', /quill\/name-steps/);
@@ -315,7 +315,7 @@ test('a session no domain reached at start takes a domain added to the config la
   v.write('vault.config.json', JSON.stringify(config, null, 2));
   const r = v.propose(sid, widgetRule('zeta'));
   assert.equal(r.code, 0, r.stderr);
-  v.write('wiki/zeta/rules/zeta-always.md', ruleNote({ domain: 'zeta', topic: 'code', always: true, doLine: 'Open each zeta file with its purpose.' }));
+  v.write('wiki/zeta/code/zeta-always.md', ruleNote({ domain: 'zeta', topic: 'code', always: true, doLine: 'Open each zeta file with its purpose.' }));
   assert.match(context(prompt(v, sid, 'next step', { cwd: dir })), /zeta\/zeta-always/);
 });
 

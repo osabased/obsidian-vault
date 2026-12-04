@@ -9,6 +9,17 @@ import { pathToFileURL } from 'node:url';
 const TOOLS = path.resolve(import.meta.dirname, '..', 'tools');
 const FAKE_TREE = 'f'.repeat(40);
 
+// A note sits in its domain's folder for its topic, so a fixture note written anywhere else is a mistake in the test,
+// unless the test is about such a note and says so with misplaced. Gives the path it belongs at, or null.
+export function misplacedAt(rel, text) {
+  const m = rel.match(/^wiki\/([^/]+)\/([^/]+)\/([^/]+)\.md$/);
+  const lead = typeof text === 'string' && text.match(/^﻿?---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m || !lead || !/^type:[ \t]*['"]?(rule|page)\b/m.test(lead[1])) return null;
+  const topic = (lead[1].match(/^topic:[ \t]*(.*)$/m)?.[1] ?? '').trim().replace(/^(['"])(.*)\1$/, '$2').trim().toLowerCase();
+  const folder = topic || 'general';
+  return m[2] === folder ? null : `wiki/${m[1]}/${folder}/${m[3]}.md`;
+}
+
 // The tools find the vault from their own location, so each test runs a copy of tools/ inside a vault of its own.
 // presets names shapes from PRESETS to add; the test's own domains, local and config merge over theirs. quiet is
 // vault.local.json's list of quiet folder globs.
@@ -39,7 +50,12 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
     domain,
     at,
     // Hooks skip notes saved within delivery.settleSeconds, so a fixture note is dated back unless a test wants it fresh.
-    write(rel, text, { settled = true, saved = settled ? new Date(Date.now() - 3600e3) : null } = {}) {
+    write(rel, text, { settled = true, saved = settled ? new Date(Date.now() - 3600e3) : null, misplaced = false } = {}) {
+      const belongs = misplaced ? null : misplacedAt(rel, text);
+      if (belongs) {
+        if (process.env.FIXTURE_RECORD) fs.appendFileSync(process.env.FIXTURE_RECORD, `${JSON.stringify({ rel, belongs, stack: new Error().stack })}\n`);
+        else throw new Error(`${rel} is a note on another topic: write it at ${belongs}, or pass misplaced: true`);
+      }
       const file = at(...rel.split('/'));
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, text);
@@ -388,13 +404,13 @@ export const PRESETS = {
   // Code taste, reached by the default domain's marker in v.project.
   glim(v) {
     const notes = {
-      'wiki/glim/rules/always-rule.md': ruleNote({ always: true, doLine: 'Open each glim file with a purpose line.', notLine: 'Start a file straight with code.', because: 'The user reads the first line first.' }),
-      'wiki/glim/rules/zq-trigger.md': ruleNote({ applies_to: ['src/**/*.zq'], triggers: ['set \\w+ to'], doLine: 'Set values through a named step.', notLine: 'Set a value inline.', because: 'The user traces values by step name.' }),
-      'wiki/glim/rules/keyword-rule.md': ruleNote({ keywords: ['shimmer'], doLine: 'Fade a shimmer in over two frames.', notLine: 'Flash a shimmer on at once.', because: 'The user found the flash harsh.' }),
-      'wiki/glim/rules/ask-rule.md': ruleNote({ topic: 'layout', extra: ['tools:', "  - 'AskUserQuestion'"], doLine: 'Offer layouts as two to four options.', notLine: 'Ask an open question about layout.', because: 'The user picks faster from options.' }),
-      'wiki/glim/concepts/zq-files.md': pageNote({ kind: 'concept', summary: "'How a .zq file is laid out.'", applies_to: ['src/**/*.zq'], body: ['A .zq file holds one named step per line.'] }),
+      'wiki/glim/code/always-rule.md': ruleNote({ always: true, doLine: 'Open each glim file with a purpose line.', notLine: 'Start a file straight with code.', because: 'The user reads the first line first.' }),
+      'wiki/glim/code/zq-trigger.md': ruleNote({ applies_to: ['src/**/*.zq'], triggers: ['set \\w+ to'], doLine: 'Set values through a named step.', notLine: 'Set a value inline.', because: 'The user traces values by step name.' }),
+      'wiki/glim/code/keyword-rule.md': ruleNote({ keywords: ['shimmer'], doLine: 'Fade a shimmer in over two frames.', notLine: 'Flash a shimmer on at once.', because: 'The user found the flash harsh.' }),
+      'wiki/glim/layout/ask-rule.md': ruleNote({ topic: 'layout', extra: ['tools:', "  - 'AskUserQuestion'"], doLine: 'Offer layouts as two to four options.', notLine: 'Ask an open question about layout.', because: 'The user picks faster from options.' }),
+      'wiki/glim/code/zq-files.md': pageNote({ kind: 'concept', summary: "'How a .zq file is laid out.'", applies_to: ['src/**/*.zq'], body: ['A .zq file holds one named step per line.'] }),
     };
-    notes['wiki/glim/topics/code.md'] = topicPage({ domain: 'glim', topic: 'code', summary: "'Code taste for glim files.'", links: Object.keys(notes) });
+    notes['wiki/glim/code/code.md'] = topicPage({ domain: 'glim', topic: 'code', summary: "'Code taste for glim files.'", links: Object.keys(notes) });
     for (const [rel, text] of Object.entries(notes)) v.write(rel, text);
     proposedRow(v, 'glim/always-rule');
     const project = v.project.replace(/\\/g, '/');
@@ -431,17 +447,17 @@ export const PRESETS = {
       evidence: [`- ${asOf} · source · session 1a2b3c4d · raw/refs/ledger-guide.md · dated ${asOf} · "${quote}" (a-00000002)`],
     });
     const notes = {
-      'wiki/almanac/rules/ledger-v2.md': knowledge('2.0.0', '3.0.0', 'openLedger takes a path and returns the ledger', 'Call openLedger with the path.', 'Pass openLedger an options object.'),
-      'wiki/almanac/rules/ledger-v3.md': knowledge('3.0.0', null, 'openLedger takes an options object with a path field', 'Call openLedger with { path }.', 'Pass openLedger a bare path.'),
+      'wiki/almanac/ledger/ledger-v2.md': knowledge('2.0.0', '3.0.0', 'openLedger takes a path and returns the ledger', 'Call openLedger with the path.', 'Pass openLedger an options object.'),
+      'wiki/almanac/ledger/ledger-v3.md': knowledge('3.0.0', null, 'openLedger takes an options object with a path field', 'Call openLedger with { path }.', 'Pass openLedger a bare path.'),
     };
     const rules = Object.keys(notes);
     const source = ref => sourcePage({
       domain: 'almanac', topic: 'ledger', summary: `'What ${ref} says about openLedger.'`, source: ref, dated: asOf,
       body: ['## You said', '', "## Agent's reading", 'How openLedger is called in each major version.', '', '## Rules', ...rules.map(r => `- ${link(r)}`)],
     });
-    notes['wiki/almanac/sources/source-ledger-guide.md'] = source('raw/refs/ledger-guide.md');
-    notes['wiki/almanac/sources/source-ledger-repo.md'] = source('raw/refs/ledger-repo.md');
-    notes['wiki/almanac/topics/ledger.md'] = topicPage({ domain: 'almanac', topic: 'ledger', summary: "'Facts about the pkg ledger API.'", links: Object.keys(notes) });
+    notes['wiki/almanac/ledger/source-ledger-guide.md'] = source('raw/refs/ledger-guide.md');
+    notes['wiki/almanac/ledger/source-ledger-repo.md'] = source('raw/refs/ledger-repo.md');
+    notes['wiki/almanac/ledger/ledger.md'] = topicPage({ domain: 'almanac', topic: 'ledger', summary: "'Facts about the pkg ledger API.'", links: Object.keys(notes) });
     for (const [rel, text] of Object.entries(notes)) v.write(rel, text);
     v.write('tools/ext/readers/fixture.mjs', FIXTURE_READER);
     return { domains: { almanac: { title: 'Almanac', topics: ['ledger'], markers: ['almanac.project'], readers: ['fixture'] } } };
@@ -457,12 +473,12 @@ export const PRESETS = {
       { kind: 'pdf', extractor: 'fixture', extractor_version: "'1.0'", source: 'raw/refs/paper.pdf' },
       '[p. 1]\nThe glimmer index counts each lit cell.\n[p. 2]\nA cell lit twice still counts once.\n',
     ));
-    const paper = 'wiki/archive/sources/source-paper.md';
+    const paper = 'wiki/archive/papers/source-paper.md';
     v.write(paper, sourcePage({
       domain: 'archive', topic: 'papers', summary: "'How the paper counts lit cells.'", keywords: ['glimmer index'], source: 'raw/refs/paper.pdf',
       body: ['## You said', '', "## Agent's reading", 'A cell lit twice counts once.[^1]', '', '[^1]: raw/refs/paper.pdf#page=2', '', '## Rules'],
     }));
-    v.write('wiki/archive/topics/papers.md', topicPage({ domain: 'archive', topic: 'papers', summary: "'Papers on lit cells.'", links: [paper] }));
+    v.write('wiki/archive/papers/papers.md', topicPage({ domain: 'archive', topic: 'papers', summary: "'Papers on lit cells.'", links: [paper] }));
     return { domains: { archive: { title: 'Archive', topics: ['papers'], vaultOnly: true } }, config: { extractors: ['fixture'] } };
   },
 
@@ -470,22 +486,22 @@ export const PRESETS = {
   journal(v, { newProject }) {
     const dir = newProject();
     v.projects.journal = dir;
-    const mine = 'wiki/journal/concepts/morning-pages.md';
+    const mine = 'wiki/journal/days/morning-pages.md';
     v.write(mine, pageNote({
       domain: 'journal', kind: 'concept', topic: 'days', summary: "'How I start a day.'", extra: ['author: user'],
       body: ['I write three pages before I open any mail.', '', '## Agent notes', ''],
     }));
-    v.write('wiki/journal/topics/days.md', topicPage({ domain: 'journal', topic: 'days', summary: "'How the user plans a day.'", links: [mine] }));
+    v.write('wiki/journal/days/days.md', topicPage({ domain: 'journal', topic: 'days', summary: "'How the user plans a day.'", links: [mine] }));
     return { domains: { journal: { title: 'Journal', topics: ['days'] } }, local: { journal: { paths: [dir.replace(/\\/g, '/')] } } };
   },
 
   // Everywhere: its pages and keyword rules reach every session, with no markers or paths.
   commons(v) {
     const notes = {
-      'wiki/commons/rules/plain-rule.md': ruleNote({ domain: 'commons', topic: 'words', keywords: ['plainspeak'], doLine: 'Use the short word.', notLine: 'Reach for the long word.', because: 'The user reads in a terminal.' }),
-      'wiki/commons/concepts/plain-words.md': pageNote({ domain: 'commons', kind: 'concept', topic: 'words', summary: "'Short words that say the same.'", keywords: ['plainspeak'], body: ['Use for utilize; end for terminate.'] }),
+      'wiki/commons/words/plain-rule.md': ruleNote({ domain: 'commons', topic: 'words', keywords: ['plainspeak'], doLine: 'Use the short word.', notLine: 'Reach for the long word.', because: 'The user reads in a terminal.' }),
+      'wiki/commons/words/plain-words.md': pageNote({ domain: 'commons', kind: 'concept', topic: 'words', summary: "'Short words that say the same.'", keywords: ['plainspeak'], body: ['Use for utilize; end for terminate.'] }),
     };
-    notes['wiki/commons/topics/words.md'] = topicPage({ domain: 'commons', topic: 'words', summary: "'Word choice everywhere.'", links: Object.keys(notes) });
+    notes['wiki/commons/words/words.md'] = topicPage({ domain: 'commons', topic: 'words', summary: "'Word choice everywhere.'", links: Object.keys(notes) });
     for (const [rel, text] of Object.entries(notes)) v.write(rel, text);
     proposedRow(v, 'commons/plain-rule');
     return { domains: { commons:{ title: 'Commons', topics: ['words'], everywhere: true } } };

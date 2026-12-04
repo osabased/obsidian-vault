@@ -42,13 +42,13 @@ test('6.1a: a session in an unlisted folder holding a domain\'s marker gets its 
     do: 'Name steps after their screen.', not: 'Leave step names bare.', applies_to: ['docs/**/*.md'],
   });
   assert.equal(r.code, 0, r.stderr);
-  assert.ok(v.exists('wiki/glim/rules/name-steps.md'));
+  assert.ok(v.exists('wiki/glim/naming/name-steps.md'));
 });
 
 test('6.1a: in a monorepo each package\'s edits get its own domain, and a session at the root hears both', t => {
   const v = makeVault(t, { presets: ['glim', 'almanac'] });
-  v.write('wiki/almanac/rules/always-a.md', ruleNote({ domain: 'almanac', topic: 'ledger', always: true, doLine: 'Almanac always.' }));
-  v.write('wiki/almanac/rules/shimmer-a.md', ruleNote({ domain: 'almanac', topic: 'ledger', keywords: ['shimmer'], doLine: 'Log each shimmer in the ledger.' }));
+  v.write('wiki/almanac/ledger/always-a.md', ruleNote({ domain: 'almanac', topic: 'ledger', always: true, doLine: 'Almanac always.' }));
+  v.write('wiki/almanac/ledger/shimmer-a.md', ruleNote({ domain: 'almanac', topic: 'ledger', keywords: ['shimmer'], doLine: 'Log each shimmer in the ledger.' }));
   const root = folder(t, ['packages/a/glim.project', 'packages/b/almanac.project']);
   const sid = sessionId();
   const start = context(v.startSession(sid, { cwd: root }));
@@ -70,7 +70,7 @@ test('6.1a: in a monorepo each package\'s edits get its own domain, and a sessio
 
 test('session start looks below its folder only to reach.markerDepth, past dot-folders and ignored folders', t => {
   const v = makeVault(t, { domains: { alpha: ALPHA, beta: BETA, gamma: { title: 'Gamma', markers: ['gamma.project'], topics: [] } } });
-  for (const d of ['alpha', 'beta', 'gamma']) v.write(`wiki/${d}/rules/always.md`, ruleNote({ domain: d, always: true }));
+  for (const d of ['alpha', 'beta', 'gamma']) v.write(`wiki/${d}/code/always.md`, ruleNote({ domain: d, always: true }));
   const root = folder(t, ['one/two/three/alpha.project', 'one/two/three/four/gamma.project', '.hidden/beta.project', 'deps/beta.project', 'out/x/gamma.project']);
   fs.writeFileSync(path.join(root, '.gitignore'), '# built\n/deps/\nout\n');
   const start = context(v.startSession(sessionId(), { cwd: root }));
@@ -81,16 +81,16 @@ test('session start looks below its folder only to reach.markerDepth, past dot-f
 
 test('a domain\'s paths in vault.local.json put a folder in it, and edits there get its rules', t => {
   const v = makeVault(t, { presets: ['journal'] });
-  v.write('wiki/journal/rules/gate-j.md', ruleNote({ domain: 'journal', topic: 'days', applies_to: ['src/**'] }));
+  v.write('wiki/journal/days/gate-j.md', ruleNote({ domain: 'journal', topic: 'days', applies_to: ['src/**'] }));
   const dir = v.projects.journal;
   assert.match(denied(edit(v, sessionId(), '', { abs: path.join(dir, 'src', 'x.txt'), cwd: dir })) ?? '', /journal\/gate-j/);
 });
 
 test('6.1a: an everywhere domain\'s pages and keyword rules reach any folder, and its glob and always rules do not', t => {
   const v = makeVault(t, { presets: ['commons'] });
-  v.write('wiki/commons/concepts/files.md', pageNote({ domain: 'commons', kind: 'concept', topic: 'words', applies_to: ['**/*.txt'] }));
-  v.write('wiki/commons/rules/gate.md', ruleNote({ domain: 'commons', topic: 'words', applies_to: ['**/*.txt'], doLine: 'Gate rule.' }));
-  v.write('wiki/commons/rules/always.md', ruleNote({ domain: 'commons', topic: 'words', always: true, doLine: 'Always rule.' }));
+  v.write('wiki/commons/words/files.md', pageNote({ domain: 'commons', kind: 'concept', topic: 'words', applies_to: ['**/*.txt'] }));
+  v.write('wiki/commons/words/gate.md', ruleNote({ domain: 'commons', topic: 'words', applies_to: ['**/*.txt'], doLine: 'Gate rule.' }));
+  v.write('wiki/commons/words/always.md', ruleNote({ domain: 'commons', topic: 'words', always: true, doLine: 'Always rule.' }));
   const dir = folder(t);
   const sid = sessionId();
   assert.doesNotMatch(context(v.startSession(sid, { cwd: dir })), /commons\/always/);
@@ -106,7 +106,7 @@ test('6.1a: an everywhere domain\'s pages and keyword rules reach any folder, an
 test("an everywhere domain's always rule with keywords comes once a session, by whichever route brings it first", t => {
   const v = makeVault(t, { domains: { wide: { title: 'Wide', topics: ['code'], everywhere: true, markers: ['wide.project'] } } });
   fs.writeFileSync(path.join(v.project, 'wide.project'), '');
-  const calm = doLine => v.write('wiki/wide/rules/calm.md', ruleNote({ domain: 'wide', always: true, keywords: ['calm'], doLine, notLine: 'Panic.' }));
+  const calm = doLine => v.write('wiki/wide/code/calm.md', ruleNote({ domain: 'wide', always: true, keywords: ['calm'], doLine, notLine: 'Panic.' }));
   calm('Stay calm.');
   const away = folder(t);
   const loaded = sessionId();
@@ -129,7 +129,7 @@ test('a recorded reach with domains and no roots, as older tools wrote it, keeps
   const entry = JSON.parse(v.read(file));
   delete entry.reach.roots;
   v.write(file, JSON.stringify(entry));
-  v.write('wiki/alpha/rules/late.md', ruleNote({ domain: 'alpha', always: true, doLine: 'Alpha late rule.', notLine: 'Skip it.' }));
+  v.write('wiki/alpha/code/late.md', ruleNote({ domain: 'alpha', always: true, doLine: 'Alpha late rule.', notLine: 'Skip it.' }));
   assert.match(context(prompt(v, sid, 'hello', { cwd: dir })), /alpha\/late/);
   assert.match(v.run('status.mjs', [sid]).stdout, /^vault: alpha · 1 rule \(1 always\)/);
 });
@@ -210,7 +210,7 @@ test('a folder\'s domains are the nearest marker folder\'s and the paths that ho
 test('a session in the vault folder takes no domain from a marker inside raw/refs', t => {
   const v = makeVault(t, { domains: { alpha: ALPHA } });
   v.write('raw/refs/somerepo/alpha.project', '');
-  v.write('wiki/alpha/rules/alpha-always.md', ruleNote({ domain: 'alpha', topic: 'code', always: true, doLine: 'Open each alpha file with its purpose.' }));
+  v.write('wiki/alpha/code/alpha-always.md', ruleNote({ domain: 'alpha', topic: 'code', always: true, doLine: 'Open each alpha file with its purpose.' }));
   const sid = sessionId();
   const out = v.startSession(sid, { cwd: v.root });
   assert.doesNotMatch(out?.hookSpecificOutput?.additionalContext ?? '', /alpha\/alpha-always/);

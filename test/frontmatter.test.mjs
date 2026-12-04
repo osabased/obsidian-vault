@@ -140,7 +140,7 @@ test('a long run of spaces parses in linear time', () => {
 test('a rule whose extra field never closes its quote keeps its topic and applies_to', async t => {
   const v = makeVault(t);
   const rules = await v.import('lib/rules.mjs');
-  const n = rules.parseNote(ruleNote({ domain: v.domain, keywords: ['tabs'], applies_to: ['src/**'], extra: ["note: 'unclosed"] }), `wiki/${v.domain}/rules/r.md`);
+  const n = rules.parseNote(ruleNote({ domain: v.domain, keywords: ['tabs'], applies_to: ['src/**'], extra: ["note: 'unclosed"] }), `wiki/${v.domain}/code/r.md`);
   assert.deepEqual(n.applies_to, ['src/**']);
   assert.equal(n.data.topic, 'code');
   assert.equal(rules.noteErrors(n).filter(e => /never closes/.test(e)).length, 1);
@@ -159,16 +159,16 @@ test('lint reports a quote that never closes in a saved source, a bundle source.
 
 test('lint marks a note whose quote never closes, and reads a folded summary whole', async t => {
   const v = makeVault(t);
-  const page = (summary, name) => v.write(`wiki/${v.domain}/concepts/${name}.md`, [
+  const page = (summary, name) => v.write(`wiki/${v.domain}/code/${name}.md`, [
     '---', 'type: page', `domain: ${v.domain}`, 'kind: concept', 'topic: code', ...summary, 'created: 2026-10-01', 'updated: 2026-10-01', '---', 'text', '',
   ].join('\n'));
   page(["summary: 'one line", "  and two'"], 'folded');
   page(["summary: 'one line", 'created2: 1'], 'open');
-  v.write(`wiki/${v.domain}/rules/r.md`, ruleNote({ domain: v.domain, keywords: ['x'] }));
+  v.write(`wiki/${v.domain}/code/r.md`, ruleNote({ domain: v.domain, keywords: ['x'] }));
   const { loadNotes } = await v.import('lib/rules.mjs');
   const notes = Object.fromEntries(loadNotes().map(n => [n.slug, n]));
   assert.equal(notes.folded.summary, 'one line and two');
-  assert.deepEqual((await lintFound(v, /quote.*never closes/)).map(f => f.file), [`wiki/${v.domain}/concepts/open.md`]);
+  assert.deepEqual((await lintFound(v, /quote.*never closes/)).map(f => f.file), [`wiki/${v.domain}/code/open.md`]);
 });
 
 test('a value with a line break is written double-quoted and reads back whole, replacing a folded one in full', () => {

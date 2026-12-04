@@ -27,7 +27,7 @@ test('a note saved again with the same text stays unverified in later sessions a
   assert.match(ledgerEdit(v, sid), labelled);
   // Same bytes, a new mtime: what a sync tool or a checkout leaves.
   const old = new Date(Date.now() - 2 * 3600e3);
-  fs.utimesSync(v.at('wiki', 'almanac', 'rules', 'ledger-v2.md'), old, old);
+  fs.utimesSync(v.at('wiki', 'almanac', 'ledger', 'ledger-v2.md'), old, old);
   for (let i = 0; i < 2; i++) {
     sid = sessionId();
     v.startSession(sid, { cwd });
@@ -51,7 +51,7 @@ test('a copy that lands in raw/refs/ with no note changed is derived at the next
 
 test('a note that cites a URL is unverified once the URL has a copy fetched after its as_of', t => {
   const v = makeVault(t, { presets: ['almanac'] });
-  const note = (slug, asOf, id) => v.write(`wiki/almanac/rules/${slug}.md`, ruleNote({
+  const note = (slug, asOf, id) => v.write(`wiki/almanac/ledger/${slug}.md`, ruleNote({
     domain: 'almanac', topic: 'ledger', kind: 'knowledge', basis: 'source', applies_to: ['src/**'], extra: [`as_of: ${asOf}`],
     doLine: `Pass openLedger a path (${slug}).`, notLine: 'Pass it an object.', because: 'The guide says so.',
     evidence: [`- ${asOf} · source · session 1a2b3c4d · ${LEDGER_URL} · dated ${asOf} · "openLedger takes a path and returns the ledger" (a-0000000${id})`],
@@ -70,7 +70,7 @@ test('a note that cites a URL is unverified once the URL has a copy fetched afte
 test('a check that finds the source changed leaves a note on the old copy as stale as its as_of', async t => {
   const server = await serve(t, { '/ledger': { body: LEDGER_GUIDE, etag: '"ledger-1"' } });
   const v = makeVault(t, { presets: ['almanac'], sources: { url: server.url('/ledger') } });
-  const rel = 'wiki/almanac/rules/ledger-v2.md';
+  const rel = 'wiki/almanac/ledger/ledger-v2.md';
   v.write(rel, v.read(rel).replace(/^as_of: .*$/m, `as_of: ${daysAgo(300)}`));
   const stale = () => v.run('lint.mjs').stdout.split('\n').filter(l => l.startsWith(`warn ${rel}: `) && /days/.test(l));
   v.run('build.mjs');

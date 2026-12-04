@@ -10,14 +10,14 @@ const savedOn = (v, rel) => today(fs.statSync(v.at(...rel.split('/'))).mtime);
 function brokenVault(t) {
   const v = makeVault(t);
   v.write('raw/refs/guide.md', 'The guide says to do the thing.\n');
-  v.write('wiki/glim/rules/said.md', ruleNote({
+  v.write('wiki/glim/code/said.md', ruleNote({
     because: 'It reads better.',
     keywords: ['thing'],
     evidence: ['- 2026-10-01 · stated · session 1a2b3c4d · "see [[glim/code]]" (a-00000001)'],
   }).replace('## Examples\n', '## Examples\n\n- [[glim/code]]\n'), { saved: OLD });
-  v.write('wiki/glim/topics/code.md', pageNote({ body: [
-    'Links [[glim/said]] and [[glim/said#Do|the rule]], [the rule](glim/said.md) and [here](./said.md), and [[nowhere]].',
-    'The guide is [[wiki/glim/sources/guide|guide]].',
+  v.write('wiki/glim/code/code.md', pageNote({ body: [
+    'Links [[glim/said]] and [[glim/said#Do|the rule]], [the rule](glim/said.md) and [here](../rules/said.md), and [[nowhere]].',
+    'The guide is [[wiki/glim/code/guide|guide]].',
     '',
     '| Rule | Why |',
     '| --- | --- |',
@@ -36,13 +36,13 @@ function brokenVault(t) {
     '',
     '## Rules',
     '',
-    '- [[wiki/glim/rules/said|said]]',
+    '- [[wiki/glim/code/said|said]]',
     '',
     '## You said',
     '',
     '- 2026-10-01 · session 1a2b3c4d · "see [[glim/said]]"',
   ] }), { saved: OLD });
-  v.write('wiki/glim/sources/guide.md', sourcePage({ source: "'./raw/refs/guide.md'", dated: '2026-10-01' }).replace(/\n/g, '\r\n'), { saved: OLD });
+  v.write('wiki/glim/code/guide.md', sourcePage({ source: "'./raw/refs/guide.md'", dated: '2026-10-01' }).replace(/\n/g, '\r\n'), { saved: OLD });
   return v;
 }
 
@@ -55,18 +55,18 @@ test('lint --fix rewrites the paths lint gives outside the quoted words, and reb
   assert.equal(lines.filter(l => l.startsWith('fixed ')).length, 9, r.stdout);
   assert.ok(lines.includes('rebuilt index.md'), r.stdout);
   assert.deepEqual(lines.slice(-3), [
-    'warn wiki/glim/topics/code.md: links [[nowhere]], which has no note',
+    'warn wiki/glim/code/code.md: links [[nowhere]], which has no note',
     "warn wiki: 2 quotes can't be checked: 2 cite a session whose transcript is gone. node tools/review.mjs status lists them.",
     '0 errors, 2 warnings',
   ]);
 
-  assert.deepEqual(v.read('wiki/glim/topics/code.md').split('\n').slice(10, -1), [
-    'Links [[wiki/glim/rules/said|said]] and [[wiki/glim/rules/said#Do|the rule]], [the rule](wiki/glim/rules/said.md) and [here](wiki/glim/rules/said.md), and [[nowhere]].',
-    'The guide is [[wiki/glim/sources/guide|guide]].',
+  assert.deepEqual(v.read('wiki/glim/code/code.md').split('\n').slice(10, -1), [
+    'Links [[wiki/glim/code/said|said]] and [[wiki/glim/code/said#Do|the rule]], [the rule](wiki/glim/code/said.md) and [here](wiki/glim/code/said.md), and [[nowhere]].',
+    'The guide is [[wiki/glim/code/guide|guide]].',
     '',
     '| Rule | Why |',
     '| --- | --- |',
-    '| [[wiki/glim/rules/said\\|said]] | it says so |',
+    '| [[wiki/glim/code/said\\|said]] | it says so |',
     '',
     'Write it as `[[glim/said]]`.',
     '',
@@ -81,19 +81,19 @@ test('lint --fix rewrites the paths lint gives outside the quoted words, and reb
     '',
     '## Rules',
     '',
-    '- [[wiki/glim/rules/said|said]]',
+    '- [[wiki/glim/code/said|said]]',
     '',
     '## You said',
     '',
     '- 2026-10-01 · session 1a2b3c4d · "see [[glim/said]]"',
   ]);
-  const rule = v.read('wiki/glim/rules/said.md');
-  assert.match(rule, /## Examples\n\n- \[\[wiki\/glim\/topics\/code\|code\]\]\n/);
+  const rule = v.read('wiki/glim/code/said.md');
+  assert.match(rule, /## Examples\n\n- \[\[wiki\/glim\/code\/code\|code\]\]\n/);
   assert.match(rule, /## Evidence\n- 2026-10-01 · stated · session 1a2b3c4d · "see \[\[glim\/code\]\]" \(a-00000001\)\n/);
-  const source = v.read('wiki/glim/sources/guide.md');
+  const source = v.read('wiki/glim/code/guide.md');
   assert.match(source, /\r\nsource: 'raw\/refs\/guide\.md'\r\n/);
   assert.doesNotMatch(source, /[^\r]\n/);
-  for (const rel of ['wiki/glim/rules/said.md', 'wiki/glim/topics/code.md', 'wiki/glim/sources/guide.md']) {
+  for (const rel of ['wiki/glim/code/said.md', 'wiki/glim/code/code.md', 'wiki/glim/code/guide.md']) {
     assert.match(v.read(rel), /\nupdated: 2026-10-01\r?\n/);
     assert.equal(savedOn(v, rel), '2026-10-01', `${rel} keeps the day it was saved, so the pages that watch it don't go stale`);
   }
@@ -107,13 +107,13 @@ test('lint --fix rewrites the paths lint gives outside the quoted words, and reb
 
 test('lint --fix leaves a link to a key two notes share', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/rules/said.md', ruleNote({ because: 'It reads better.' }));
-  v.write('wiki/glim/topics/said.md', pageNote());
-  v.write('wiki/glim/topics/code.md', pageNote({ body: ['See [[glim/said]].', '', '## Rules'] }));
-  const before = v.read('wiki/glim/topics/code.md');
+  v.write('wiki/glim/code/said.md', ruleNote({ because: 'It reads better.' }));
+  v.write('wiki/glim/layout/said.md', pageNote({ topic: 'layout' }));
+  v.write('wiki/glim/code/code.md', pageNote({ body: ['See [[glim/said]].', '', '## Rules'] }));
+  const before = v.read('wiki/glim/code/code.md');
   const r = v.run('lint.mjs', ['--fix']);
   assert.doesNotMatch(r.stdout, /^fixed /m);
-  assert.equal(v.read('wiki/glim/topics/code.md'), before);
+  assert.equal(v.read('wiki/glim/code/code.md'), before);
 });
 
 test('lint --fix takes --fail-on, and refuses other arguments', t => {

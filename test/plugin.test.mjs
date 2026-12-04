@@ -93,7 +93,7 @@ const onlyCopy = v => [path.basename(v.live()), 'current'].sort();
 
 test('the launcher runs the hook from the vault, with the timeout it was given', t => {
   const v = liveVault(t);
-  v.write('wiki/glim/rules/gate.md', '---\ntype: rule\ndomain: glim\nkind: taste\nbasis: stated\ntopic: code\nalways: false\napplies_to:\n  - "src/**"\ntriggers: []\nkeywords: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\n**Do:** Do it.\n**Not:** Not it.\n**Because:**\n');
+  v.write('wiki/glim/code/gate.md', '---\ntype: rule\ndomain: glim\nkind: taste\nbasis: stated\ntopic: code\nalways: false\napplies_to:\n  - "src/**"\ntriggers: []\nkeywords: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\n**Do:** Do it.\n**Not:** Not it.\n**Because:**\n');
   const started = launch('session-start', { vault: v.root, input: JSON.stringify({ session_id: sessionId(), cwd: v.project, hook_event_name: 'SessionStart', source: 'startup' }) });
   assert.equal(started.code, 0, started.stderr);
   assert.match(JSON.parse(started.stdout).hookSpecificOutput.additionalContext, /^Vault/);

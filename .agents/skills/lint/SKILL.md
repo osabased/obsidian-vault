@@ -53,7 +53,7 @@ A background subagent runs this when session start finds /lint overdue. No one a
 
 1. Run step 1.
 2. Run `node tools/review.mjs upkeep` in place of `review.mjs status`: the same status, but it leaves the hook-error line and the reminder to the user's /lint. Work its sections for your domains as step 2 says.
-3. Run step 3.
+3. Run step 3 with `node tools/lint.mjs --fix --unattended`, which marks its fixes unattended in changes.md.
 4. Read your domains' notes as step 4 says.
 5. Fix and draft as step 5 says, with these changes:
    - For a domain your brief says to draft every change for, draft each one with `node tools/queue.mjs draft`, pages included. For the others, propose each rule change through the vault's `propose` tool and edit pages directly: the vault writes what its setting writes at once, marked unattended in changes.md, and queues the rest for the user.
