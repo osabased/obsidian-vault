@@ -766,8 +766,6 @@ export function markdownFiles(extra = []) {
 // A checkout gives every file the same day, which flags nothing. A date in the future is a typo, not a change.
 const changed = n => [n.data.updated, today(new Date(n.saved))].filter(d => validDay(d) && d <= today()).sort().at(-1);
 
-const SECTIONS = { source: ['You said', "Agent's reading", 'Rules'], topic: ['Rules'] };
-
 // /ingest finds a source's page by the path its source gives, so each file has one spelling.
 // A source page records what its source said. The other pages sum up the rules they link and the source pages they
 // cite, and a topic page every source page on its topic too, so they go stale when one changes after them.
@@ -788,10 +786,8 @@ function lintPage(n, watched, add) {
   if (!n.summary && !isUserPage(n)) add('warn', n.rel, 'no summary. Give it one line, so the index says what the page holds');
   if (!PAGE_KINDS.includes(n.kind)) add('warn', n.rel, `a page needs kind: ${joinList(PAGE_KINDS, 'or')}`);
   if (isSourcePage(n) && source == null) add('warn', n.rel, 'no source. A source page names the file under raw/ or the URL it is about');
-  const needs = SECTIONS[n.kind] ?? [];
-  const missing = needs.filter(s => !hasSection(n, s)).map(s => `## ${s}`);
-  if (missing.length) {
-    add('warn', n.rel, `no ${joinList(missing, 'or')} section. A ${n.kind} page has ${joinList(needs.map(s => `## ${s}`), 'and')}, even when ${needs.length > 1 ? 'one is' : 'it is'} empty`);
+  if (['source', 'topic'].includes(n.kind) && !hasSection(n, 'Rules')) {
+    add('warn', n.rel, `no ## Rules section. A ${n.kind} page has ## Rules, even when it is empty`);
   }
   const misplaced = (fields, owner, instead) => {
     const set = fields.filter(f => n.data[f] != null);

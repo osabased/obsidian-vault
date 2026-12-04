@@ -11,7 +11,7 @@ An Obsidian vault that an agent keeps, after Andrej Karpathy's [LLM wiki](https:
 
 ## How it works
 
-- **Ingest.** `/ingest` a file or URL. It becomes a source page, every page it touches is updated, and with rules on, what you say about it becomes rules.
+- **Ingest.** `/ingest` a file or URL, or `/ingest import` a folder of notes. What it says goes onto the pages it touches, and with rules on, what you say about it becomes rules.
 - **Query.** Agents read `index.md` or search the vault before deciding something it settles, and file a useful answer back as a page.
 - **Lint.** `/lint` checks the whole wiki: contradictions, stale pages, sources that changed since they were saved, and gaps worth a search.
 - **Rules**, opt-in. A vault starts with rules off and holds pages only. `/obsidian-vault:vault rules on` turns them on: hooks then deliver rules to Claude Code and Codex sessions, `global`'s everywhere and a domain's in the projects it covers, and when you correct the agent it proposes a new one.

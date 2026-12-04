@@ -1,5 +1,5 @@
 import { appendLog, fromRoot, readJsonSafe, safeId } from './lib/vault.mjs';
-import { KEY_RE, readNote, keyOf, isUrl, rawFile, loadNotes } from './lib/rules.mjs';
+import { KEY_RE, readNote, keyOf, isUrl, sourceItem, loadNotes } from './lib/rules.mjs';
 import { build } from './lib/build.mjs';
 import { UsageError, readInput, schemaOf, schemaArg } from './lib/input.mjs';
 import { currentSession, shortName } from './lib/agents.mjs';
@@ -8,11 +8,11 @@ import { registry } from './lib/sessions.mjs';
 const USAGE = `usage: node tools/log.mjs <page>
        node tools/log.mjs ingest [--batch] <source> <page>...
        node tools/log.mjs query "<question>" <page>...
-A page is wiki/<domain>/<topic>/<slug>.md, or its full path. A source is a file under raw/ or a URL.`;
+A page is wiki/<domain>/<topic>/<slug>.md, or its full path. A source is a file under raw/, a bundle's folder or a URL.`;
 
 const FIELDS = [
   { name: 'pages', type: 'string[]', required: true, help: ['the pages written, each wiki/<domain>/<topic>/<slug>.md or its full path; exactly one unless ingest or query is given'] },
-  { name: 'ingest', type: 'string', help: ['a file under raw/ or a URL: logs an ingest of it that wrote pages'] },
+  { name: 'ingest', type: 'string', help: ["a file under raw/, a bundle's folder or a URL: logs an ingest of it that wrote pages"] },
   { name: 'batch', type: 'boolean', help: ['true with ingest, for an ingest done without the user'] },
   { name: 'query', type: 'string', help: ['the question an answer was filed back for in pages; instead of ingest'] },
 ];
@@ -43,8 +43,8 @@ function pageKey(ref) {
 
 function sourceRef(ref) {
   if (isUrl(ref)) return ref;
-  const rel = rawFile(fromRoot(ref));
-  if (!rel) throw new Error(`${ref} is not a URL or a file under raw/ that exists.`);
+  const { rel } = sourceItem(fromRoot(ref));
+  if (!rel) throw new Error(`${ref} is not a URL, a file under raw/ that exists or a bundle's folder.`);
   return rel;
 }
 

@@ -123,17 +123,21 @@ None of the three decisions sections read (all-rounder §5, self-maintaining §1
 This is a branch for an existing Obsidian vault or folder of notes, and the VFX merge takes it (§6).
 - **Text.** A note keeps its body text, with three mechanical changes:
   - links are rewritten to the new slugs;
-  - `Measured <date>` labels become trust footnotes;
+  - `Measured <date>` labels become trust footnotes in place;
   - embeds point at the bundle.
 
   Nothing is merged during import. Merging is composition (§3).
+- **Unchecked claims.** Labelling each claim takes judgement, which no script has. Each concept, entity and guide page instead ends with one `unverified` footnote for the page, and per-claim labels wait for composition (the user, 2026-12-04). Lint passes such a page (fixture probe, 2026-12-04).
 - **Frontmatter.** The note gets the vault's frontmatter. Its own fields are dropped, except aliases, which are kept.
-- **Binaries.** Images and other binaries go into a `raw/refs/` bundle.
+- **Binaries.** Images and other binaries go into a `raw/refs/` bundle, which gets its own source page naming the folder it came from and the day. Without one, `review.mjs sources` lists the bundle and `/ingest batch` would take it in (fixture probe, 2026-12-04).
 - **Markdown never goes into `raw/`**, since `review.mjs sources` would list it forever.
+- **Consent.** The pages are written by script, outside the edit hook and `raw/changes/`, so `undo` can't take them back. The survey tells the user the page count and that the log line is the only list of the pages, and their agreement there covers the whole import (the user, 2026-12-04).
+- **Log.** `log` takes the bundle's folder as `ingest`.
 - **Kind:**
-  - **A study with a URL** becomes a source page. Its `source` may be the URL itself (`reference/notes.md:103`), so nothing is fetched.
-  - **Any other study** becomes a concept or entity page, with its claims under `measured` or `unverified` labels. That covers a measurement study (`Beam Analysis`), and a study whose source sits in another machine's Downloads folder or is only a place id.
-  - **Sections.** Source pages need `## You said`, `## Agent's reading` and `## Rules` (`reference/notes.md:110`). §2.4 makes the first two optional, so imported source pages get only an empty `## Rules`.
+  - **A study with a URL** becomes a source page. Its `source` may be the URL itself (the `source` field under Pages in `reference/notes.md`), so nothing is fetched.
+  - **Steps for building something** become a guide page (§2.3).
+  - **Any other study** becomes a concept or entity page, with its claims under `measured` labels or the page's `unverified` footnote. That covers a measurement study (`Beam Analysis`), and a study whose source sits in another machine's Downloads folder or is only a place id.
+  - **Sections.** Source pages need only `## Rules` (§2.4), so imported source pages get an empty `## Rules`.
 
 ## 3. Later: proposed, each with the event that would justify it
 
@@ -228,7 +232,7 @@ Each part is handed over uncommitted for review before the next starts. Each che
 | 2 | Topic folders (§2.5) | A test in `test/`: a page at `wiki/d/<topic>/x.md` and a rule at `wiki/d/<topic>/r.md` lint clean; a note whose folder isn't its topic warns with the move; a rule reworded to a new topic moves, and its links are rewritten. Then the 49 test files move to topic folders and the suite passes |
 | 3 | Trust labels (§2.2) | A test: `[^1]: measured 2026-12-03 · Studio MCP` lints clean, and `[^1]: measured` with no date errors |
 | 4 | Guide kind and sections (§2.3) | A test: `kind: guide` lints clean with `## Common mistakes` and `## Checklist`, `search` finds it by kind, and a page offer for a guide goes through |
-| 5 | `/ingest` text (§2.4, §2.6) | `grep -n "/ingest import" .claude/skills/ingest/SKILL.md` prints the import branch (nothing now), and `node tools/lint.mjs` passes, so the skill copies match |
+| 5 | `/ingest` text (§2.4, §2.6) | `grep -n "/ingest import" .claude/skills/ingest/SKILL.md` prints the import branch, and `node tools/lint.mjs` passes, so the skill copies match |
 
 After these: the `design-quality.md` build (lookup agent, TL;DRs, facts check), then the VFX merge (§6).
 

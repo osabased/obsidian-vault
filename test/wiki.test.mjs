@@ -35,6 +35,8 @@ test('lint warns on a page missing a section its kind has, or holding a source f
   const v = makeVault(t);
   v.write('wiki/glim/source-shop.md', sourcePage({ source: 'https://example.com/shop', body: ['## You said', '', 'Shows a shop.'] }));
   v.write('wiki/glim/source-full.md', sourcePage({ source: 'https://example.com/full' }));
+  // You said and Agent's reading are optional, so a source page needs only its Rules.
+  v.write('wiki/glim/source-bare.md', sourcePage({ source: 'https://example.com/bare', body: ['Shows a bare shop.', '', '## Rules'] }));
   v.write('wiki/glim/code.md', page({ kind: 'topic' }));
   v.write('wiki/glim/layout.md', page({ kind: 'topic', topic: 'layout', body: ['## Rules'] }));
   v.write('wiki/glim/lit-types.md', page({ kind: 'concept', extra: ['source: https://example.com/x', 'source_date: 2026-09-30'] }));
@@ -45,7 +47,7 @@ test('lint warns on a page missing a section its kind has, or holding a source f
     ['wiki/glim/code.md', 'no ## Rules section. A topic page has ## Rules, even when it is empty'],
     ['wiki/glim/lit-types.md', 'source and source_date are for source pages. Cite a source with a footnote instead'],
     ['wiki/glim/runner.md', 'source is for source pages. Cite a source with a footnote instead'],
-    ['wiki/glim/source-shop.md', "no ## Agent's reading or ## Rules section. A source page has ## You said, ## Agent's reading and ## Rules, even when one is empty"],
+    ['wiki/glim/source-shop.md', 'no ## Rules section. A source page has ## Rules, even when it is empty'],
   ]);
   assert.ok(found.every(f => f.level === 'warn'));
 });
@@ -267,6 +269,8 @@ const logged = v => v.read('log.md').trim().split('\n').map(l => l.replace(/^- \
 test('log.mjs logs a page, an ingest, a batch ingest and a filed-back query as one line each', t => {
   const v = makeVault(t);
   v.write('raw/refs/shop.png', 'png');
+  v.write('raw/refs/kit/source.md', '---\nsha256: []\n---\n');
+  v.write('raw/refs/kit/tex/a.png', 'png');
   v.write('wiki/glim/source-shop.md', sourcePage({ source: 'raw/refs/shop.png' }));
   v.write('wiki/glim/code.md', page({ kind: 'topic', body: ['## Rules'] }));
   const env = { CLAUDE_CODE_SESSION_ID: SID };
@@ -274,6 +278,10 @@ test('log.mjs logs a page, an ingest, a batch ingest and a filed-back query as o
     ['wiki/glim/code.md'],
     ['ingest', 'raw/refs/shop.png', 'wiki/glim/source-shop.md', v.at('wiki', 'glim', 'code.md')],
     ['ingest', '--batch', 'https://example.com/notes', 'wiki/glim/code.md'],
+    // A bundle is one source, named by its folder, as a source page names it.
+    ['ingest', 'raw/refs/kit/', 'wiki/glim/code.md'],
+    // A file in a bundle is logged as its bundle.
+    ['ingest', 'raw/refs/kit/tex/a.png', 'wiki/glim/code.md'],
     ['query', 'How should tab bars space their tabs?', 'wiki/glim/code.md'],
   ]) {
     const r = v.run('log.mjs', args, { env });
@@ -283,6 +291,8 @@ test('log.mjs logs a page, an ingest, a batch ingest and a filed-back query as o
     `wrote page glim/code · session ${SID8}`,
     `ingest raw/refs/shop.png · pages glim/source-shop, glim/code · session ${SID8}`,
     `ingest https://example.com/notes · batch · pages glim/code · session ${SID8}`,
+    `ingest raw/refs/kit · pages glim/code · session ${SID8}`,
+    `ingest raw/refs/kit · pages glim/code · session ${SID8}`,
     `query "How should tab bars space their tabs?" · filed in glim/code · session ${SID8}`,
   ]);
   assert.ok(v.exists('index.md'));
@@ -296,6 +306,7 @@ test('log.mjs logs nothing when the source or a page is wrong, or no page is nam
   for (const [args, code] of [
     [['ingest', 'raw/refs/missing.png', 'wiki/glim/code.md'], 1],
     [['ingest', 'notes.md', 'wiki/glim/code.md'], 1],
+    [['ingest', 'raw/refs', 'wiki/glim/code.md'], 1],
     [['ingest', 'raw/refs/shop.png', 'wiki/glim/code.md', 'wiki/glim/nope.md'], 1],
     [['ingest', 'raw/refs/shop.png', 'wiki/glim/some-rule.md'], 1],
     [['query', '  ', 'wiki/glim/code.md'], 2],
