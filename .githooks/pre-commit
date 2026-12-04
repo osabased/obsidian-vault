@@ -8,9 +8,9 @@ if [ -n "$changed" ] && [ "$VAULT_ALLOW_RAW_CHANGES" != 1 ]; then
   echo "Unstage them, or commit with VAULT_ALLOW_RAW_CHANGES=1 if the user asked for it." >&2
   exit 1
 fi
-# Notes and sources don't change what the tests run, so only a change to the code, the plugin manifest, their tests or the
-# oxlint rules waits on them.
-if git diff --cached --name-only | grep -qE '^((tools|test|hooks|mcp|\.githooks|\.claude-plugin)/|\.oxlintrc\.json$|setup\.mjs$)'; then
+# Notes and sources don't change what the tests run, so only a change to the code, the plugin manifest or agents, their
+# tests or the oxlint rules waits on them.
+if git diff --cached --name-only | grep -qE '^((tools|test|hooks|mcp|agents|\.githooks|\.claude-plugin)/|\.oxlintrc\.json$|setup\.mjs$)'; then
   # oxlint is required for these commits, but it is not a dependency of the tools: nothing in tools/ imports it.
   if ! command -v oxlint >/dev/null 2>&1; then
     echo "oxlint is required to commit changes to the code: npm i -g oxlint@1.91.0" >&2

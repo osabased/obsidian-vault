@@ -178,7 +178,7 @@ export async function start(event, agent) {
     { noun: 'block of always rules', items: always.text ? [always.text] : [] },
     propose,
     pick,
-    { noun: 'topic', items: topics, render: indexNote },
+    { noun: 'topic', items: topics, render: t => indexNote(t, agent.capabilities.lookupAgent) },
     lintLine,
     sources,
   ];

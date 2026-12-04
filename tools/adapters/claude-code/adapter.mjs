@@ -4,7 +4,8 @@ export { typedMessages, transcriptCheck, newestTranscript } from './transcript.m
 
 export const name = 'claude-code';
 
-export const capabilities = { start: true, prompt: true, deny: true, stopContext: true, subagentStart: true, typedText: true };
+// lookupAgent: the name the main session calls the plugin's agents/vault-lookup.md by.
+export const capabilities = { start: true, prompt: true, deny: true, stopContext: true, subagentStart: true, typedText: true, lookupAgent: 'obsidian-vault:vault-lookup' };
 
 export const sessionVar = 'CLAUDE_CODE_SESSION_ID';
 
@@ -103,7 +104,7 @@ export function events(hook, input) {
       const tool = vaultTool(input.tool_name);
       return tool ? [{ session: base.session, subagent: base.agent ?? null, cwd: base.cwd, tool, call: input.tool_use_id, args: input.tool_input }] : [];
     }
-    case 'subagent-start':
+    case 'subagent-start': return [{ ...base, agentType: input.agent_type }];
     case 'stop': return [base];
     default: throw new Error(`no hook ${hook}`);
   }

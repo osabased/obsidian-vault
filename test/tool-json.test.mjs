@@ -23,7 +23,7 @@ test('every tool prints a --schema of a description and an object inputSchema, f
   const fields = {
     'pick.mjs': ['show', 'subject', 'question', 'options', 'pick', 'status', 'confirms', 'comment', 'domain', 'project', 'notes', 'reason', 'sheet', 'replaces', 'header'],
     'log.mjs': ['pages', 'ingest', 'batch', 'query'],
-    'search.mjs': ['words', 'domain', 'kind', 'topic', 'raw', 'limit'],
+    'search.mjs': ['words', 'domain', 'kind', 'topic', 'raw', 'limit', 'note', 'heading'],
     'status.mjs': [],
   };
   for (const [script, names] of Object.entries(fields)) {
@@ -38,7 +38,8 @@ test('every tool prints a --schema of a description and an object inputSchema, f
     assert.equal(v.run(script, ['--schema', 'other']).code, 2, script);
   }
   const search = schemaOf(v, 'search.mjs').inputSchema;
-  assert.deepEqual(search.required, ['words']);
+  // words or note: neither alone is required, and search.mjs refuses a call with neither.
+  assert.deepEqual(search.required, []);
   assert.equal(search.properties.limit.type, 'number');
   assert.equal(search.properties.raw.type, 'boolean');
   assert.deepEqual(schemaOf(v, 'log.mjs').inputSchema.required, ['pages']);

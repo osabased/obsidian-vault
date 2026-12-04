@@ -57,6 +57,12 @@ It pulls the vault, then updates the plugin, so its hooks and the tools they run
 
 A project whose kind no domain covers gets an offer to start one.
 
+## Credits
+
+Parts of the vault are adapted from [LihFolk Vault V2](https://github.com/lihfolk-cy/v2-vault), used with permission:
+
+- the `vault-lookup` agent, from its `agents/lihfolk-lookup.md`, and the section reads in `search`, from its `_tools/vault.py` and `_tools/build_index.py`.
+
 ## More
 
 - [reference/advanced.md](reference/advanced.md): the status line in full, domains and quiet folders, the plugin's skills, hooks and tools, the git hooks, the limits of consent, Codex, and projects without the hooks.

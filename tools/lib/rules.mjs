@@ -696,10 +696,14 @@ export function scopeTopics(scope, notes) {
   return [...new Set(scope.flatMap(d => all.get(d) ?? []))];
 }
 
-export function indexNote(topics) {
+// A session whose agent has the plugin's lookup agent, named by lookup, asks it, which keeps the pages out of the
+// session's context.
+export function indexNote(topics, lookup = null) {
   if (!topics.length) return '';
+  const read = `read \`${toPosix(vaultPath('index.md'))}\` and the pages it lists, or call the vault's \`search\` tool.`;
+  const check = lookup ? `ask the \`${lookup}\` agent and read a page yourself only to edit it; without that agent, ${read}` : read;
   return [
-    `Vault: \`${toPosix(vaultPath())}\` is the user's knowledge base, on ${joinList(topics, 'and')}. Before deciding something it would settle, read \`${toPosix(vaultPath('index.md'))}\` and the pages it lists, or call the vault's \`search\` tool.`,
+    `Vault: \`${toPosix(vaultPath())}\` is the user's knowledge base, on ${joinList(topics, 'and')}. Before deciding something it would settle, ${check}`,
     `File a useful answer that draws on the vault back as a page, as \`${toPosix(vaultPath('reference', 'notes.md'))}\` says under Pages.`,
   ].join(' ');
 }
@@ -734,8 +738,8 @@ export function resolver(notes) {
   return k => byPath.get(k) ?? (k.includes('/') ? current(keyOf(k)) : bySlug.get(k) ?? k);
 }
 
-// An unclosed fence runs to the end of the note.
-const FENCES = /^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))/gm;
+// An unclosed fence runs to the end of the note. A fence line with words after it opens a fence but never closes one.
+const FENCES = /^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1(?:`*|~*)[ \t]*\r?$|(?![\s\S]))/gm;
 
 const heading = s => s.split(/\r?\n/)[0].trim();
 // Lint and the index each read a note's sections several ways, so each body is split once.
@@ -744,6 +748,20 @@ const sections = n => {
   if (!split.has(n)) split.set(n, n.body.replace(FENCES, '').split(/^## /m));
   return split.get(n);
 };
+// The body with each fenced code block blanked to spaces, so its lines keep their numbers but hold no markup.
+export const unfenced = body => body.replace(FENCES, blank);
+
+// Each heading outside fenced code, inline code and HTML and Obsidian comments, with its level, its text, the line it
+// is on and the line its section ends before: the next heading of its level or higher. Section reads cut a body by these.
+// An unclosed comment runs to the end of the note, as it does in Obsidian.
+export function headingsOf(body) {
+  const lines = unfenced(body).replace(/`[^`\n]*`/g, blank).replace(/<!--[\s\S]*?(?:-->|(?![\s\S]))|%%[\s\S]*?(?:%%|(?![\s\S]))/g, blank).split(/\r?\n/);
+  const found = lines.flatMap((l, line) => {
+    const m = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(l);
+    return m ? [{ level: m[1].length, text: m[2], line }] : [];
+  });
+  return found.map((h, i) => ({ ...h, end: found.slice(i + 1).find(x => x.level <= h.level)?.line ?? lines.length }));
+}
 // Inside a table Obsidian escapes the alias pipe as \|. A markdown link that starts with ./ or ../ is read from the
 // note's folder and any other from the vault root, so each comes back as its path from the vault root.
 // Each link comes with where its path starts and its path as written.
@@ -766,6 +784,14 @@ export const sectionLines = (n, title) => sectionNamed(n, title).split(/\r?\n/).
 
 const byUser = a => typeof a === 'string' && a.trim().toLowerCase() === 'user';
 export const isUserPage = n => n.type === 'page' && byUser(n.author);
+const BASIS_TRUST = { stated: "the user's", pick: "the user's", inferred: "agent's generalization", reading: "agent's reading" };
+// How far a note can be trusted as a whole, in the words each reader shows: a knowledge rule's date, any other rule's
+// basis, a page the user wrote; '' when the note says nothing. A claim's own trust is in the footnotes it cites.
+export function trustOf(n) {
+  if (n.type !== 'rule') return isUserPage(n) ? 'you said' : '';
+  if (n.kind === 'knowledge') return n.as_of ? `as of ${n.as_of}` : '';
+  return Object.hasOwn(BASIS_TRUST, n.data.basis) ? BASIS_TRUST[n.data.basis] : '';
+}
 // Any note marked author: user, as the edit guard reads it; null for a note that doesn't exist yet.
 export const wroteByUser = n => byUser(n?.author);
 // A page agents outside the vault folder may write directly: every page but one the user closed. Any value of open but
@@ -894,15 +920,15 @@ export const QUOTED = ['evidence', 'you said'];
 // and lint --fix can change what a check found in place.
 const blank = s => s.replace(/[^\n]/g, ' ');
 const prose = new WeakMap();
-const proseBody = n => {
+export const proseBody = n => {
   if (!prose.has(n)) {
-    const parts = n.body.replace(FENCES, blank).split(/^(?=## )/m);
+    const parts = unfenced(n.body).split(/^(?=## )/m);
     prose.set(n, parts.map(s => (s.startsWith('## ') && QUOTED.includes(heading(s.slice(3)).toLowerCase()) ? blank(s) : s)).join(''));
   }
   return prose.get(n);
 };
 const unquotedText = new WeakMap();
-const unquoted = n => {
+export const unquoted = n => {
   if (!unquotedText.has(n)) unquotedText.set(n, proseBody(n).replace(/`[^`\n]*`/g, blank));
   return unquotedText.get(n);
 };

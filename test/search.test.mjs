@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parse } from '../tools/lib/frontmatter.mjs';
+import { toolNamed } from '../tools/mcp/tools.mjs';
+import * as claudeCode from '../tools/adapters/claude-code/adapter.mjs';
 import { makeVault, ruleNote, pageNote as page } from './fixture.mjs';
 
 const search = (v, ...args) => v.run('search.mjs', args);
@@ -112,4 +117,245 @@ test('a bad call prints the usage and exits 2, and --help lists the filters', t 
   assert.equal(h.code, 0);
   assert.match(h.stdout, /keywords/);
   assert.match(h.stdout, /--raw/);
+});
+
+// A page with sections at two levels, a heading-shaped line inside a code fence, and a footnote cited above its section.
+const easing = (extra = []) => page({
+  kind: 'concept', topic: 'motion', summary: "'How fades ease.'", extra,
+  body: [
+    'Intro line.', '', '## Easing basics', '', 'Ease out for entries.[^1]', '', '### Curves', '', 'Use cubic curves.', '',
+    '```md', '## Not a heading', '```', '', '## Timing', '', 'Keep it short.', '', '[^1]: measured 2026-10-02 · timed in a trace',
+  ],
+});
+const at = (v, rel) => v.at(...rel.split('/')).replace(/\\/g, '/');
+
+test('--note lists a note\'s sections with their size in tokens, after a head line, and needs no words', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/motion/easing.md', easing());
+  const r = search(v, '--note', 'glim/easing');
+  assert.equal(r.code, 0, r.stderr);
+  const out = r.stdout.split('\n');
+  assert.deepEqual(out.slice(0, 2), ['glim/easing · concept page · topic motion', `   ${at(v, 'wiki/glim/motion/easing.md')}`]);
+  assert.deepEqual(out.slice(2, -1).map(l => l.replace(/~\d+ tok$/, '~N tok')), ['(top) · ~N tok', '  ## Easing basics · ~N tok', '    ### Curves · ~N tok', '  ## Timing · ~N tok']);
+  // The slug alone finds the note when only one note has it.
+  assert.equal(search(v, '--note', 'easing').stdout, r.stdout);
+});
+
+test('a section\'s size counts its subsections, in tens of tokens below a thousand and in thousands past it', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/motion/long.md', page({ kind: 'concept', topic: 'motion', body: ['## Big', '', 'x'.repeat(4400), '', '## Small', '', 'Short.'] }));
+  const r = search(v, '--note', 'glim/long');
+  assert.match(r.stdout, /^ {2}## Big · ~1\.1k tok$/m);
+  assert.match(r.stdout, /^ {2}## Small · ~10 tok$/m);
+});
+
+test('--note with --heading prints the first section whose heading holds the words, to the next heading of its level or higher', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/motion/easing.md', easing());
+  const r = search(v, '--note', 'glim/easing', '--heading', 'BASICS');
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout, [
+    'glim/easing · concept page · topic motion', `   ${at(v, 'wiki/glim/motion/easing.md')}`, '',
+    '## Easing basics', '', 'Ease out for entries.[^1]', '', '### Curves', '', 'Use cubic curves.', '', '```md', '## Not a heading', '```',
+    '', '[^1]: measured 2026-10-02 · timed in a trace', '',
+  ].join('\n'));
+  // A ### section ends at the next ##, and a heading-shaped line in a fence ends nothing.
+  const c = search(v, '--note', 'glim/easing', '--heading', 'curves');
+  assert.equal(c.stdout.split('\n').slice(3).join('\n'), ['### Curves', '', 'Use cubic curves.', '', '```md', '## Not a heading', '```', ''].join('\n'));
+});
+
+test('the head line says how far the note can be trusted: a rule\'s basis, a knowledge rule\'s date, a page the user wrote', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/said.md', ruleNote({ basis: 'pick', always: true }));
+  v.write('wiki/glim/code/guess.md', ruleNote({ basis: 'inferred', always: true }));
+  v.write('wiki/glim/code/seen.md', ruleNote({ basis: 'reading', kind: 'practice', always: true }));
+  v.write('wiki/glim/code/fact.md', ruleNote({ kind: 'knowledge', basis: 'stated', applies_to: ['src/**'], extra: ['as_of: 2026-10-01'] }));
+  v.write('wiki/glim/code/mine.md', page({ kind: 'concept', extra: ['author: user'] }));
+  const head = key => search(v, '--note', key).stdout.split('\n')[0];
+  assert.equal(head('glim/said'), "glim/said · rule · topic code · trust: the user's");
+  assert.equal(head('glim/guess'), "glim/guess · rule · topic code · trust: agent's generalization");
+  assert.equal(head('glim/seen'), "glim/seen · rule · topic code · trust: agent's reading");
+  assert.equal(head('glim/fact'), 'glim/fact · knowledge rule · topic code · trust: as of 2026-10-01');
+  assert.equal(head('glim/mine'), 'glim/mine · concept page · topic code · trust: you said');
+});
+
+test('an unknown note, a slug two notes share, and a missing heading each refuse with what there is', t => {
+  const v = makeVault(t, { domains: { other: { title: 'Other', vaultOnly: true, topics: [] } } });
+  v.write('wiki/glim/motion/easing.md', easing());
+  v.write('wiki/other/motion/easing.md', page({ kind: 'concept', domain: 'other', topic: 'motion' }));
+  v.write('wiki/glim/motion/easing-curves.md', page({ kind: 'concept', topic: 'motion' }));
+  const unknown = search(v, '--note', 'glim/eas');
+  assert.equal(unknown.code, 1);
+  assert.match(unknown.stderr, /^Refused: no note is glim\/eas\. Notes whose name holds it: glim\/easing, glim\/easing-curves\./);
+  const none = search(v, '--note', 'zebra');
+  assert.equal(none.code, 1);
+  assert.match(none.stderr, /^Refused: no note is zebra\. Search for it by its words\./);
+  const shared = search(v, '--note', 'easing');
+  assert.equal(shared.code, 1);
+  assert.match(shared.stderr, /^Refused: easing names glim\/easing and other\/easing; give the one you mean\./);
+  const heading = search(v, '--note', 'glim/easing', '--heading', 'springs');
+  assert.equal(heading.code, 1);
+  assert.match(heading.stderr, /^Refused: glim\/easing has no heading holding "springs"\. Its headings: \(top\), Easing basics, Curves, Timing\./);
+});
+
+test('the json form takes note and heading, and with note ignores the search fields a model sends along', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/motion/easing.md', easing());
+  const r = v.run('search.mjs', ['--json'], { input: { note: 'glim/easing', heading: 'timing' } });
+  assert.equal(r.code, 0, r.stderr);
+  // The last section holds the page's footnote definitions, which it doesn't cite, so they stay out.
+  assert.equal(r.stdout.split('\n').slice(3).join('\n'), '## Timing\n\nKeep it short.\n');
+  // Haiku sent words with note in the live check even when told not to, so note reads the section regardless.
+  const extra = v.run('search.mjs', ['--json'], { input: { note: 'glim/easing', heading: 'timing', words: 'x', kind: 'rule', limit: 'many' } });
+  assert.equal(extra.stdout, r.stdout, extra.stderr);
+  assert.equal(search(v, '--note', 'glim/easing', '--raw', 'words').stdout, search(v, '--note', 'glim/easing').stdout);
+  for (const input of [{ heading: 'timing', words: 'x' }, { note: ' ' }, {}]) {
+    const bad = v.run('search.mjs', ['--json'], { input });
+    assert.equal(bad.code, 2, JSON.stringify(input));
+  }
+  assert.equal(search(v, '--heading', 'timing', 'x').code, 2);
+});
+
+test('a footnote-shaped line inside a code fence stays in the section that holds it', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/motion/notes.md', page({ kind: 'concept', topic: 'motion', body: ['## Syntax', '', '```md', '[^1]: a footnote looks like this', '```', '', '## Other', '', 'Text.'] }));
+  assert.ok(search(v, '--note', 'glim/notes', '--heading', 'syntax').stdout.includes('```md\n[^1]: a footnote looks like this\n```'));
+});
+
+test('the vault-lookup agent names the search tool as the plugin\'s server exposes it', () => {
+  const repo = path.resolve(import.meta.dirname, '..');
+  const plugin = JSON.parse(fs.readFileSync(path.join(repo, '.claude-plugin', 'plugin.json'), 'utf8'));
+  const agent = parse(fs.readFileSync(path.join(repo, 'agents', 'vault-lookup.md'), 'utf8')).data;
+  const [server] = Object.keys(plugin.mcpServers);
+  assert.ok(toolNamed('search'));
+  assert.equal(agent.tools, `mcp__plugin_${plugin.name}_${server}__search`);
+  // Claude Code names a plugin's agent <plugin>:<agent>, which the session start tells the main session to ask.
+  assert.equal(claudeCode.capabilities.lookupAgent, `${plugin.name}:${agent.name}`);
+});
+
+test('--note reads a superseded note, and its head line says what replaced it', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/old.md', ruleNote({ keywords: ['zebra'], extra: ['superseded_by: glim/new'] }));
+  v.write('wiki/glim/code/new.md', ruleNote({ keywords: ['zebra'] }));
+  assert.equal(search(v, '--note', 'glim/old').stdout.split('\n')[0], "glim/old · rule · topic code · trust: the user's · superseded by glim/new");
+});
+
+test('--note finds a moved note by the key it had before the move', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/new.md', ruleNote({ keywords: ['zebra'], extra: ['moved_from: other/old'] }));
+  assert.match(search(v, '--note', 'other/old').stdout, /^glim\/new · rule/);
+});
+
+test('--note lists the text above the first heading as (top), and headings at every level', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/rule.md', ruleNote({ doLine: 'Paint zebra.', notLine: 'Paint stripes.', because: 'Zebras.' }));
+  v.write('wiki/glim/code/flat.md', page({ kind: 'concept', body: ['The cap is 12.'] }));
+  v.write('wiki/glim/code/deep.md', page({ kind: 'concept', body: ['# Title', '', 'Lead.', '', '## A', '', '#### Deep', '', 'Deep text.'] }));
+  const list = key => search(v, '--note', key).stdout.split('\n').slice(2, -1).map(l => l.replace(/~[\d.]+k? tok$/, '~N tok'));
+  assert.deepEqual(list('glim/rule'), ['(top) · ~N tok', '  ## Examples · ~N tok', '  ## Evidence · ~N tok']);
+  assert.deepEqual(list('glim/flat'), ['(top) · ~N tok']);
+  assert.deepEqual(list('glim/deep'), ['# Title · ~N tok', '  ## A · ~N tok', '      #### Deep · ~N tok']);
+  const top = search(v, '--note', 'glim/rule', '--heading', 'top');
+  assert.equal(top.code, 0, top.stderr);
+  assert.match(top.stdout, /\n\n\*\*Do:\*\* Paint zebra\.\n\*\*Not:\*\* Paint stripes\.\n\*\*Because:\*\* Zebras\.\n$/);
+  assert.match(search(v, '--note', 'glim/flat', '--heading', '(top)').stdout, /\n\nThe cap is 12\.\n$/);
+  assert.match(search(v, '--note', 'glim/deep', '--heading', 'deep').stdout, /\n\n#### Deep\n\nDeep text\.\n$/);
+});
+
+test('--heading takes the heading that is the words before one that holds them all, in any order, and reads each heading of that name', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/guide.md', page({
+    kind: 'guide', body: [
+      '## Ground rules', '', 'G.', '', '## Rules', '', 'R.', '', '## Common mistakes and gotchas', '', 'M.', '',
+      '## Part one', '', '### Gotchas', '', 'One.', '', '## Part two', '', '### Gotchas', '', 'Two.',
+    ],
+  }));
+  const read = words => {
+    const r = search(v, '--note', 'glim/guide', '--heading', words);
+    assert.equal(r.code, 0, `${words}: ${r.stderr}`);
+    return r.stdout.split('\n').slice(3).join('\n');
+  };
+  assert.equal(read('rules'), '## Rules\n\nR.\n');
+  assert.equal(read('ground'), '## Ground rules\n\nG.\n');
+  assert.equal(read('gotchas mistakes'), '## Common mistakes and gotchas\n\nM.\n');
+  assert.equal(read('Gotchas'), '### Gotchas\n\nOne.\n\n### Gotchas\n\nTwo.\n');
+  // A heading copied from the listing, marks and size included, reads its section.
+  assert.equal(read('## Rules · ~10 tok'), '## Rules\n\nR.\n');
+});
+
+test('a section brings only the footnotes its prose cites, and footnote-shaped lines the user said stay in their section', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/cites.md', page({
+    kind: 'concept', body: [
+      '## Syntax', '', 'Write `[^1]` to cite.', '', '## You said', '', '[^9]: the user typed this', '', '## Notes', '', 'Real.[^1]', '',
+      '[^1]: measured 2026-10-02 · timed in a trace',
+    ],
+  }));
+  const read = h => search(v, '--note', 'glim/cites', '--heading', h).stdout;
+  assert.ok(!read('syntax').includes('measured'), read('syntax'));
+  assert.ok(read('you said').includes('[^9]: the user typed this'), read('you said'));
+  assert.ok(read('notes').includes('[^1]: measured 2026-10-02'), read('notes'));
+});
+
+test('--note takes a key or slug in any case, with spaces or underscores, or the note\'s path', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/Upper.md', page({ kind: 'concept' }));
+  v.write('wiki/glim/code/My Note.md', page({ kind: 'concept' }));
+  v.write('wiki/glim/code/snake_case.md', page({ kind: 'concept' }));
+  for (const ref of ['Upper', 'upper', 'glim/Upper', 'glim/upper', 'My Note', 'glim/my note', 'snake_case', 'glim/snake_case',
+    'wiki/glim/code/Upper.md', at(v, 'wiki/glim/code/Upper.md'), v.at('wiki', 'glim', 'code', 'Upper.md')]) {
+    const r = search(v, '--note', ref);
+    assert.equal(r.code, 0, `${ref}: ${r.stderr}`);
+    assert.match(r.stdout, /^glim\/\S.* · concept page/, ref);
+  }
+});
+
+test('two notes of one key name their files, and each file reads by its path', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/motion/dup.md', page({ kind: 'concept', topic: 'motion', body: ['Motion.'] }));
+  v.write('wiki/glim/code/dup.md', page({ kind: 'concept', topic: 'code', body: ['Code.'] }));
+  for (const ref of ['dup', 'glim/dup']) {
+    const r = search(v, '--note', ref);
+    assert.equal(r.code, 1, ref);
+    assert.match(r.stderr, /wiki\/glim\/code\/dup\.md and wiki\/glim\/motion\/dup\.md/, ref);
+  }
+  assert.match(search(v, '--note', 'wiki/glim/motion/dup.md', '--heading', 'top').stdout, /\n\nMotion\.\n$/);
+});
+
+test('an empty or null note or heading counts as not given', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/motion/easing.md', easing());
+  for (const input of [{ words: 'zebra', note: '' }, { words: 'zebra', heading: '' }, { words: 'zebra', note: null, heading: null }]) {
+    const r = v.run('search.mjs', ['--json'], { input });
+    assert.equal(r.code, 0, `${JSON.stringify(input)}: ${r.stderr}`);
+    assert.match(r.stdout, /^No notes match "zebra"/);
+  }
+  const list = v.run('search.mjs', ['--json'], { input: { note: 'glim/easing', heading: null } });
+  assert.equal(list.stdout, search(v, '--note', 'glim/easing').stdout, list.stderr);
+});
+
+test('heading-shaped lines inside comments, and a fence closed only by a bare fence line, hide no heading', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/hidden.md', page({ kind: 'concept', body: ['## One', '<!--', '## hidden', '-->', 'a', '%%', '## also hidden', '%%', '## Two', 'b'] }));
+  v.write('wiki/glim/code/fences.md', page({ kind: 'concept', body: ['## A', '```md', '```js', '## Inside', '```', '## B', 'c'] }));
+  const heads = key => [...search(v, '--note', key).stdout.matchAll(/^ *#+ (.*?) · /gm)].map(m => m[1]);
+  assert.deepEqual(heads('glim/hidden'), ['One', 'Two']);
+  assert.deepEqual(heads('glim/fences'), ['A', 'B']);
+});
+
+test('sizes round up to the next unit, --help wins over the other options, and a basis that is no basis earns no trust', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/edge.md', page({ kind: 'concept', body: ['## Big', '', 'x'.repeat(3975), '', '## Small', '', 'S.'] }));
+  assert.match(search(v, '--note', 'glim/edge').stdout, /^ {2}## Big · ~1\.0k tok$/m);
+  const help = search(v, '--help', '--heading', 'x');
+  assert.equal(help.code, 0, help.stderr);
+  assert.match(help.stdout, /^usage:/);
+  v.write('wiki/glim/code/weird.md', ruleNote({ basis: 'constructor' }));
+  assert.ok(!search(v, '--note', 'glim/weird').stdout.includes('function'));
+});
+
+test('a commit that changes only the lookup agent runs the tests', () => {
+  const hook = fs.readFileSync(path.resolve(import.meta.dirname, '..', '.githooks', 'pre-commit'), 'utf8');
+  const [, pattern] = /grep -qE '([^']+)'/.exec(hook);
+  assert.match('agents/vault-lookup.md', new RegExp(pattern));
 });

@@ -1,14 +1,19 @@
+// showNote and tokens are adapted from LihFolk Vault V2 _tools/vault.py (print_section) and _tools/build_index.py (fmt_tok),
+// used with permission; changed: a note is named by its key, slug or path, code and comments hold no heading, the text
+// above the first heading is a section too, each heading shows its section's size, and the footnotes a section cites
+// come with it.
 import { parseArgs } from 'node:util';
 import { vaultPath, toPosix, filesIn } from './lib/vault.mjs';
-import { loadNotes, undelivered, isRetired, kindLabel, normTopic, clip, cmp, joinList, PAGE_KINDS, footnotes, labelText, validLabel, CITATION } from './lib/rules.mjs';
+import { loadNotes, undelivered, isRetired, kindLabel, normTopic, clip, cmp, joinList, PAGE_KINDS, footnotes, labelText, validLabel, CITATION, keyOf, headingsOf, proseBody, unquoted, trustOf } from './lib/rules.mjs';
 import { parse } from './lib/frontmatter.mjs';
 import { sourceTexts } from './lib/quotes.mjs';
-import { UsageError, failure, readInput, schemaOf, schemaArg } from './lib/input.mjs';
+import { UsageError, failure, readInput, schemaOf, schemaArg, refuse } from './lib/input.mjs';
 
 const KINDS = ['rule', 'taste', 'practice', 'knowledge', 'page', ...PAGE_KINDS];
 const USAGE = `usage: node tools/search.mjs "<words>" [--domain <domain>] [--kind <kind>] [--topic <topic>] [--raw] [--limit <n>]
+       node tools/search.mjs --note <note> [--heading <words>]
        node tools/search.mjs --help explains the ranking and the options`;
-const HELP = `${USAGE.split('\n')[0]}
+const HELP = `${USAGE.split('\n').slice(0, 2).join('\n')}
 
 Ranks the notes in wiki/ by the words, best match first. A word counts most in a note's name and keywords, then in
 its summary, topic and Do, Not and Because lines, then in its body, so a page's keywords work as its synonyms: give it
@@ -21,28 +26,47 @@ words such as "the" and "with" match nothing.
   --topic <topic>    only notes on that topic
   --raw              the files under raw/refs/ too, which --domain, --kind and --topic leave out
   --limit <n>        at most n results, 10 by default
+  --note <note>      instead of words, one note, by its key <domain>/<slug>, a slug no other note has, or its path:
+                     its headings, after (top) for the text above the first one, with each section's size in tokens
+  --heading <words>  with --note, the section whose heading is the words, to the next heading of its level or
+                     higher, and the footnotes it cites; each such section when several share the heading, else the
+                     first whose heading holds all the words
 
-Superseded rules are left out. A note the hooks don't deliver says why.`;
+A search leaves retired and superseded rules out, which --note reads. A note the hooks don't deliver says why.`;
 
 const FIELDS = [
-  { name: 'words', type: 'string', required: true, help: ['the words to look for'] },
+  { name: 'words', type: 'string', help: ['the words to look for'] },
   { name: 'domain', type: 'string', help: ['only notes in that domain'] },
-  { name: 'kind', type: 'string', enum: KINDS, help: [`only rules (rule, taste, practice or knowledge) or pages (page, ${joinList(PAGE_KINDS, 'or')})`] },
+  { name: 'kind', type: 'string', enum: KINDS, help: ['only notes of this kind; rule or page matches all of its kinds'] },
   { name: 'topic', type: 'string', help: ['only notes on that topic'] },
-  { name: 'raw', type: 'boolean', help: ['true to search the files under raw/refs/ too, which domain, kind and topic leave out'] },
+  { name: 'raw', type: 'boolean', help: ['true to search raw/refs/ too, which the filters leave out'] },
   { name: 'limit', type: 'number', help: ['at most this many results, 10 by default'] },
+  { name: 'note', type: 'string', help: ["instead of words, a note's key, unique slug or path: lists its sections and sizes"] },
+  { name: 'heading', type: 'string', help: ['with note: the section whose heading is or holds these words'] },
 ];
-const SUMMARY = "Ranks the vault's notes by the words, best match first, with each one's path and the line that matched. Words in a note's name and keywords count most; plural endings and common words don't count.";
+const SUMMARY = "Ranks the vault's notes by the words, with each one's path and the line that matched; names and keywords count most. With note, reads one note.";
 
 // The argv form's options, so both forms go through search() alike.
 function optionsOf(p) {
   const extra = Object.keys(p).find(k => !FIELDS.some(f => f.name === k));
   if (extra) throw new UsageError(`${extra} isn't a field.`);
+  const note = noteArgs(p);
+  if (note) return { note };
   const text = k => (p[k] === undefined || typeof p[k] === 'string' ? p[k] : (() => { throw new UsageError(`${k} must be a string.`); })());
   if (typeof p.words !== 'string') throw new UsageError('words must be a string.');
   if (p.raw !== undefined && typeof p.raw !== 'boolean') throw new UsageError('raw must be true or false.');
   if (p.limit !== undefined && typeof p.limit !== 'number') throw new UsageError('limit must be a number.');
   return { words: p.words.trim(), o: { domain: text('domain'), kind: text('kind'), topic: text('topic'), raw: p.raw, limit: p.limit === undefined ? undefined : String(p.limit) } };
+}
+
+// A note read ignores the search fields, and a search ignores a blank or null note and heading: models send the fields
+// they don't use along, even when told not to, and refusing cost them a call each time.
+function noteArgs(p) {
+  const [note, heading] = ['note', 'heading'].map(k => (p[k] === null || (typeof p[k] === 'string' && !p[k].trim()) ? undefined : p[k]));
+  if (note === undefined && heading === undefined) return undefined;
+  if (note === undefined) throw new UsageError('heading needs note.');
+  for (const [k, x] of [['note', note], ['heading', heading]]) if (x !== undefined && typeof x !== 'string') throw new UsageError(`${k} must be words.`);
+  return [note.trim(), heading?.trim()];
 }
 
 const STOP = new Set('an and are as at be but by can do does for from has have how in is it its not of on or so than that the then there these they this to was we were what when which who why will with you your'.split(' '));
@@ -134,6 +158,74 @@ function snippet(body, terms, shown, labels = new Map()) {
   return best && `${clip(text, 160)}${[...cites].map(id => ` (${labels.get(id)})`).join('')}`;
 }
 
+// Tokens as bytes / 4, which English Markdown averages, in tens below a thousand.
+const tokens = text => {
+  const t = Buffer.byteLength(text) / 4;
+  return Math.round(t / 10) >= 100 ? `~${(t / 1000).toFixed(1)}k tok` : `~${Math.round(t / 10) * 10 || 10} tok`;
+};
+
+// Search prints a note's key and path as the disk spells them, so either finds the note in any case. Two notes of one
+// key, which lint reports, are each found by their path.
+function noteNamed(ref) {
+  const notes = loadNotes();
+  const fold = s => String(s).normalize('NFC').toLowerCase();
+  const given = fold(ref.replace(/\\/g, '/'));
+  const root = `${fold(toPosix(vaultPath()))}/`;
+  const rel = given.startsWith(root) ? given.slice(root.length) : given;
+  const want = keyOf(ref);
+  const by = (field, w) => notes.filter(n => n[field] && fold(n[field]) === w);
+  // A note that moved still answers to the key it had before, after the notes that have it now.
+  const found = rel.endsWith('.md') ? by('rel', rel) : !want.includes('/') ? by('slug', want) : by('key', want).length ? by('key', want) : by('moved_from', want);
+  if (found.length === 1) return found[0];
+  if (found.length) {
+    const shared = n => found.filter(m => m.key === n.key).length > 1;
+    refuse(`${ref} names ${joinList(found.map(n => (shared(n) ? n.rel : n.key)).sort(), 'and')}; give the one you mean.`);
+  }
+  const near = notes.map(n => n.key).filter(k => fold(k).includes(want)).sort().slice(0, 10);
+  return refuse(`no note is ${ref}. ${near.length ? `Notes whose name holds it: ${near.join(', ')}.` : 'Search for it by its words.'}`);
+}
+
+const LEAD = '(top)';
+// Each section to read: the heading's whose words are the words, all of them when several share a name, else the first
+// whose words hold them all. A heading copied from the listing, its marks and size included, is its own words.
+function sectionsNamed(secs, heading) {
+  const q = heading.replace(/^#+[ \t]*/, '').replace(/[ \t]+·[ \t]+~[\d.]+k? tok$/, '').trim();
+  const want = words(q);
+  const exact = secs.filter(s => s.text.toLowerCase() === q.toLowerCase() || (want.length && words(s.text).join(' ') === want.join(' ')));
+  // A section inside one already read comes with it.
+  if (exact.length) return exact.filter((s, i) => !exact.slice(0, i).some(o => o.line < s.line && s.end <= o.end));
+  const holds = s => (want.length ? want.every(w => words(s.text).includes(w)) : s.text.toLowerCase().includes(q.toLowerCase()));
+  return secs.filter(holds).slice(0, 1);
+}
+
+// A note's sections with each one's size: the text above its first heading, then each heading's. Or the sections a
+// heading names, with the footnotes they cite, which may sit in another section. The head line says how far the note
+// can be trusted. Footnotes and citations read as footnotes() reads them, so a section brings what the vault counts it
+// as citing, and a footnote-shaped line the user said stays in their words.
+function showNote(ref, heading) {
+  const n = noteNamed(ref);
+  const lines = n.body.split(/\r?\n/);
+  const heads = headingsOf(n.body);
+  const DEF = /^\[\^([^\]\s]+)\]:/;
+  const def = proseBody(n).split(/\r?\n/).map(l => DEF.exec(l)?.[1]);
+  const citing = unquoted(n).split(/\r?\n/).map(l => l.replace(DEF, ''));
+  const text = s => lines.slice(s.line, s.end).filter((_, i) => !def[s.line + i]).join('\n');
+  const lead = { level: 0, text: LEAD, line: 0, end: heads[0]?.line ?? lines.length };
+  const secs = [...(text(lead).trim() ? [lead] : []), ...heads];
+  const why = undelivered(n);
+  const gone = n.superseded_by ? `superseded by ${n.superseded_by}` : isRetired(n) ? `retired on ${n.retired}` : why && `not delivered: ${why}`;
+  const trust = trustOf(n);
+  const top = [[n.key, label(n), n.topic && `topic ${n.topic}`, trust && `trust: ${trust}`, gone].filter(Boolean).join(' · '),
+    `   ${toPosix(vaultPath(...n.rel.split('/')))}`];
+  const name = s => (s.level ? `${'  '.repeat(s.level - 1)}${'#'.repeat(s.level)} ${s.text}` : s.text);
+  if (heading === undefined) return [...top, ...secs.map(s => `${name(s)} · ${tokens(text(s))}`)].join('\n');
+  const found = sectionsNamed(secs, heading);
+  if (!found.length) refuse(`${n.key} has no heading holding "${heading}". ${secs.length ? `Its headings: ${secs.map(s => s.text).join(', ')}.` : 'It has none.'}`);
+  const defs = new Map(lines.flatMap((l, i) => (def[i] ? [[def[i], l]] : [])));
+  const cited = [...new Set(found.flatMap(s => [...citing.slice(s.line, s.end).join('\n').matchAll(CITATION)].map(m => m[1])))].filter(id => defs.has(id));
+  return [...top, '', found.map(s => text(s).trimEnd()).join('\n\n'), ...(cited.length ? ['', ...cited.map(id => defs.get(id))] : [])].join('\n');
+}
+
 function fits(n, kind) {
   if (kind === 'rule' || kind === 'page') return n.type === kind;
   return n.type === (PAGE_KINDS.includes(kind) ? 'page' : 'rule') && n.kind === kind;
@@ -163,24 +255,30 @@ function search(query, o) {
   return out.join('\n');
 }
 
-const OPTIONS = { domain: { type: 'string' }, kind: { type: 'string' }, topic: { type: 'string' }, raw: { type: 'boolean' }, limit: { type: 'string' }, help: { type: 'boolean' } };
+const OPTIONS = {
+  domain: { type: 'string' }, kind: { type: 'string' }, topic: { type: 'string' }, raw: { type: 'boolean' }, limit: { type: 'string' },
+  note: { type: 'string' }, heading: { type: 'string' }, help: { type: 'boolean' },
+};
 
-try {
-  const argv = process.argv.slice(2);
-  if (schemaArg(argv)) {
-    console.log(JSON.stringify(schemaOf(SUMMARY, FIELDS)));
-    process.exit(0);
-  }
+// The output is returned rather than printed before an exit: a pipe on POSIX is written asynchronously, so exiting at
+// once could cut a long section short.
+function main(argv) {
+  if (schemaArg(argv)) return JSON.stringify(schemaOf(SUMMARY, FIELDS));
   if (argv[0] === '--json') {
     if (argv.length > 1) throw new UsageError();
-    const { words: w, o } = optionsOf(readInput());
-    console.log(search(w, o));
-    process.exit(0);
+    const { words: w, o, note } = optionsOf(readInput());
+    return note ? showNote(...note) : search(w, o);
   }
   let args;
-  try { args = parseArgs({ args: process.argv.slice(2), options: OPTIONS, allowPositionals: true }); } catch { throw new UsageError(); }
+  try { args = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true }); } catch { throw new UsageError(); }
   const { values, positionals } = args;
-  console.log(values.help ? HELP : search(positionals.join(' ').trim(), values));
+  if (values.help) return HELP;
+  const note = noteArgs(values);
+  return note ? showNote(...note) : search(positionals.join(' ').trim(), values);
+}
+
+try {
+  console.log(main(process.argv.slice(2)));
 } catch (e) {
   const f = failure(e, 'search', USAGE);
   console.error(f.message);

@@ -231,6 +231,14 @@ test("6.3a: a subagent's first context holds the session's always rules and topi
   assert.match(prompt(v, sid, 'hello').hookSpecificOutput.additionalContext, /glim\/late-rule/, "the parent still gets a rule a subagent was shown");
 });
 
+test('6.3b: the lookup agent starts with nothing from the vault, since it reads the vault through search', t => {
+  const v = makeVault(t, { presets: ['glim'] });
+  const sid = sessionId();
+  v.startSession(sid);
+  const out = v.hook('subagent-start', { session_id: sid, cwd: v.project, hook_event_name: 'SubagentStart', agent_type: 'obsidian-vault:vault-lookup', agent_id: 'agent-1' });
+  assert.equal(out, null);
+});
+
 const checkedOut = t => {
   const v = makeVault(t, { presets: ['glim'] });
   v.checkout();
@@ -466,8 +474,10 @@ test('an unmapped MCP call with no rule on its name passes, and a mapped call wi
 test("the topics line tells every session and subagent to check the vault before deciding, so no CLAUDE.md snippet is needed", t => {
   const v = makeVault(t, { presets: ['glim'] });
   const SEARCH = /Vault: `[^`]*` is the user's knowledge base, on [^\n]*\. Before deciding something it would settle, read `[^`]*index\.md` and the pages it lists, or call the vault's `search` tool\./;
+  const LOOKUP = /Vault: `[^`]*` is the user's knowledge base, on [^\n]*\. Before deciding something it would settle, ask the `obsidian-vault:vault-lookup` agent and read a page yourself only to edit it; without that agent, read `[^`]*index\.md` and the pages it lists, or call the vault's `search` tool\./;
   const sid = sessionId();
-  assert.match(v.startSession(sid).hookSpecificOutput.additionalContext, SEARCH);
+  // A Claude Code session has the plugin's lookup agent; its subagents can't start one, so they search.
+  assert.match(v.startSession(sid).hookSpecificOutput.additionalContext, LOOKUP);
   const sub = v.hook('subagent-start', { session_id: sid, cwd: v.project, hook_event_name: 'SubagentStart', agent_type: 'general-purpose', agent_id: 'agent-1' });
   assert.match(sub.hookSpecificOutput.additionalContext, SEARCH);
 });

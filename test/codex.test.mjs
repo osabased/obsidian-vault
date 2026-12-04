@@ -113,6 +113,14 @@ test("chunks apply in order, at their @@ line, matching exactly, then without tr
   assert.equal(applyChunks('one\n', loose), null, "a chunk that isn't found gives null");
 });
 
+test("a Codex session, which has no lookup agent, is told to search the vault itself", t => {
+  const v = codexVault(t);
+  const out = hook(v, 'session-start', codexInput('SessionStart', { session_id: sessionId(), cwd: v.project }));
+  const context = out.hookSpecificOutput.additionalContext;
+  assert.match(context, /or call the vault's `search` tool\./);
+  assert.ok(!context.includes('vault-lookup'));
+});
+
 test('a patch over two covered files gives one deny naming both, and the same patch again passes', t => {
   const v = codexVault(t);
   const sid = sessionId();

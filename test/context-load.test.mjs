@@ -134,12 +134,12 @@ function toolsListed(root, clientInfo) {
   });
 }
 
-test('the vault\'s tools/list for Claude Code stays within 12,500 characters', async t => {
+test('the vault\'s tools/list for Claude Code stays within 12,600 characters', async t => {
   const v = makeVault(t);
   v.makeLive();
   const tools = await toolsListed(v.root, { name: 'claude-code', version: '2.1.309' });
   assert.deepEqual(tools.map(x => x.name).sort(), ['autonomy', 'domain', 'keep', 'log', 'pick', 'propose', 'search', 'status', 'undo']);
   const sizes = tools.map(x => [x.name, JSON.stringify(x).length]).sort((a, b) => b[1] - a[1]);
   const total = sizes.reduce((sum, [, n]) => sum + n, 0);
-  assert.ok(total <= 12500, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
+  assert.ok(total <= 12600, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
 });

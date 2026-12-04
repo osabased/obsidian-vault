@@ -1,6 +1,6 @@
 # Quality checks borrowed from LihFolk Vault V2: design
 
-Status: the four parts were approved on 2026-12-03 (§8). This version specs each part in full, and §9 holds the open questions. Nothing is built yet.
+Status: the four parts were approved on 2026-12-03 (§8). This version specs each part in full, and §9 holds the open questions. Part 1, the lookup agent, is built and awaiting review; parts 2-4 are not built.
 
 The user asked for four parts of LihFolk Vault V2 (github.com/lihfolk-cy/v2-vault), taking direct inspiration from it or copying it outright where its version works better. Its files were read from the local copy at `C:/Users/Lowle/OneDrive/Desktop/LIH.FOLK.VAULT.V2.FULL/LihFolk Vault V2/`. Below, "theirs" names their files relative to that folder, and `_tools/` means `LihFolk Vault V2/_tools/`.
 
@@ -312,19 +312,19 @@ model: haiku
 - Sources are given as note keys (`<domain>/<slug>`), so the main agent can open one.
 
 **Section reads in `search`.** Their `--read` and `--sections` become fields of the vault's `search` tool and options of `tools/search.mjs`:
-- `note`: a note's key, `<domain>/<slug>`, or a slug that only one note has.
-  - **With `note` alone,** search lists the note's `##` and `###` headings and the size of each in tokens (bytes / 4, their `fmt_tok`). This is their `--sections`.
-  - **With `heading` too,** it prints from the first heading whose text contains those words, case ignored, to the next heading of the same or a higher level. This is their `--read`.
-  - **Either way,** it prints one head line first: the key, the label, and the trust fields (`basis`, `as_of`, `author`), so the agent can label what it cites.
-- `words` stays required unless `note` is given. `optionsOf` (`tools/search.mjs:38-46`) learns the two fields; `note` with `kind`, `topic`, `domain` or `raw` is a usage error.
-- **One heading reader.** Headings come from one helper beside `sections` and `FENCES` (`tools/lib/rules.mjs:740-743`), which returns each heading's level and line span and skips fenced code. The section reads and the TL;DR build step (§4) both call it, so a heading inside a fence is handled in one place.
+- `note`: a note's key, `<domain>/<slug>`, a slug that only one note has, or its path, in any case.
+  - **With `note` alone,** search lists the text above the first heading as `(top)`, which holds a rule's Do, Not and Because lines, then the note's headings at every level, with the size of each section in tokens (bytes / 4, their `fmt_tok`). This is their `--sections`.
+  - **With `heading` too,** it prints each section whose heading is those words, case, accents and plural endings ignored, else the first whose heading holds all of them, to the next heading of the same or a higher level. This is their `--read`.
+  - **Either way,** it prints one head line first: the key, the label, the topic, `trust:` and the note's trust words when it has any, and whether it is superseded, retired or not delivered, so the agent can label what it cites.
+- `words` stays required unless `note` is given. With `note`, the search fields are ignored, and a blank or null `note` or `heading` counts as not given: models send fields they don't use.
+- **One heading reader.** Headings come from one helper beside `sections` and `FENCES` in `tools/lib/rules.mjs`, which returns each heading's level and line span and skips fenced code, inline code and comments. The section reads and the TL;DR build step (§4) both call it, so a heading inside a fence is handled in one place.
 - **CLI:** `node tools/search.mjs --note <key> [--heading <words>]`.
 - **Refusals:**
   - an unknown or ambiguous note names the matches;
   - a heading that isn't there lists the headings, as theirs says to "use --sections".
 - **What the search results show.** Ranked results still show one line per note: a rule's Do line, a page's summary. Once TL;DRs exist (§4), a page's result shows its TL;DR bullets in place of the summary line, as their search shows TL;DR bullets. The section a reader needs is then one `note` + `heading` call away.
 
-**When it is used.** AGENTS.md's Query step and the session-start text tell the main agent to ask `vault-lookup` a batch of questions instead of reading pages itself, and to read a page itself only to edit it. Hook delivery is unchanged: rules and page pointers still reach the main agent when they matter. The exact wording is in the list in §8.
+**When it is used.** AGENTS.md's Query step and the session-start text tell the main agent to ask `vault-lookup` a batch of questions instead of reading pages itself, and to read a page itself only to edit it. Hook delivery is unchanged: rules and page pointers still reach the main agent when they matter. The lookup agent itself starts with no vault context, since it reads through `search`. The exact wording is in the list in §8.
 
 **Checks before review.**
 - **Tests in `test/search.test.mjs`, each seen red first:**
@@ -458,9 +458,10 @@ Each part ships with its tests seen red first, then green. Each is handed over u
 | Claim | Status |
 |---|---|
 | A plugin's `agents/` folder is found with no manifest entry, and setting `agents` would replace that scan. | Read: components.md and manifest-reference.md, quoted in §3. Not run. |
-| A plugin agent's `tools:` can name the plugin's own MCP tool as `mcp__plugin_obsidian-vault_vault__search`. | Inference. The docs give the form for permission rules and hook matchers. The live check in §3 tests it. |
-| A haiku subagent's call to `search` is served. `search` is read-only, so it needs no consent record. | Untested. The live check in §3 tests it. |
-| `--plugin-dir` loads the working copy for one session. | Read: loading.md. Whether it clashes with the installed plugin of the same name is a guess; the check turns the installed one off. |
+| A plugin agent's `tools:` can name the plugin's own MCP tool as `mcp__plugin_obsidian-vault_vault__search`. | Seen in the live check, 2026-12-04 (`claude -p` with Claude Code 2.1.296, on a copy of the vault in the scratchpad): the agent called it. When the server isn't running, Claude Code refuses to start the agent ("would be spawned with zero tools"). |
+| Claude Code lists the plugin's agent as `obsidian-vault:vault-lookup`. | Seen in the live check, 2026-12-04 (`claude -p` with Claude Code 2.1.296, on a copy of the vault in the scratchpad): the init event's agent list. |
+| A haiku subagent's call to `search` is served. `search` is read-only, so it needs no consent record. | Seen in the live check, 2026-12-04 (`claude -p` with Claude Code 2.1.296, on a copy of the vault in the scratchpad): served, on claude-haiku-5-5. |
+| `--plugin-dir` loads the working copy for one session. | Seen in the live check, 2026-12-04 (`claude -p` with Claude Code 2.1.296, on a copy of the vault in the scratchpad), with the installed plugin turned off through `--settings`. The debug log names the loaded copy `obsidian-vault@inline`. With only `CLAUDE_PLUGIN_OPTION_VAULT` set, the plugin's tool server was missing from the session's server list; with `--settings` also giving `pluginConfigs` the `vault` option under `obsidian-vault@inline` and `obsidian-vault`, it was connected. One run each; which key it read is untested. |
 | `claude -p --settings '{"enabledPlugins":{"obsidian-vault@obsidian-vault":false}}'` turns the plugin off for one run. | Reported by a docs agent from loading.md ("This session only") and settings.md (`--settings` sits above user settings and below managed ones). Not read by me, not run. |
 | The plugin-on arm can point at a bench vault and run its working `tools/`. | Guess. The launcher reads the vault from `CLAUDE_PLUGIN_OPTION_VAULT` (`hooks/launch.mjs:18`, read); whether a variable set for one `claude -p` run reaches the plugin's hooks is untested. It gates the whole climb: without it, or the throwaway-vault fallback, the paid arm scores the user's vault, not the try (§2, The paid arm must run the try). Settled when the benchmark triggers. |
 | `claude plugin eval` keeps each case's reply in its result JSON. | Unknown (§2). It decides Q2. |
