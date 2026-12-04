@@ -30,7 +30,7 @@ test('review sources says so when every source has a page, and takes no other ar
   v.write('wiki/glim/source-named.md', sourcePage({ source: 'raw/refs/named.md' }));
   assert.deepEqual(v.run('review.mjs', ['sources']), done);
   assert.equal(v.run('review.mjs', ['sources', 'raw/refs']).code, 2);
-  assert.deepEqual(v.run('review.mjs', []), { code: 2, stdout: '', stderr: 'usage: node tools/review.mjs status\n       node tools/review.mjs done\n       node tools/review.mjs sources\n' });
+  assert.deepEqual(v.run('review.mjs', []), { code: 2, stdout: '', stderr: 'usage: node tools/review.mjs status\n       node tools/review.mjs done\n       node tools/review.mjs upkeep\n       node tools/review.mjs upkeep-done\n       node tools/review.mjs sources\n       node tools/review.mjs found [session-id] < {"keys": [...], "what": "..."}\n' });
 });
 
 test('review sources leaves out the files other tools drop in raw/refs/, and links to folders', t => {

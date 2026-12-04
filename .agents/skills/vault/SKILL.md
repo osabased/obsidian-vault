@@ -14,7 +14,7 @@ The `autonomy` setting in the vault's untracked `vault.local.json`, over the def
   - `rule-changes`: rewords, retirements and moves.
   - `pages`: new pages and page edits.
   - `domains`: starting a domain.
-  - `upkeep`: what an upkeep run changes.
+  - `upkeep`: every change a subagent makes, the upkeep run's included.
 
 The older words still set it: `corrections` is capture auto; `ask` also asks first for rules, rule-changes and domains; `off` is capture manual. A domain may set its own, which wins for that domain; `global` takes the top level. Sessions in the vault folder follow the setting, but under capture manual they offer each change. Every write made without asking is listed in `changes.md`, and the vault's `undo` tool takes one back.
 

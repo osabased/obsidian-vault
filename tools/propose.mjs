@@ -3,7 +3,7 @@ import { proposeRule } from './lib/propose-rule.mjs';
 import { RULE_LINE } from './lib/instructions.mjs';
 import { UsageError, readInput, failure, renderHelp, schemaOf, schemaArg } from './lib/input.mjs';
 import { currentSession } from './lib/agents.mjs';
-import { readCall } from './lib/calls.mjs';
+import { subagentQueue } from './lib/calls.mjs';
 import { mainWorktree } from './lib/git.mjs';
 
 const RUN = 'usage: node tools/propose.mjs [session-id] [call-id] < rule.json';
@@ -54,10 +54,10 @@ const help = () => renderHelp([RUN, '', 'rule.json is an object with these field
 ], 13);
 
 // The line between a rule and a page leads, so a session that never read its start note still meets it.
-const HEAD = `Proposes a vault rule, or evidence for one. ${RULE_LINE} Under corrections a project session's unheld rule is written at once; else it returns`;
+const HEAD = `Proposes a vault rule, or evidence for one. ${RULE_LINE} Written at once where the setting says, unless held (a subagent's never is); else it returns`;
 const SUMMARY = {
-  prompt: `${HEAD} an offer to pass to \`keep\`, written once the user allows it. Subagents' rules go to the review queue.`,
-  code: `${HEAD} an offer to end your reply with, kept once the user's reply has its code. Subagents' rules go to the review queue.`,
+  prompt: `${HEAD} an offer to pass to \`keep\`, written once the user allows it, or a queue entry for a subagent.`,
+  code: `${HEAD} an offer to end your reply with, kept once the user's reply has its code, or for a subagent a queue entry.`,
 };
 
 const args = process.argv.slice(2);
@@ -67,10 +67,8 @@ try {
   else if (args[0] === '--help' && args.length === 1) console.log(help());
   else if (args.length > 2) throw new UsageError();
   else {
-    // A subagent's user is its caller, who can't answer the prompt, so its rules wait in the queue for the user.
-    const queueAs = readCall(args[1])?.subagent
-      ? { why: 'unattended', unattended: 'subagent', reply: id => `Queued \`${id}\` for the user's review; nothing is written. Tell your caller what you queued.` }
-      : null;
+    // A subagent's change is written at once, held or not, since a subagent has no end of task to release at.
+    const queueAs = subagentQueue(args[1]);
     console.log(proposeRule(args[0] ?? currentSession()?.id, readInput, { queueAs, mainWorktree }));
   }
 } catch (e) {

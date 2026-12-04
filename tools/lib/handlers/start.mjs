@@ -1,12 +1,12 @@
 import fs from 'node:fs';
-import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, configView, plural, clock, daysBetween, skipIfLocked, rulesOn, statePath, writeText, isManual, isMap } from '../vault.mjs';
+import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, configView, plural, clock, daysBetween, skipIfLocked, rulesOn, statePath, writeText, isManual, isMap, writesAtOnce } from '../vault.mjs';
 import { statusLine } from '../status.mjs';
 import { alwaysContext, alwaysIn, fitContext, indexNote, scopeTopics, loadNotesAsync, settledNotes, deliveryFor, readDerived, clip, undelivered, knownDomain, joinList, isRetired } from '../rules.mjs';
 import { build } from '../build.mjs';
 import { remaining } from '../deadline.mjs';
 import { changedSinceBuild, noteTimes, refStats } from '../cache.mjs';
 import { knowledgeDays } from '../sources.mjs';
-import { touchSession, clearMarkers, markAlways, markShown, tidy, errorsSinceLint, sinceLint } from '../sessions.mjs';
+import { touchSession, clearMarkers, markAlways, markShown, tidy, errorsSinceLint, sinceLint, claimUpkeep } from '../sessions.mjs';
 import { proposeNote, pickNote, uncoveredNote, pagesNote } from '../instructions.mjs';
 import { routesFor, viewOf } from '../reach.mjs';
 import { heldOffers } from '../offers.mjs';
@@ -35,13 +35,28 @@ function undeliveredNote(scope, vaultFolder, notes) {
 
 // A vault nobody changes has nothing new to lint, however long it sits.
 // The notes walked were stat'ed already, so only the other folders are.
-function lintNote(notes, walked) {
-  const { days, changed } = sinceLint([...notes.map(n => n.saved), ...(walked ? noteTimes(walked) : [])]);
-  const { remindAfterDays, remindAfterNotes } = config().lint;
+// The first overdue session of the day outside the vault folder starts upkeep, which runs /lint's fixes and drafts in a
+// background subagent for the session's domains; a session in the vault folder can run /lint with the user instead.
+function lintNote(notes, walked, { doms, vaultFolder, registered }) {
+  const { days, changed, lintDays, upkeepDays } = sinceLint([...notes.map(n => n.saved), ...(walked ? noteTimes(walked) : [])]);
+  const { remindAfterDays, remindAfterNotes, upkeep } = config().lint;
   if (!changed || (days !== null && days < remindAfterDays && changed < remindAfterNotes)) return '';
+  const ago = d => (d ? `${plural(d, 'day')} ago` : 'today');
+  const notesSince = `${plural(changed, 'note')} changed since`;
+  const lint = lintDays === null ? "hasn't run yet" : `last ran ${ago(lintDays)}`;
   const ran = days === null ? `hasn't run yet, and the vault has ${plural(changed, 'note')}`
-    : `last ran ${days ? `${plural(days, 'day')} ago` : 'today'}, and ${plural(changed, 'note')} changed since`;
-  return `Vault: /lint ${ran}. Remind the user to run /lint in \`${toPosix(vaultPath())}\`.`;
+    : `${lint}${upkeepDays === null ? '' : `, upkeep ${ago(upkeepDays)}`}, and ${notesSince}`;
+  const vault = toPosix(vaultPath());
+  const to = `the user to run /lint in \`${vault}\`.`;
+  if (vaultFolder || !registered || upkeep === false || !claimUpkeep()) return `Vault: /lint ${ran}. Remind ${to}`;
+  const scope = [...new Set([...doms, 'global'])];
+  const drafts = scope.filter(d => !writesAtOnce(d, 'upkeep'));
+  const how = drafts.length ? `, drafting every change for ${joinList(drafts, 'and')} into the review queue` : '';
+  return [
+    `Vault: /lint ${ran}. Start upkeep now in a background subagent, on a model you pick, and tell the user in a line that it runs:`,
+    `brief it to follow Upkeep in \`${vault}/.claude/skills/lint/SKILL.md\` for ${joinList(scope, 'and')}${how}, and to report what it changed, queued and found.`,
+    `If you can't start a background subagent, remind ${to}`,
+  ].join(' ');
 }
 
 // A failed check doesn't move checked, so a source that only fails stays counted until a check goes through.
@@ -159,7 +174,7 @@ export async function start(event, agent) {
     propose,
     pick,
     { noun: 'topic', items: topics, render: indexNote },
-    again ? '' : guarded('lint reminder', () => lintNote(notes, walked)),
+    again ? '' : guarded('lint reminder', () => lintNote(notes, walked, { doms, vaultFolder, registered })),
     again ? '' : guarded('source checks', () => sourcesNote(readable, ctx.derived)),
   ]);
   // Only the rules in the block count as shown, but those the block cut for size are marked too, since it points to

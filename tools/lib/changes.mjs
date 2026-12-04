@@ -49,10 +49,32 @@ export function undoneFrom(key, { said, pick }) {
   return rows.find(r => undone.has(r.id) && r.key === key && ((said && r.said === said) || (pick && r.pick === pick)))?.id ?? null;
 }
 
+// The change of this kind to this key the user undid, while every file it wrote still holds what the undo put back: a
+// change no words of the user's back would otherwise come back on the next run that finds the same thing.
+export function undoneAsLeft(kind, key) {
+  const rows = changeRows();
+  const undone = undoneIds(rows);
+  return rows.findLast(r => undone.has(r.id) && r.kind === kind && r.key === key && r.files.every(f => readOrNull(vaultPath(...f.rel.split('/'))) === f.before))?.id ?? null;
+}
+
+// A contradiction upkeep found between notes, which it never fixes: a row with no files that changes.md lists until the
+// user marks changes seen. The same notes aren't recorded again until one of them changed since, as their mtime shows.
+export function recordFound({ keys, what, name, sid, savedOf }) {
+  const sorted = [...new Set(keys)].sort();
+  return withLock(LOCK(), () => {
+    const same = changeRows().findLast(r => r.kind === 'found' && r.keys.join('\n') === sorted.join('\n'));
+    if (same && sorted.every(k => savedOf(k) <= Date.parse(same.at))) return { id: same.id, again: true };
+    const row = { id: newId('c'), at: new Date().toISOString(), kind: 'found', key: sorted.join(' and '), keys: sorted, what, session: String(sid ?? ''), files: [], unattended: true };
+    appendJsonl(changesFile(name), [row]);
+    writeChanges();
+    return { id: row.id, again: false };
+  });
+}
+
 const SEEN = () => statePath('changes-seen.json');
 // The edit hook journals a page edit before the agent applies it, so a change whose files all still hold their text from
 // before it never landed, or was put back by hand, and isn't listed.
-const landed = r => r.files.some(f => readOrNull(vaultPath(...f.rel.split('/'))) !== f.before);
+const landed = r => !r.files.length || r.files.some(f => readOrNull(vaultPath(...f.rel.split('/'))) !== f.before);
 export function unseenChanges() {
   const seen = String(readJsonSafe(SEEN())?.at ?? '');
   // Files are named for the local day their rows were written, so none from before the day of seen holds an unseen row.
@@ -71,7 +93,7 @@ export function markSeen() {
 // For a build: changes.md is written under changes.lock, so a build never overwrites a newer one a journal row left.
 export const changesLocked = (fn, waitMs) => withLock(LOCK(), fn, { waitMs });
 
-const VERB = { rule: 'new rule', evidence: 'evidence for', reword: 'reworded', retire: 'retired', move: 'moved', page: 'page', domain: 'new domain' };
+const VERB = { found: 'found', fix: 'lint fixed', rule: 'new rule', evidence: 'evidence for', reword: 'reworded', retire: 'retired', move: 'moved', page: 'page', domain: 'new domain' };
 
 export function renderChanges() {
   const open = unseenChanges().reverse();
@@ -81,7 +103,10 @@ export function renderChanges() {
     'What agents changed in the vault on their own since you last marked changes seen, newest first. To take one back, ask an agent to undo its id, or run `node tools/undo.mjs <id>`. To mark them all seen, run `node tools/undo.mjs --seen`.',
     '',
     ...(open.length
-      ? open.map(r => `- ${clock(new Date(r.at))} · \`${r.id}\` · ${VERB[r.kind] ?? r.kind} ${r.key}${r.unattended ? ' · unattended' : ''} · ${r.files.map(f => f.rel).join(', ')}`)
+      ? open.map(r => `- ${[
+        clock(new Date(r.at)), `\`${r.id}\``, `${VERB[r.kind] ?? r.kind} ${r.key}${r.what ? `: ${r.what}` : ''}`,
+        ...(r.unattended ? ['unattended'] : []), ...(r.files.length ? [r.files.map(f => f.rel).join(', ')] : []),
+      ].join(' · ')}`)
       : ['Nothing new.']),
     '',
   ].join('\n');
@@ -114,6 +139,7 @@ export function undoChange(id, { sid, name }) {
     const row = rows.find(r => r.id === id && !r.undoes);
     if (!row) refuse(`there's no change \`${id}\` in raw/changes/.`);
     if (undoneIds(rows).has(id)) refuse(`\`${id}\` is already undone.`);
+    if (!row.files.length) refuse(`\`${id}\` records what upkeep found and changed nothing, so there's nothing to undo. Mark changes seen once the user has read it.`);
     const now = row.files.map(f => ({ ...f, abs: vaultPath(...f.rel.split('/')) }));
     for (const f of now) {
       if (readOrNull(f.abs) === f.after) continue;

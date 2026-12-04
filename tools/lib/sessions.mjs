@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  config, vaultPath, statePath, stateDir, readJson, readJsonSafe, writeJson, appendJsonl, safeId, shortHash, logError, guarded, hookErrors, errorsLog, domainsFor, sessionReach, pathKey, inVaultFolder, isVaultOnly, olderThan,
+  config, vaultPath, statePath, stateDir, readJson, readJsonSafe, writeJson, withLock, today, appendJsonl, safeId, shortHash, logError, guarded, hookErrors, errorsLog, domainsFor, sessionReach, pathKey, inVaultFolder, isVaultOnly, olderThan,
 } from './vault.mjs';
 import { noteTimes } from './cache.mjs';
 import { sessionIds, shortName } from './agents.mjs';
@@ -368,13 +368,35 @@ export const lintRan = () => writeJson(vaultPath('.state', 'lint.json'), { at: n
 // /lint marks its end too, so the notes it changed itself don't count toward the next reminder.
 export const lintDone = () => writeJson(vaultPath('.state', 'lint.json'), { ...lastLint(), done: new Date().toISOString() });
 
-// Counts every note in the vault, whichever domains the session walks.
+// Upkeep marks its end, which resets the reminder's clock like /lint, but not the errors /lint has seen: the hook-error
+// line stays until the user runs /lint.
+export const upkeepDone = () => withLock(statePath('lint.lock'), () => writeJson(vaultPath('.state', 'lint.json'), { ...lastLint(), upkeep: new Date().toISOString() }));
+
+// The first overdue session of the day starts upkeep; the rest hear the plain reminder. Claimed under a lock, since two
+// sessions may start at once.
+export function claimUpkeep() {
+  if (lastLint().nudged === today()) return false;
+  return withLock(statePath('lint.lock'), () => {
+    const last = lastLint();
+    if (last.nudged === today()) return false;
+    writeJson(vaultPath('.state', 'lint.json'), { ...last, nudged: today() });
+    return true;
+  });
+}
+
+// Counts every note in the vault, whichever domains the session walks, since /lint or upkeep last ran, whichever is later.
+// upkeepDays is set only when upkeep ran after /lint.
 export function sinceLint(times = noteTimes()) {
-  const { at, done } = lastLint();
-  const ran = Date.parse(at);
-  if (Number.isNaN(ran)) return { days: null, changed: times.length };
-  const since = Math.max(ran, Date.parse(done) || 0);
-  return { days: Math.floor((Date.now() - ran) / DAY), changed: times.filter(m => m > since).length };
+  const { at, done, upkeep } = lastLint();
+  const ran = Date.parse(at) || 0;
+  const kept = Date.parse(upkeep) || 0;
+  const daysAgo = t => Math.floor((Date.now() - t) / DAY);
+  const last = Math.max(ran, kept);
+  const since = Math.max(last, Date.parse(done) || 0);
+  return {
+    days: last ? daysAgo(last) : null, changed: last ? times.filter(m => m > since).length : times.length,
+    lintDays: ran ? daysAgo(ran) : null, upkeepDays: kept > ran ? daysAgo(kept) : null,
+  };
 }
 
 // logError moves a full log to errors.log.1, so a log shorter than /lint saw has rotated since, and the end of

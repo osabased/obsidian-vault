@@ -15,6 +15,7 @@
   },
   "lint": {
     "remindAfterDays": 14,
-    "remindAfterNotes": 10
+    "remindAfterNotes": 10,
+    "upkeep": true
   }
 }

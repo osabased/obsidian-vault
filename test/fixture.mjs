@@ -491,3 +491,7 @@ export const PRESETS = {
     return { domains: { commons:{ title: 'Commons', topics: ['words'], everywhere: true } } };
   },
 };
+
+// The rows a vault holds under raw/<dir>/, oldest file first.
+export const rowsIn = (v, dir) => (fs.existsSync(v.at('raw', dir)) ? fs.readdirSync(v.at('raw', dir)) : []).filter(f => f.endsWith('.jsonl')).sort()
+  .flatMap(f => v.read(`raw/${dir}/${f}`).trim().split('\n').filter(Boolean).map(l => JSON.parse(l)));

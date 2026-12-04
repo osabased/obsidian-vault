@@ -22,7 +22,7 @@ export const DEFAULTS = {
   knowledge: { staleAfterDays: 180, checkAfterDays: 14, movedOn: 'major' },
   refresh: { timeoutSeconds: 20, maxBytes: 5_000_000 },
   docSets: { manifests: ['llms.txt'] },
-  lint: { remindAfterDays: 14, remindAfterNotes: 10 },
+  lint: { remindAfterDays: 14, remindAfterNotes: 10, upkeep: true },
   picks: { maxSheetBytes: 3_000_000 },
   reach: { markerDepth: 3 },
   namespaces: {},
@@ -318,8 +318,13 @@ function resolveAutonomy({ shared, local }, names) {
 // global has no entry under domains, so it takes the top-level setting.
 export const autonomyOf = d => (d === 'global' ? config().autonomy : config().domains[d]?.autonomy ?? config().autonomy);
 export const asksFirst = (d, capability) => autonomyOf(d).askFirst.includes(capability);
-// A change writes without the user's click when capture is auto and askFirst doesn't name its capability.
-export const writesAtOnce = (d, capability) => capability !== null && autonomyOf(d).capture === 'auto' && !asksFirst(d, capability);
+// askFirst naming upkeep holds every subagent's change for the user, the upkeep run's among them, since the two can't
+// be told apart.
+export const holdsSubagents = d => asksFirst(d, 'upkeep');
+// A change writes without the user's click when capture is auto and askFirst doesn't name its capability, nor, for a
+// subagent's, upkeep.
+export const writesAtOnce = (d, capability, { subagent = false } = {}) =>
+  capability !== null && autonomyOf(d).capture === 'auto' && !asksFirst(d, capability) && !(subagent && holdsSubagents(d));
 // Under capture manual the vault grows only where the user goes through each change, /ingest and /lint in the vault
 // folder, or by their own hand in Obsidian.
 export const isManual = d => autonomyOf(d).capture === 'manual';

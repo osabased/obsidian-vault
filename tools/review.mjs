@@ -9,11 +9,13 @@ import {
   namesPackage, checkedWithOnly, hasRequires, pastVersions, filled,
 } from './lib/rules.mjs';
 import { lint, tally } from './lib/lint.mjs';
-import { lintRan, lintDone, errorsSinceLint, tidy, trackedSessions, sessionDomains, sessionName, sessionHits } from './lib/sessions.mjs';
+import { lintRan, lintDone, upkeepDone, errorsSinceLint, tidy, trackedSessions, sessionDomains, sessionName, sessionHits, callerEntry } from './lib/sessions.mjs';
+import { recordFound } from './lib/changes.mjs';
+import { currentSession, shortName } from './lib/agents.mjs';
 import { anyReaders, liveRoots, projectVersions, rootOutside } from './lib/versions.mjs';
 import { retirementsAsked } from './lib/queue.mjs';
 import { subjectRows, liveRows, newestFirst, projectName } from './lib/picks.mjs';
-import { UsageError } from './lib/input.mjs';
+import { UsageError, readInput, refuse, line, lines } from './lib/input.mjs';
 import { refSources, sourceIds, sourceChains, noteCitations, newerCopies } from './lib/sources.mjs';
 
 // Each section reads these once a run; a read that fails is tried again by the next section, which reports it too.
@@ -356,20 +358,41 @@ function runStatus() {
   guarded('tidy', () => tidy({ full: true }));
 }
 
+// Upkeep runs /lint's steps with no one to read them, so it leaves the stamp that quiets the hook-error line, and the
+// tidy of old sessions, to the user's /lint, and marks only that it ran. What it finds contradicting is recorded for the
+// user, never fixed.
+function found(sid) {
+  const entry = callerEntry(sid, { noId: "there's no session id. Pass it as an argument, or run this from the agent's own shell, which sets its session variable.", pass: '' });
+  const p = readInput();
+  const extra = Object.keys(p).find(k => !['keys', 'what'].includes(k));
+  if (extra) refuse(`${extra} isn't a field; give keys and what.`);
+  const keys = lines(p, 'keys');
+  const what = line(p, 'what');
+  if (new Set(keys).size < 2) refuse('keys must list two or more notes, as <domain>/<slug>.');
+  const noteAt = new Map(notes().map(n => [n.key, n]));
+  const missing = keys.filter(k => !noteAt.has(k));
+  if (missing.length) refuse(`the vault has no note ${joinList(missing, 'or')}.`);
+  const r = recordFound({ keys, what, name: shortName(sid, entry.agent), sid, savedOf: k => noteAt.get(k).saved });
+  console.log(r.again ? `Not recorded: it is already recorded as \`${r.id}\`, and none of its notes changed since.` : `Recorded \`${r.id}\` in changes.md for the user; no note is changed.`);
+}
+
 const COMMANDS = {
   status: runStatus,
   done: lintDone,
+  upkeep: () => console.log(status()),
+  'upkeep-done': upkeepDone,
   sources: () => console.log(unnamedSources().join('\n') || 'Every file in raw/refs/ has a source page.'),
 };
-const USAGE = `usage: ${Object.keys(COMMANDS).map(c => `node tools/review.mjs ${c}`).join('\n       ')}`;
+const USAGE = `usage: ${[...Object.keys(COMMANDS), 'found [session-id] < {"keys": [...], "what": "..."}'].map(c => `node tools/review.mjs ${c}`).join('\n       ')}`;
 
 const [cmd, ...rest] = process.argv.slice(2);
 try {
-  if (!Object.hasOwn(COMMANDS, cmd) || rest.length) throw new UsageError();
-  COMMANDS[cmd]();
+  if (cmd === 'found' && rest.length <= 1) found(rest[0] ?? currentSession()?.id);
+  else if (!Object.hasOwn(COMMANDS, cmd) || rest.length) throw new UsageError();
+  else COMMANDS[cmd]();
 } catch (e) {
   if (e instanceof UsageError) {
-    console.error(USAGE);
+    console.error(e.message ? `${e.message}\n${USAGE}` : USAGE);
     process.exitCode = 2;
   } else {
     console.error(`review failed: ${e.message}`);

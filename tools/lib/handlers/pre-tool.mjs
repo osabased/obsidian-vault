@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import { config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder, guarded, asksFirst, isManual, manualNote } from '../vault.mjs';
-import { journal } from '../changes.mjs';
+import { config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder, guarded, asksFirst, holdsSubagents, isManual, manualNote } from '../vault.mjs';
+import { journal, undoneAsLeft } from '../changes.mjs';
 import { shortName } from '../agents.mjs';
 import { routesOf, routesFor } from '../reach.mjs';
 import {
@@ -103,6 +103,9 @@ function wikiGuard(rel, c, inVault, event, cwd) {
   if (known && asksFirst(domain, 'pages')) {
     return `\`${rel}\` is a vault page, and pages in ${domain} ask the user first. Outside the vault folder, propose the change through the vault's \`propose\` tool with \`page\` and \`text\`.`;
   }
+  if (known && event.agent && holdsSubagents(domain)) {
+    return `\`${rel}\` is a vault page, and a subagent's changes in ${domain} wait for the user. Draft it into the review queue with \`node tools/queue.mjs draft\`, giving \`page\` and \`text\`.`;
+  }
   return pageGuard(rel, c, event, cwd);
 }
 
@@ -146,9 +149,18 @@ function noteGuard(event, rel, c, inVault) {
 function wikiNoteGuards(event, rel, file, cwd) {
   const c = change(event, file, cwd, rel);
   const inVault = vaultSession(event, cwd);
-  const why = wikiGuard(rel, c, inVault, event, cwd) ?? noteGuard(event, rel, c, inVault);
+  const why = wikiGuard(rel, c, inVault, event, cwd) ?? noteGuard(event, rel, c, inVault) ?? (inVault ? null : undoneGuard(event, rel, c));
   if (!why && !inVault) journalPage(event, rel, c);
   return why;
+}
+
+// A subagent works with no one to ask, so a page change the user undid would come back on its next run. The session
+// itself may, since the user is there to ask it.
+function undoneGuard(event, rel, c) {
+  if (!event.agent || c?.now?.type !== 'page') return null;
+  const key = c.now.key ?? keyOf(rel);
+  const id = undoneAsLeft('page', key);
+  return id ? `The user undid \`${id}\`, which changed ${rel}, and the page is as the undo left it. Leave it to the main session, which can ask the user.` : null;
 }
 
 // A page a project session writes on its own is journaled as the edit is allowed, so the user can undo it. An edit the
@@ -158,7 +170,7 @@ function journalPage(event, rel, c) {
   const entry = readJsonSafe(registry(safeId(event.session)));
   guarded('journal', () => journal({
     kind: 'page', key: c.now.key ?? keyOf(rel), name: shortName(String(event.session), entry?.agent), sid: event.session,
-    files: [{ rel, before: c.before, after: c.after }],
+    files: [{ rel, before: c.before, after: c.after }], unattended: event.agent ? 'subagent' : null,
   }));
 }
 

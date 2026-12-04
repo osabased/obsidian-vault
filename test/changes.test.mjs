@@ -53,6 +53,39 @@ test('a rule written at once is journaled, undo deletes it, and the same words c
   assert.match(again.stderr, /undid/);
 });
 
+test("a retirement the user undid isn't written again while the rule is as the undo left it, unless they ask", t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/rules/the-thing.md', ruleNote({ keywords: ['thingz'] }));
+  const retire = { change: 'retire', key: 'glim/the-thing', because: 'Nothing uses it any more.' };
+  const sid = started(v, []);
+  assert.equal(v.propose(sid, retire).code, 0);
+  const [c] = changes(v);
+  assert.equal(undo(v, { id: c.id }).code, 0);
+
+  const again = v.propose(started(v, []), { ...retire, because: 'It is out of date.' });
+  assert.notEqual(again.code, 0);
+  assert.match(again.stderr, new RegExp(`the user undid \`${c.id}\``));
+
+  const sid2 = started(v, ['retire the thing rule']);
+  const asked = v.propose(sid2, { ...retire, asked: 'retire the thing rule' });
+  assert.equal(asked.code, 0, asked.stderr);
+});
+
+test('a retirement goes through again once the rule changed since the user undid one', t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/rules/the-thing.md';
+  v.write(rel, ruleNote({ keywords: ['thingz'] }));
+  const retire = { change: 'retire', key: 'glim/the-thing', because: 'Nothing uses it any more.' };
+  assert.equal(v.propose(started(v, []), retire).code, 0);
+  const [c] = changes(v);
+  assert.equal(undo(v, { id: c.id }).code, 0);
+  assert.match(v.propose(started(v, []), retire).stderr, /undid/);
+
+  v.write(rel, v.read(rel).replace('## Examples', '## Examples\n\n- A hand example.'));
+  const after = v.propose(started(v, []), retire);
+  assert.equal(after.code, 0, after.stderr);
+});
+
 test('a rule the user kept through an offer is not journaled', t => {
   const v = makeVault(t, { config: { proposals: 'ask' } });
   const sid = started(v, [QUOTE]);
@@ -100,8 +133,36 @@ test('a page a project session writes through the edit hook is journaled, and un
   const c = changes(v).find(r => r.kind === 'page');
   assert.ok(c, JSON.stringify(rows(v)));
   assert.equal(c.key, 'glim/code');
+  assert.equal(c.unattended, undefined);
   assert.equal(undo(v, { id: c.id }).code, 0);
   assert.equal(v.read(rel), was);
+});
+
+test("a subagent's page edit is journaled as unattended", t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/topics/code.md';
+  v.write(rel, pageNote());
+  const sid = started(v, []);
+  const now = pageNote({ body: ['Body.', '', 'What upkeep found.'] });
+  assert.equal(denied(v.edit(sid, 'Write', { file_path: v.at(...rel.split('/')), content: now }, { agent: 'agent-1' })), null);
+  v.write(rel, now);
+  assert.deepEqual(changes(v).map(r => [r.kind, r.key, r.unattended]), [['page', 'glim/code', true]]);
+});
+
+test("a subagent can't edit a page again while it is as the user's undo left it; the session can", t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/topics/code.md';
+  v.write(rel, pageNote());
+  const sid = started(v, []);
+  const write = (content, agent) => v.edit(sid, 'Write', { file_path: v.at(...rel.split('/')), content }, agent ? { agent } : {});
+  const now = pageNote({ body: ['Body.', '', 'What upkeep found.'] });
+  assert.equal(denied(write(now, 'agent-1')), null);
+  v.write(rel, now);
+  const [c] = changes(v);
+  assert.equal(undo(v, { id: c.id }).code, 0);
+
+  assert.match(denied(write(now, 'agent-2')) ?? '', new RegExp(`undid \`${c.id}\``));
+  assert.equal(denied(write(now)), null, 'the session itself may');
 });
 
 test('an undone rule comes back from the same words once the user\'s latest message asks for it', t => {

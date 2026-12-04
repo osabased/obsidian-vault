@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { makeVault, cleanEnv, sessionId, userTurn } from './fixture.mjs';
+import { makeVault, cleanEnv, sessionId, userTurn, rowsIn } from './fixture.mjs';
 import { parse } from '../tools/lib/frontmatter.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -40,8 +40,8 @@ const stub = (name, { from = 'live', schema = 'ok' } = {}) => [
   '',
 ].join('\n');
 
-function liveVault(t, { stubs = true, failing = [], agents } = {}) {
-  const v = makeVault(t, agents ? { config: { agents } } : {});
+function liveVault(t, { stubs = true, failing = [], agents, config = {} } = {}) {
+  const v = makeVault(t, { config: { ...config, ...(agents ? { agents } : {}) } });
   v.makeLive();
   if (stubs) for (const name of ROWS) v.write(v.live(`${name}.mjs`), stub(name, { schema: failing.includes(name) ? 'fails' : 'ok' }));
   return v;
@@ -333,8 +333,27 @@ test('a propose call through the server writes triggers with backslashes exactly
   assert.deepEqual(parse(v.read('wiki/glim/rules/new-rule.md')).data.triggers, triggers);
 });
 
-test("a subagent's propose through the server queues the rule for the user's review and makes no offer", async t => {
+
+test("under auto a subagent's propose writes the rule at once, held or not, and journals it as unattended", async t => {
   const v = liveVault(t, { stubs: false });
+  const sid = sessionId();
+  v.startSession(sid, { transcript: v.transcript(sid, [userTurn('use quartz for the build')]) });
+  await recorded(v, { call: 'toolu_q0', session: sid, subagent: 'agent-7', tool: 'propose' });
+  const c = await open(t, v, CC);
+  const r = await call(c, 'propose', {
+    domain: 'glim', slug: 'sub-rule', kind: 'taste', topic: 'code', basis: 'stated', quote: 'use quartz for the build',
+    do: 'Zebra quartz mango.', not: 'Plover lantern ember.', applies_to: ['src/sub/**'], hold: true,
+  }, ccMeta('toolu_q0'));
+  assert.equal(r.isError, undefined, textOf(r));
+  assert.match(textOf(r), /^Wrote wiki\/glim\/rules\/sub-rule\.md\./);
+  assert.ok(v.exists('wiki/glim/rules/sub-rule.md'));
+  assert.deepEqual(rowsIn(v, 'queue'), []);
+  assert.deepEqual(rowsIn(v, 'changes').map(x => [x.kind, x.key, x.unattended]), [['rule', 'glim/sub-rule', true]]);
+  assert.match(v.read('changes.md'), /glim\/sub-rule · unattended/);
+});
+
+test("where askFirst names rules, a subagent's propose queues the rule for the user's review and makes no offer", async t => {
+  const v = liveVault(t, { stubs: false, config: { autonomy: { capture: 'auto', askFirst: ['rules'] } } });
   const sid = sessionId();
   v.startSession(sid, { transcript: v.transcript(sid, [userTurn('use quartz for the build')]) });
   await recorded(v, { call: 'toolu_q1', session: sid, subagent: 'agent-7', tool: 'propose' });
@@ -351,6 +370,39 @@ test("a subagent's propose through the server queues the rule for the user's rev
   const rows = fs.readdirSync(v.at('raw', 'queue')).flatMap(f => v.read(`raw/queue/${f}`).trim().split('\n').map(l => JSON.parse(l)));
   assert.deepEqual(rows.map(x => [x.id, x.kind, x.why, x.unattended, x.from, x.session, x.key]), [[id, 'rule', 'unattended', 'subagent', null, sid, 'glim/sub-rule']]);
   assert.deepEqual((await v.import('lib/lint.mjs')).lint().filter(f => f.file.startsWith('raw/queue/')), [], 'lint passes the row');
+});
+
+test("where askFirst names upkeep, a subagent's propose queues even a change rules would write at once", async t => {
+  const v = liveVault(t, { stubs: false, config: { autonomy: { capture: 'auto', askFirst: ['upkeep'] } } });
+  const sid = sessionId();
+  v.startSession(sid, { transcript: v.transcript(sid, [userTurn('use quartz for the build')]) });
+  await recorded(v, { call: 'toolu_q2', session: sid, subagent: 'agent-7', tool: 'propose' });
+  const c = await open(t, v, CC);
+  const r = await call(c, 'propose', {
+    domain: 'glim', slug: 'sub-rule', kind: 'taste', topic: 'code', basis: 'stated', quote: 'use quartz for the build',
+    do: 'Zebra quartz mango.', not: 'Plover lantern ember.', applies_to: ['src/sub/**'],
+  }, ccMeta('toolu_q2'));
+  assert.equal(r.isError, undefined, textOf(r));
+  assert.match(textOf(r), /^Queued `u-[0-9a-f]{8}`/);
+  assert.ok(!v.exists('wiki/glim/rules/sub-rule.md'));
+  assert.deepEqual(rowsIn(v, 'queue').map(x => [x.why, x.unattended]), [['unattended', 'subagent']]);
+});
+
+test("a subagent's domain is written at once under auto and journaled as unattended, and queued where askFirst names upkeep", async t => {
+  for (const [askFirst, writes] of [[[], true], [['upkeep'], false]]) {
+    const v = liveVault(t, { stubs: false, config: { autonomy: { capture: 'auto', askFirst } } });
+    const sid = sessionId();
+    v.startSession(sid, { cwd: v.root });
+    const id = `toolu_d${askFirst.length}`;
+    await recorded(v, { call: id, session: sid, subagent: 'agent-7', tool: 'domain' });
+    const c = await open(t, v, CC);
+    const r = await call(c, 'domain', { name: 'zine', title: 'Zines', topics: ['layout'], vaultOnly: true }, ccMeta(id));
+    assert.equal(r.isError, undefined, textOf(r));
+    const local = v.exists('vault.local.json') ? JSON.parse(v.read('vault.local.json')) : {};
+    assert.equal(Boolean(local.domains?.zine), writes, `${askFirst}: ${textOf(r)}`);
+    if (writes) assert.deepEqual(rowsIn(v, 'changes').map(x => [x.kind, x.key, x.unattended]), [['domain', 'zine', true]]);
+    else assert.deepEqual(rowsIn(v, 'queue').map(x => [x.kind, x.why, x.unattended]), [['domain', 'unattended', 'subagent']]);
+  }
 });
 
 test('pending until package B: the real propose and keep answer --schema, and keep takes id and offer on both clients', async t => {

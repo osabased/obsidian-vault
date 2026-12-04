@@ -13,7 +13,7 @@ const reminder = v => v.startSession(sessionId())?.hookSpecificOutput.additional
 const remind = (v, what) => `Vault: /lint ${what}. Remind the user to run /lint in \`${v.root.replace(/\\/g, '/')}\`.`;
 
 test('session start reminds about /lint once notes change, not on a quiet vault', t => {
-  const v = makeVault(t);
+  const v = makeVault(t, { config: { lint: { upkeep: false } } });
   assert.equal(reminder(v), null, 'nothing to lint yet');
   note(v, 1, ago(30 * DAY));
   assert.equal(reminder(v), remind(v, "hasn't run yet, and the vault has 1 note"));
@@ -25,7 +25,7 @@ test('session start reminds about /lint once notes change, not on a quiet vault'
 });
 
 test('session start reminds sooner when remindAfterNotes notes changed', t => {
-  const v = makeVault(t);
+  const v = makeVault(t, { config: { lint: { upkeep: false } } });
   stamp(v, ago(DAY + 3600e3));
   for (let i = 1; i <= 9; i++) note(v, i, ago(3600e3));
   assert.equal(reminder(v), null, 'nine notes, one day');
@@ -36,7 +36,7 @@ test('session start reminds sooner when remindAfterNotes notes changed', t => {
 });
 
 test('the notes /lint changes before review.mjs done don\'t count toward the next reminder', t => {
-  const v = makeVault(t, { config: { lint: { remindAfterDays: 0 } } });
+  const v = makeVault(t, { config: { lint: { remindAfterDays: 0, upkeep: false } } });
   note(v, 1, ago(30 * DAY));
   assert.equal(v.run('review.mjs', ['status']).code, 0);
   note(v, 2, ago(0));
@@ -48,7 +48,7 @@ test('the notes /lint changes before review.mjs done don\'t count toward the nex
 });
 
 test("the reminder counts the whole vault's notes, not only the session's domains", t => {
-  const v = makeVault(t, { domains: { other: { title: 'Other', topics: ['x'] } } });
+  const v = makeVault(t, { config: { lint: { upkeep: false } }, domains: { other: { title: 'Other', topics: ['x'] } } });
   for (let i = 0; i < 12; i++) v.write(`wiki/other/rules/r${i}.md`, ruleNote({ domain: 'other', topic: 'x', doLine: `Do thing ${i}.` }), { saved: ago(2 * DAY) });
   assert.equal(reminder(v), remind(v, "hasn't run yet, and the vault has 12 notes"));
   stamp(v, ago(DAY));

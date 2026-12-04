@@ -2,8 +2,9 @@ import { addDomain } from './lib/add-domain.mjs';
 import { mainWorktree } from './lib/git.mjs';
 import { UsageError, readInput, failure, renderHelp, schemaOf, schemaArg } from './lib/input.mjs';
 import { currentSession } from './lib/agents.mjs';
+import { subagentQueue } from './lib/calls.mjs';
 
-const RUN = 'usage: node tools/domain.mjs [session-id] < domain.json';
+const RUN = 'usage: node tools/domain.mjs [session-id [call-id]] < domain.json';
 const USAGE = `${RUN}\n       node tools/domain.mjs --help lists the fields of domain.json`;
 
 const FIELDS = [
@@ -21,8 +22,8 @@ const help = () => renderHelp([RUN, '', 'domain.json is an object with these fie
 ], 13);
 
 const SUMMARY = {
-  prompt: 'Starts a vault domain for projects of one kind, once the user agrees to it. It returns an offer to pass to `keep`; nothing is written until the user allows it.',
-  code: "Starts a vault domain for projects of one kind, once the user agrees to it. It returns an offer to end your reply with, which `keep` writes once the user's next message has its code.",
+  prompt: 'Starts a vault domain for projects of one kind, once the user agrees to it. Written at once where the setting says; else it returns an offer to pass to `keep`, written once the user allows it, or a queue entry for a subagent.',
+  code: "Starts a vault domain for projects of one kind, once the user agrees to it. Written at once where the setting says; else it returns an offer to end your reply with, kept once the user's next message has its code, or for a subagent a queue entry.",
 };
 
 const args = process.argv.slice(2);
@@ -30,8 +31,11 @@ try {
   const variant = schemaArg(args);
   if (variant) console.log(JSON.stringify(schemaOf(SUMMARY[variant], FIELDS)));
   else if (args[0] === '--help' && args.length === 1) console.log(help());
-  else if (args.length > 1) throw new UsageError();
-  else console.log(addDomain(args[0] ?? currentSession()?.id, readInput, { mainWorktree }));
+  else if (args.length > 2) throw new UsageError();
+  else {
+    const queueAs = subagentQueue(args[1]);
+    console.log(addDomain(args[0] ?? currentSession()?.id, readInput, { mainWorktree, queueAs }));
+  }
 } catch (e) {
   const f = failure(e, 'domain', USAGE, 'Not added');
   console.error(f.message);

@@ -46,3 +46,18 @@ Work in the vault root. `reference/notes.md` has the note and page formats. Whil
    - On a Deny, ask the user one question: later, drop, or change. Record later with `node tools/queue.mjs later <id>` and drop with `node tools/queue.mjs drop <id>`. For change, revise it as they say and propose the revision; once it is kept, drop the entry.
    - The user can stop at any entry, and the rest stay open.
 7. Run `node tools/lint.mjs --fix` again. Done when it shows no errors, each finding from steps 2 and 4 is fixed, drafted or put to the user, the user has answered each entry you walked, and `node tools/review.mjs done` has marked the run's end, so the notes this run changed don't count toward the next reminder.
+
+## Upkeep
+
+A background subagent runs this when session start finds /lint overdue. No one answers you, so ask nothing: what only the user can do goes in your report, and the queue waits for their /lint. Your brief names the domains you cover, global among them; read and change only their notes. Refresh and `lint --fix` still run on the whole vault.
+
+1. Run step 1.
+2. Run `node tools/review.mjs upkeep` in place of `review.mjs status`: the same status, but it leaves the hook-error line and the reminder to the user's /lint. Work its sections for your domains as step 2 says.
+3. Run step 3.
+4. Read your domains' notes as step 4 says.
+5. Fix and draft as step 5 says, with these changes:
+   - For a domain your brief says to draft every change for, draft each one with `node tools/queue.mjs draft`, pages included. For the others, propose each rule change through the vault's `propose` tool and edit pages directly: the vault writes what its setting writes at once, marked unattended in changes.md, and queues the rest for the user.
+   - Draft a domain, and the moves into it, with `queue.mjs draft` whatever the brief says.
+   - Fix no contradiction. Record each in changes.md for the user with `node tools/review.mjs found`, given `{"keys": ["<domain>/<slug>", ...], "what": "<how they conflict, on one line>"}` on stdin; it skips a set of notes it recorded before, when none of them changed since.
+   - List each gap with its search, and run none.
+6. Run `node tools/review.mjs upkeep-done`, which resets the reminder's clock. Done when each finding from steps 2 to 4 in your domains is fixed, written, drafted, recorded or in your report. Report in a few lines what you changed, queued and found, and what needs the user.

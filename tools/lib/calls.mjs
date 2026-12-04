@@ -44,6 +44,12 @@ export function recordCall({ call, session, subagent, tool, offer = null, input 
 
 export const readCall = stored;
 
+// A subagent's user is its caller, who can't answer the prompt, so what would be offered waits in the review queue for
+// the user, and what the setting writes at once is written.
+export const subagentQueue = call => (stored(call)?.subagent
+  ? { why: 'unattended', unattended: 'subagent', writes: true, reply: id => `Queued \`${id}\` for the user's review; nothing is written. Tell your caller what you queued.` }
+  : null);
+
 export function allowCall(call) {
   return locked(() => {
     const rec = stored(call);

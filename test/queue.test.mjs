@@ -511,7 +511,7 @@ test("a subagent can't release the session's held offers or offer a queued entry
     const call = recordedCall(v, a, { tool: 'propose', subagent: 'agent-7' });
     const r = v.run('propose.mjs', [a, call], { input });
     assert.equal(r.code, 1, r.stdout);
-    assert.equal(r.stderr, `Not proposed: a subagent's rules wait in the review queue for the user, so ${k} is for the main session.\n`);
+    assert.equal(r.stderr, `Not proposed: a subagent writes or queues each change as it proposes it, so ${k} is for the main session.\n`);
   }
   assert.equal(offerAt(v, id).state, 'held');
 });

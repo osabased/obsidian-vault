@@ -155,12 +155,13 @@ function offerLines(f, vaultFolder) {
 // code, which the fields must still give. mainWorktree is lib/git.mjs's, passed in by the script, since hooks load lib/
 // and may take only changedFiles from lib/git.mjs. queued is the review queue entry propose offers the domain again from;
 // the offer names it in its fields, so keep closes it once the domain is written. queueAs drafts the domain into the
-// review queue, as /lint does for a kind of project its rules keep matching, instead of offering it.
+// review queue, as /lint does for a kind of project its rules keep matching, instead of offering it, and a subagent's
+// queueAs writes it at once where the setting does, unless askFirst names upkeep, and queues it otherwise.
 export function addDomain(sid, p, { kept = null, mainWorktree, queued = null, queueAs = null }) {
   const { entry: session, folder } = sessionOf(sid);
   const vaultFolder = inVaultFolder(folder);
   // The domain is new, so the top-level setting decides, as global's does.
-  if (!capturesFrom('global', folder)) refuse(manualNote());
+  if (!capturesFrom('global', folder) && queueAs?.why !== 'drafted') refuse(manualNote());
   if (typeof p === 'function') p = p();
   if (kept && p && Object.hasOwn(p, 'queued')) {
     queued = openEntry(p.queued);
@@ -169,7 +170,8 @@ export function addDomain(sid, p, { kept = null, mainWorktree, queued = null, qu
   const f = fields(p, { folder, vaultFolder, mainWorktree });
   clashes(f);
   const offer = offerLines(f, vaultFolder);
-  if (queueAs) {
+  const subWrites = Boolean(queueAs?.writes) && writesAtOnce('global', 'domains', { subagent: true });
+  if (queueAs && !subWrites) {
     const id = newId('u');
     appendEntry(queueEntry({
       id, kind: 'domain', why: queueAs.why, unattended: queueAs.unattended, from: null, session: sid, entry: session,
@@ -177,7 +179,7 @@ export function addDomain(sid, p, { kept = null, mainWorktree, queued = null, qu
     }), shortName(sid, session.agent));
     return queueAs.reply(id);
   }
-  const auto = !kept && !queued && writesAtOnce('global', 'domains');
+  const auto = subWrites || (!kept && !queued && writesAtOnce('global', 'domains'));
   if (!kept && !auto) {
     if (consentOf(session) === 'code' && !typedFor(session)) refuse("the vault has no transcript for this session, so it can't check the user agreed. Ask the user to add the domain to vault.local.json.");
     if (consentOf(session) === 'prompt' && declined(sid, offerText(offer, null))) refuse("the user denied starting this domain at the prompt in this session. Don't offer it again unless they ask.");
@@ -199,7 +201,7 @@ export function addDomain(sid, p, { kept = null, mainWorktree, queued = null, qu
   // Journaled once config.lock is free, since an undo takes changes.lock before it.
   if (auto) {
     guarded('journal', () => journal({
-      kind: 'domain', key: f.name, name: shortName(sid, session.agent), sid, files: [{ rel: LOCAL_CONFIG, before, after: fs.readFileSync(file, 'utf8') }],
+      kind: 'domain', key: f.name, name: shortName(sid, session.agent), sid, files: [{ rel: LOCAL_CONFIG, before, after: fs.readFileSync(file, 'utf8') }], unattended: queueAs?.unattended,
     }));
   }
   // index.md lists the domains, so it is rebuilt; the config is written by now, so a failed build costs only the generated files.

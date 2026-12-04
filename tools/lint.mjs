@@ -1,4 +1,5 @@
-import { appendLog } from './lib/vault.mjs';
+import { appendLog, guarded } from './lib/vault.mjs';
+import { journal } from './lib/changes.mjs';
 import { keyOf } from './lib/rules.mjs';
 import { lint, tally, fix } from './lib/lint.mjs';
 import { sourceChains } from './lib/sources.mjs';
@@ -25,12 +26,14 @@ try {
   const chains = sourceChains();
   let found = lint(undefined, chains);
   if (fixAt >= 0) {
-    const { fixed, written, rebuilt } = fix(found, chains, refs);
+    const { fixed, written, was, rebuilt } = fix(found, chains, refs);
     for (const f of fixed) console.log(`fixed ${f.file}: ${f.msg}`);
     for (const name of rebuilt) console.log(`rebuilt ${name}`);
     if (written.length) {
       const own = currentSession();
       appendLog([`fixed paths · notes ${written.map(keyOf).sort().join(', ')}${own ? ` · session ${shortName(own.id, own.agent)}` : ''}`]);
+      // An unattended upkeep run fixes paths too, and wiki/ isn't in git, so the rewrites go in raw/changes/ for undo.
+      guarded('journal', () => journal({ kind: 'fix', key: 'paths', name: own ? shortName(own.id, own.agent) : 'cli', sid: own?.id, before: was }));
     }
     found = lint(undefined, chains);
   }

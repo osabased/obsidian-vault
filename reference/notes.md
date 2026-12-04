@@ -179,7 +179,7 @@ Offers the user never answered, and rules a subagent or `/lint` drafted, wait in
 ```
 
 - `id`: `u-` and the offer's own hex when the entry comes from an offer, so one offer makes one entry; `from` names that offer.
-- `why`: `unreleased` for a held offer the agent never released, `skipped` when the user wrote after seeing the offer without agreeing to it, `ignored` when nothing came after it, `unattended` for a subagent's rule, `drafted` for one `tools/queue.mjs draft` wrote.
+- `why`: `unreleased` for a held offer the agent never released, `skipped` when the user wrote after seeing the offer without agreeing to it, `ignored` when nothing came after it, `unattended` for a subagent's change where askFirst names its capability, `drafted` for one `tools/queue.mjs draft` wrote.
 - `unattended`: null, `subagent`, or `left` for an offer after which the user typed nothing at all.
 - `kind`: `rule`, `evidence`, `page`, `reword`, `retire`, `move` or `domain`. A domain entry's `fields` are the `domain` tool's, and its `key` is the domain's name.
 - `fields`: what `propose` takes to offer the rule again; `text`: the offer's lines.

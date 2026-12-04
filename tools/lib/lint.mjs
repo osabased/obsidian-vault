@@ -173,6 +173,7 @@ export function fix(found, chains, refs) {
   const copied = found.filter(f => f.copyFrom);
   for (const f of copied) writeText(vaultPath(f.file), fs.readFileSync(vaultPath(f.copyFrom)));
   const written = [];
+  const was = new Map();
   const fixable = found.filter(f => f.fix);
   for (const rel of new Set(fixable.map(f => f.file))) {
     const file = vaultPath(rel);
@@ -182,10 +183,11 @@ export function fix(found, chains, refs) {
     const before = lf(text);
     const out = fixable.filter(f => f.file === rel).reduce((t, f) => f.fix(t), before);
     if (out === before) continue;
+    was.set(file, text);
     rewriteText(file, text.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
     written.push(rel);
   }
-  return { fixed: [...copied, ...fixable.filter(f => written.includes(f.file))], written, rebuilt: build({ chains, refs }) };
+  return { fixed: [...copied, ...fixable.filter(f => written.includes(f.file))], written, was, rebuilt: build({ chains, refs }) };
 }
 
 function refootnote(rel, id, target, from, to) {

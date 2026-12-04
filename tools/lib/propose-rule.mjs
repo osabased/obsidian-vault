@@ -3,7 +3,7 @@ import {
   shortHash, isVaultOnly, rulesOn, RULES_OFF, sessionReach, cwdOf, inVaultFolder, newId, readPlain, restore, queueRows, config, rewriteText, moveFile,
   recordWrites, writesAtOnce, capturesFrom, manualNote,
 } from './vault.mjs';
-import { journal, undoneFrom } from './changes.mjs';
+import { journal, undoneFrom, undoneAsLeft } from './changes.mjs';
 import {
   KEY_RE, BASES, RULE_KINDS, PAGE_WHERE, wrongBasis, parseNote, noteErrors, ruleText, ruleTextParts, sentence, loadNotes, readNote, liveRules, isLive, mentions, isUrl, validDay, byKey, normTopic, vaultFile, joinList,
   sharedFiles, rankPair, maxChars, fitIn, hasChannel, rulePath, leadPattern, ruleEnded, packageId, knownDomain, resolver, relink, toKey, authoredByUser, noteLinks,
@@ -336,22 +336,24 @@ const sameRule = (a, b) => a === b || (notes => keyNow(a, notes) === keyNow(b, n
 // capture manual nothing is captured outside the vault folder, not even an offer kept from before; the vault folder
 // offers each change, since /ingest and /lint go through each item with the user. Kept, the offer's text must still be what these fields give: the rule a repeat backs may have changed
 // since. A held change waits for release whatever the setting. An entry from the review queue is offered again whatever
-// the setting, since it went there for the user's review, and a subagent's waits there for it.
+// the setting, since it went there for the user's review. A subagent's change is written where the setting writes at
+// once, held or not, and otherwise waits there for the user.
 // Evidence moves a knowledge rule's as_of up, so held evidence for one rule is still what the user agreed to once other
 // evidence for it is written: the rule's Do, Not and Because are what its offer showed them.
 const undated = (kind, text) => (kind === 'evidence' ? text.replace(/^(.*?) As of \d{4}-\d{2}-\d{2}\./, '$1') : text);
 // offerOnly makes a change the setting would write at once an offer, as one to a page the user closed is.
 // f.change names what a write that follows is, so locked journals it.
 function consent(f, domain, kind, key, offer, { offerOnly = false } = {}) {
-  if (!capturesFrom(domain, f.folder)) refuse(manualNote(domain));
+  // A draft writes nothing but a queue entry the user goes through in /lint, so capture manual lets it through.
+  if (!capturesFrom(domain, f.folder) && f.queueAs?.why !== 'drafted') refuse(manualNote(domain));
   if (f.kept) {
     if (undated(kind, offerText(offer, f.kept.code)) !== undated(kind, f.kept.text)) refuse("the vault changed since the offer, so it isn't what the user agreed to. Propose it again.");
     f.change = { kind, key };
     return null;
   }
-  notUndone(key, f);
-  const writes = !offerOnly && writesAtOnce(domain, capabilityOf(kind));
-  if (writes && !f.hold && !f.queueAs && !f.queued) {
+  notUndone(key, f, kind);
+  const writes = !offerOnly && writesAtOnce(domain, capabilityOf(kind), { subagent: Boolean(f.queueAs?.writes) });
+  if (writes && (f.queueAs ? f.queueAs.writes : !f.hold && !f.queued)) {
     f.change = { kind, key };
     return null;
   }
@@ -494,10 +496,16 @@ const inboxRow = ({ f, e, at, session, sid, kept, queued, rules, change }) => no
 // The user's words asking, given as asked, are in their latest message.
 const askedNow = f => Boolean(f.asked && inLatest(f.session, f.asked));
 
-function notUndone(key, f) {
-  const undid = f.e ? undoneFrom(key, f.e) : null;
-  if (!undid || askedNow(f)) return;
-  refuse(`the user undid \`${undid}\`, which changed ${key} from these same words. Propose it again only if the user asks, with their words asking as asked.`);
+function notUndone(key, f, kind) {
+  if (askedNow(f)) return;
+  const again = (undid, what) => refuse(`the user undid \`${undid}\`, which changed ${key} ${what}. Propose it again only if the user asks, with their words asking as asked.`);
+  if (f.e?.said || f.e?.pick) {
+    const undid = undoneFrom(key, f.e);
+    if (undid) again(undid, 'from these same words');
+    return;
+  }
+  const undid = undoneAsLeft(kind, key);
+  if (undid) again(undid, `in the same way, and ${key} is as the undo left it`);
 }
 
 // Under queue.lock too for a queued entry, so a drop can't land between the check and the kept row. done closes the
@@ -513,13 +521,13 @@ function locked(f, queued, session, fn) {
     };
     const { out, before } = recordWrites(() => fn(done));
     if (typeof out === 'string' && f.change && !f.kept?.consent) {
-      guarded('journal', () => journal({ ...f.change, name: f.name, sid: f.sid, before, said: f.e?.said, pick: f.e?.pick }));
+      guarded('journal', () => journal({ ...f.change, name: f.name, sid: f.sid, before, said: f.e?.said, pick: f.e?.pick, unattended: f.queueAs?.unattended }));
     }
     return out;
   }));
 }
 
-// What follows an offer: a subagent's goes to the review queue, the rest are stored for keep. Made once the propose lock
+// What follows an offer: a subagent's or a draft's goes to the review queue, the rest are stored for keep. Made once the propose lock
 // is released, so no propose holds two locks at once.
 function offered(f, session, offer, { fields, quote, queued, noun }) {
   if (f.queueAs) {
@@ -856,8 +864,8 @@ function changeRule(sid, session, p, opts) {
 export function proposeRule(sid, p, { kept = null, queueAs = null, mainWorktree = null } = {}) {
   const session = sessionOf(sid);
   if (typeof p === 'function') p = p();
-  // A subagent's rules wait in the queue, so the session's held offers and the queue's entries are left to the main agent.
-  for (const k of ['release', 'queued']) if (queueAs && p && Object.hasOwn(p, k)) refuse(`a subagent's rules wait in the review queue for the user, so ${k} is for the main session.`);
+  // The session's held offers and the queue's entries are left to the main agent.
+  for (const k of ['release', 'queued']) if (queueAs && p && Object.hasOwn(p, k)) refuse(`a subagent writes or queues each change as it proposes it, so ${k} is for the main session.`);
   if (p && Object.hasOwn(p, 'release')) return releaseHeld(sid, session, p);
   const queued = p && Object.hasOwn(p, 'queued') ? fromQueue(p) : null;
   if (queued?.kind === 'domain') return addDomain(sid, queued.fields, { queued, mainWorktree });

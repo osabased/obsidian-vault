@@ -1,6 +1,6 @@
 # Autonomy: design
 
-Status: approved 2026-12-03 (§6). Phases 1 to 4 built; phase 5 not yet.
+Status: approved 2026-12-03 (§6). Phases 1 to 5 built (§3.5 notes where phase 5 differs).
 
 ## 1. The user's answers (2026-12-03)
 
@@ -107,9 +107,16 @@ In auto mode those changes land, and the user finds them in the digest and undoe
   - the agent picks the subagent's model.
 - What it would change goes through §3.2, or into the queue when `upkeep` is in `askFirst`. It runs at most once per day per vault.
 - Today a subagent's captures are queued as unattended (A4). Under auto they write instead, for the upkeep run and for any subagent, marked `unattended` in the digest. Under `askFirst` they queue, as now.
-- A contradiction the facts check finds (`design-quality.md` §1) is never fixed by upkeep. It goes to the digest under auto, or the queue under `askFirst`, since the regex that found it was written by an agent.
+- A contradiction the facts check finds (`design-quality.md` §1) is never fixed by upkeep. It goes to the digest as a `found` row in every mode, since the regex that found it was written by an agent and recording it needs no decision.
 - No scheduler is used: it rides a session the user started, so it works in every client, and nothing runs while the user is away. See Q2 for the alternative.
 - Cost: one subagent run per overdue session, at most daily.
+- **Built (phase 5), with the user's answers of 2026-12-03:**
+  - Upkeep's rule and page work covers only the session's domains and `global`. `refresh` and `lint --fix` stay whole-vault.
+  - Upkeep restarts the reminder's count (`review.mjs upkeep-done`) but not the hook-error line, which waits for the user's `/lint`. `review.mjs upkeep` prints the status without stamping a run.
+  - A contradiction becomes a `found` row in `changes.md` (`review.mjs found`), and nothing is written.
+  - `lint.upkeep` (default `true`) turns the nudge off. A vault-folder session gets the plain reminder.
+  - Capture manual lets `queue.mjs draft` through, so upkeep drafts there too. `askFirst: upkeep` holds every subagent's rule, domain and page change, not only the upkeep run's, since a subagent can't be told apart from the upkeep run.
+  - `lint --fix` journals its rewrites in `raw/changes/` (kind `fix`), since `wiki/` isn't in git.
 
 ### 3.6 Picks are local (B3)
 
@@ -138,7 +145,8 @@ Each phase changes AGENTS.md, `reference/delivery.md` and `reference/advanced.md
 ## 5. Unverified claims the design leans on
 
 - **A subagent can run `refresh`, `lint --fix` and `/lint`'s drafting steps from a project session.** Those tools resolve the vault through the plugin's `vault` option, not the session's folder. Read, not run.
-- **A background subagent's writes reach the vault's tools with a session tie** that `.state/calls/` accepts. Subagent-start is hooked today (`hooks/`), but a write from one under auto mode has not been run.
+- **A background subagent's writes reach the vault's tools with a session tie** that `.state/calls/` accepts. `test/mcp.test.mjs` passes with fixture call records naming a subagent; a live background subagent has not been run.
+- **A subagent's shell carries the session variable** that `review.mjs found` and `lint --fix` read to name the session. Not run; without it `review.mjs found` refuses, so the contradictions reach only the report, and `lint --fix` rows name `cli`.
 - **Checked on 2026-12-03:** `raw/*/*` is gitignored (`.gitignore:12`), so `raw/changes/`, which holds page text, stays out of the plugin's upstream like `wiki/`.
 
 ## 6. Decisions (2026-12-03)
