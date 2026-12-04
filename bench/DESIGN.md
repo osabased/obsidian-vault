@@ -1,0 +1,43 @@
+# With-vs-without benchmark
+
+Does the vault make an agent answer better than the same model without it? This folder holds the method; `docs/design-quality.md` §2 holds the reasons. The method is ported from the LihFolk Vault V2 benchmark, used with permission.
+
+- `grading.md`: the blind grading rules a grader follows.
+- `run.mjs`: runs the arms and the graders through `claude -p`. It lives here, not in `tools/`, because it starts processes.
+- `../tools/bench.mjs`: `blind`, `report`, and `score --level find`, which need no model.
+- `sets/` and `runs/`: the question sets and their results, gitignored like `wiki/`, since they reveal the user's domains.
+
+## A set
+
+`sets/<name>.json` is `{ "meta": {...}, "tasks": [...] }`, or a bare list of tasks. Each task has:
+
+- `id`, kept for life; a changed key gets a new id;
+- `category`, `prompt`, `points` (2–4);
+- `answer_key`, 2–4 items. An item is a string, or `{ "text": ..., "exact": "<regex>" }` for a number, setting or name: an `exact` item is graded by its regex alone, case-insensitive, at every level;
+- `sources`, the primary-source URLs the key was written from, and optional `grader_notes`.
+
+Each task can be answered in about 200 words or a short snippet.
+
+**Writing the keys.** A fresh agent writes them from primary sources fetched on one day, recorded in `meta`, without opening `wiki/`: the vault may only point to candidate URLs. An item the sources disagree on is either given partial credit in `grader_notes` or kept out of the key, and listed in `meta.disputed`. A candidate task no primary source confirms is dropped and listed in `meta.dropped`.
+
+## Running it
+
+1. Every arm uses the same model, effort, tools and day:
+   - **on**: the plugin loaded from the bench copy with `--plugin-dir`, so it runs the code under test rather than the installed version, pointed at that copy, with reads of the copy and the plugin's `search` and `status` pre-allowed. `claude -p` denies any call it would have asked about, so without these the on arm answers from memory, as the off arm does;
+   - **off**: the plugin disabled.
+   Neither arm has web access: `run.mjs` disallows `WebSearch` and `WebFetch` for both. Neither arm loads the operator's user settings (`--setting-sources project,local`), so their plugins and output style stay out, and both run with skills off, since the operator's skills can hold the set's facts.
+2. Each prompt runs in a fresh, empty folder holding only the domain's marker file, so the on arm reaches that domain. One line is added to every prompt: "Answer in under ~200 words or a short snippet."
+3. Run each arm at least 3 times.
+4. `node tools/bench.mjs blind <set>` strips identifying words and shuffles the labels per task. Read `runs/<set>/_flags.json` before grading: it lists what was removed from each response, and a response whose meaning changed is graded by hand or dropped.
+5. Grade with fresh graders that are never the system under test: no plugin, no tools.
+6. `node tools/bench.mjs report <set>` gives, per arm, the total and its spread across runs, a 95% CI over tasks, category totals, the count of -1 items, grader agreement, time and tokens.
+
+**The bench vault.** The on arm must not write to the user's vault. It runs against a copy with its own git history, `tools/` committed so its `.live/` copy exists, capture set to manual and `lint.upkeep` false.
+
+## Known biases
+
+- **Recent-change questions favour the vault by design.** A plain model misses changes made after its training; that gap is part of what is measured. Read the recent category next to the others.
+- **Topics overlap the vault's coverage.** Questions come from areas the vault covers, so the result says nothing about areas it doesn't.
+- **Keys go stale.** Re-check a set's keys against its sources before reusing it months later.
+- **The operator's CLAUDE.md reaches both arms.** `--setting-sources` leaves the user's own CLAUDE.md loaded, and it can steer hedging and subagent use. Read answers with it in mind, or run the bench from an account without one.
+- **Tuned sets.** A set already used to improve the vault's pages measures that tuning, not the vault in general. Name such a set as tuned in its `meta`.

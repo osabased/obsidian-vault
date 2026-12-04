@@ -232,7 +232,7 @@ Phase-3 notes then need no migration, even where the tooling lands later.
 - **Pick domain.** Pick rows take a `domain`, checked against the session's co-located domains. Today a pick goes to the first one (`pick.mjs:53`), and `propose` then refuses to cite it for another domain.
 - **One file per session.** `raw/inbox` and `raw/picks` rows go to one file per session (`<date>-<session8>.jsonl`), so two clones writing on the same day don't conflict in git.
 - **Rule length.** Knowledge rules get a longer cap than taste rules. The 300-character cap (`propose.mjs:347-348`) is tight for API facts.
-- **Unicode slugs.** Slugs accept lowercase Unicode letters. `KEBAB` (`rules.mjs:21`) forces ASCII today.
+- **Unicode slugs.** Slugs accept lowercase Unicode letters. Done: `SLUG` and `KEBAB` in `tools/lib/rules.mjs`.
 
 ### 6.2 Knowledge: freshness, doc sets, scale
 

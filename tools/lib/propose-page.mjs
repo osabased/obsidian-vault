@@ -1,11 +1,12 @@
 import fs from 'node:fs';
-import { vaultPath, writeSettled, appendLog, config, plainText, plainLayout, restore, inside } from './vault.mjs';
+import { vaultPath, writeSettled, appendLog, config, plainText, readPlain, restore, inside } from './vault.mjs';
 import { PAGE_WHERE, parseNote, noteErrors, noteLinks, vaultFile, joinList, loadNotes, rulePath, isOpen, QUOTED } from './rules.mjs';
 import { userNoteGuard, pagePlace, placeProblem, PAGE_KEEPS, pageKept } from './note-guards.mjs';
 import { lintLinks, linkIndex, markdownFiles } from './lint.mjs';
 import { openOffers } from './offers.mjs';
 import { entryOf } from './queue.mjs';
 import { sha256 } from './sources.mjs';
+import { withoutTldr, placeTldr, tldrBlock } from './tldr.mjs';
 import { refuse, line } from './input.mjs';
 
 // A page change: the whole new text of a page under wiki/, offered as the diff the user agrees to. base, the hash of the
@@ -186,13 +187,16 @@ export function pageChange(p, { sid, domains, vault, kept, queued = null, base: 
   const { domain, key } = place;
   const file = vaultPath(...rel.split('/'));
   if (inside(vaultPath('wiki', domain), file) === null) refuse(PAGE_WHERE);
-  const raw = fs.existsSync(file) ? fs.readFileSync(file) : null;
-  const base = raw && sha256(raw);
+  const { text: before = null, ...layout } = fs.existsSync(file) ? readPlain(file) : { eol: '\n', bom: false };
+  // The build writes a page's TL;DR, so an offer stands on the rest of the page, and the page keeps its own block, whatever
+  // block the text holds, since the offer never shows one.
+  const bareBefore = before === null ? null : withoutTldr(before);
+  const base = bareBefore === null ? null : sha256(bareBefore);
   if (kept && expected !== base) refuse(`${rel} changed since the offer, so it isn't what the user agreed to. Propose the change again.`);
   if (queued && expected !== base) refuse(`${rel} changed since \`${queued.id}\` was made from it, so it would undo that change. Drop \`${queued.id}\` and draft the change again from the page as it is now.`);
-  const { text: before = null, ...layout } = raw ? plainLayout(raw.toString('utf8')) : { eol: '\n', bom: false };
-  const after = plainText(text);
-  if (before === after) refuse(`${rel} already holds this text.`);
+  const after = placeTldr(withoutTldr(plainText(text)), before === null ? '' : tldrBlock(before));
+  const bareAfter = withoutTldr(after);
+  if (bareBefore === bareAfter) refuse(`${rel} already holds this text.`);
   const was = before === null ? null : parseNote(before, rel);
   if (was?.type === 'rule') refuse(`${rel} is a rule. Change it with change and key.`);
   const n = parseNote(after, rel);
@@ -209,7 +213,7 @@ export function pageChange(p, { sid, domains, vault, kept, queued = null, base: 
   // whatever the setting.
   const stays = new Set(quotedLines(n));
   const waits = (was?.type === 'page' && (!isOpen(was) || pageKept(before, after) < PAGE_KEEPS)) || (was !== null && quotedLines(was).some(l => !stays.has(l)));
-  return { rel, key, domain, file, text: after, base, layout, waits, lines: offerLines(rel, before, after, was?.type === 'page' && !isOpen(was) && isOpen(n)) };
+  return { rel, key, domain, file, text: after, base, layout, waits, lines: offerLines(rel, bareBefore, bareAfter, was?.type === 'page' && !isOpen(was) && isOpen(n)) };
 }
 
 // In the page's own line endings and byte order mark, settled so the page reaches sessions at once.

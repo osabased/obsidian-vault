@@ -17,9 +17,9 @@ test('a guide page with common mistakes and a checklist lints clean and is liste
   v.write(REL, guide());
   v.write('wiki/glim/code/meshes.md', pageNote({ kind: 'concept', body: ['What a mesh is.', '', '## Common mistakes', '- Too many tris.', '', '## Checklist', '- [ ] Under budget'] }));
   v.write('wiki/glim/code/code.md', pageNote({ body: ['[[export-mesh]] and [[meshes]].', '', '## Rules'] }));
+  assert.equal(v.run('build.mjs').code, 0);
   const lint = await (await v.import('lib/lint.mjs')).lint();
   assert.deepEqual(lint.filter(f => f.file.startsWith('wiki/')), []);
-  assert.equal(v.run('build.mjs').code, 0);
   assert.match(v.read('index.md'), /export-mesh.* · guide page · /);
   const s = v.run('search.mjs', ['export', '--kind', 'guide']);
   assert.equal(s.code, 0, s.stderr);
@@ -27,7 +27,7 @@ test('a guide page with common mistakes and a checklist lints clean and is liste
   assert.doesNotMatch(v.run('search.mjs', ['mesh', '--kind', 'guide']).stdout, /meshes/);
 });
 
-test('a page offer for a guide goes through', t => {
+test('a page offer for a guide goes through', async t => {
   const v = makeVault(t, { config: { autonomy: { capture: 'auto', askFirst: ['pages'] } } });
   const sid = sessionId();
   v.startSession(sid, { transcript: v.transcript(sid, [userTurn('hi'), assistantTurn('Noted.')]) });
@@ -37,5 +37,7 @@ test('a page offer for a guide goes through', t => {
   assert.ok(o, r.stdout);
   const k = keepAllowed(v, sid, o.id, o.text);
   assert.equal(k.code, 0, k.stderr);
-  assert.equal(v.read(REL), guide());
+  // Keep dates its write back, so the build it runs gives the page its TL;DR block at once.
+  const { withoutTldr } = await v.import('lib/tldr.mjs');
+  assert.equal(withoutTldr(v.read(REL)), guide());
 });

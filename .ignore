@@ -1,0 +1,11 @@
+# .gitignore keeps the notes off GitHub, and ripgrep, which agents search with, reads it too. ripgrep gives this file
+# precedence over .gitignore and git doesn't read it, so a search of the vault sees the notes and sources.
+!/wiki/**
+!/raw/**
+!/derived/**
+!/index.md
+!/active.md
+!/decisions.md
+!/queue.md
+!/changes.md
+!/log.md

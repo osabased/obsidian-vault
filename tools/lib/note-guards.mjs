@@ -2,6 +2,7 @@ import {
   parseNote, agentNotesSpan, AGENT_NOTES, TOP_HEADING, wroteByUser, PAGE_WHERE, KEY_RE, noteFolder, notePlace, knownDomain, joinList,
   readNote, noteErrors, topicError, normTopic,
 } from './rules.mjs';
+import { withoutTldr } from './tldr.mjs';
 
 // The checks the edit hook and a page offer share: where a page may be written, what a change may do to a page the user
 // wrote, and to a rule.
@@ -10,7 +11,8 @@ const PAGE_PATH = /^wiki\/([^/]+)\/([^/]+)\/([^/]+)\.md$/i;
 
 // An edit that leaves a page less than this share of its length is more likely a slip than a choice.
 export const PAGE_KEEPS = 0.7;
-export const pageKept = (before, after) => after.trim().length / Math.max(1, before.trim().length);
+// The build writes a page's TL;DR, so a text that leaves it out cuts nothing.
+export const pageKept = (before, after) => withoutTldr(after).trim().length / Math.max(1, withoutTldr(before).trim().length);
 
 // A page goes in a folder of its domain, in a domain the session reaches unless it runs in the vault folder, under a key
 // no other note holds: two notes with one key are both left undelivered. The page's place, or why it can't go there.

@@ -6,6 +6,7 @@ import { renderQueue, queueLocked } from './queue.mjs';
 import { markBuilt, changedSinceBuild, refStats } from './cache.mjs';
 import { derive } from './sources.mjs';
 import { renderChanges, changesLocked } from './changes.mjs';
+import { refreshTldrs } from './tldr.mjs';
 
 const render = notes => ({ 'active.md': renderActive(liveRules(notes)), 'index.md': renderIndex(notes), 'decisions.md': renderDecisions() });
 
@@ -76,20 +77,30 @@ function writeDerived(notes, { apply, refs, chains }) {
   if (JSON.stringify(next) !== JSON.stringify(old)) writeJson(file, next);
 }
 
-// The generated files that differ from the notes, written unless check is set, and .state/derived.json. Two builds at
+// The generated files and the pages' TL;DRs that differ from the notes, written unless check is set, and
+// .state/derived.json. Two builds at
 // once could each read the notes before the other's note landed and write last without it, so a build that writes takes
 // build.lock and reads the notes once it holds it; notes given are read only by a check. A build that can't take the lock
 // within waitMs throws. apply runs under the lock first, given derived.json as it stands, and returns it with refresh's
 // checks, after writing any copies under raw/refs/. A caller that holds refStats() or sourceChains() passes them as refs
 // and chains so raw/refs/ isn't read twice; with apply, both are taken afresh once its copies are written.
 export function build({ check = false, notes, waitMs = 60_000, apply, refs, chains } = {}) {
-  if (check) return stale({ ...render(notes ?? loadNotes()), 'queue.md': renderQueue(), 'changes.md': renderChanges() }, false);
+  if (check) {
+    const all = notes ?? loadNotes();
+    return [...stale({ ...render(all), 'queue.md': renderQueue(), 'changes.md': renderChanges() }, false), ...refreshTldrs(all, { check }).pages];
+  }
   return withLock(statePath('build.lock'), () => {
-    const all = loadNotes();
-    const out = [...stale(render(all), true), ...writeQueueFile(), ...writeChangesFile()];
+    // The pages are read again once their TL;DRs land, which the cache keeps to the pages written.
+    const first = loadNotes();
+    const tldrs = refreshTldrs(first);
+    const all = tldrs.pages.length ? loadNotes() : first;
+    const out = [...tldrs.pages, ...stale(render(all), true), ...writeQueueFile(), ...writeChangesFile()];
     const before = apply ? null : (refs ?? refStats());
     writeDerived(all, { apply, refs: before, chains });
-    markBuilt(all, before ?? refStats());
+    // A page still settling, or one not reached in the hook's time, is left out of what was built, so the next session
+    // start builds again and gives it its block.
+    const waiting = new Set(tldrs.waiting);
+    markBuilt(all.filter(n => !waiting.has(n.rel)), before ?? refStats());
     // Last, so a graph.json Obsidian holds open can't stop the notes' build.
     return [...out, ...writeGraph()];
   }, { waitMs });

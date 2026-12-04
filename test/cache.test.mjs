@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { makeVault, ruleNote, pageNote, sessionId, cleanEnv, denied, editFile as edit, prompt, lintFound } from './fixture.mjs';
+import { makeVault, ruleNote, pageNote, sessionId, cleanEnv, denied, editFile as edit, prompt, lintFound, setEnv } from './fixture.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const context = out => out?.hookSpecificOutput?.additionalContext ?? '';
@@ -135,16 +135,11 @@ test('guarded rethrows a deadline error, and git stops at the time left', async 
   const { changedFiles } = await v.import('lib/git.mjs');
   assert.equal(remaining(), Infinity, 'an unarmed process has no deadline');
   assert.equal(guarded('x', () => { throw new Error('plain'); }, 'fell back'), 'fell back');
-  const env = process.env.VAULT_HOOK_TIMEOUT;
-  process.env.VAULT_HOOK_TIMEOUT = '0.001';
-  try {
-    armDeadline();
-    assert.ok(remaining() <= 0);
-    assert.throws(() => guarded('x', checkDeadline, 'fell back'), /stopped at its deadline/);
-    assert.throws(() => changedFiles(v.root), /stopped at its deadline/);
-  } finally {
-    if (env === undefined) delete process.env.VAULT_HOOK_TIMEOUT; else process.env.VAULT_HOOK_TIMEOUT = env;
-  }
+  setEnv(t, 'VAULT_HOOK_TIMEOUT', '0.001');
+  armDeadline();
+  assert.ok(remaining() <= 0);
+  assert.throws(() => guarded('x', checkDeadline, 'fell back'), /stopped at its deadline/);
+  assert.throws(() => changedFiles(v.root), /stopped at its deadline/);
 });
 
 test('a domain named built keeps its cache apart from the build record', t => {
@@ -230,9 +225,7 @@ test('a walk stopped at the deadline keeps the notes it read', async t => {
   for (let i = 0; i < 5; i++) v.write(`wiki/glim/code/r${i}.md`, ruleNote({ keywords: [`k${i}`], doLine: `Do ${i}.` }));
   const { cachedNotes } = await v.import('lib/cache.mjs');
   const { armDeadline } = await v.import('lib/deadline.mjs');
-  const given = process.env.VAULT_HOOK_TIMEOUT;
-  process.env.VAULT_HOOK_TIMEOUT = '0.001';
-  t.after(() => { if (given === undefined) delete process.env.VAULT_HOOK_TIMEOUT; else process.env.VAULT_HOOK_TIMEOUT = given; });
+  setEnv(t, 'VAULT_HOOK_TIMEOUT', '0.001');
   let reads = 0;
   // The third read arms the deadline, which has long passed, so the walk stops at the fourth note.
   const read = () => { if (++reads === 3) armDeadline(); return {}; };

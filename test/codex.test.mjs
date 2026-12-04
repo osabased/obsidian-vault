@@ -115,10 +115,12 @@ test("chunks apply in order, at their @@ line, matching exactly, then without tr
 
 test("a Codex session, which has no lookup agent, is told to search the vault itself", t => {
   const v = codexVault(t);
-  const out = hook(v, 'session-start', codexInput('SessionStart', { session_id: sessionId(), cwd: v.project }));
+  const sid = sessionId();
+  const out = hook(v, 'session-start', codexInput('SessionStart', { session_id: sid, cwd: v.project }));
   const context = out.hookSpecificOutput.additionalContext;
-  assert.match(context, /or call the vault's `search` tool\./);
+  assert.match(context, /or call the vault's `search` tool, even when you think you know/);
   assert.ok(!context.includes('vault-lookup'));
+  assert.equal(hook(v, 'prompt', codexInput('UserPromptSubmit', { session_id: sid, cwd: v.project, prompt: 'how do I check a number?' })), null, 'no lookup nudge either');
 });
 
 test('a patch over two covered files gives one deny naming both, and the same patch again passes', t => {

@@ -342,10 +342,10 @@ function sequence(rows) {
 export function parse(text) {
   const lines = String(text).replace(/^﻿/, '').split(/\r?\n/);
   const end = closing(lines);
-  if (end < 0) return { data: {}, body: lines.join('\n'), ok: false, errors: [] };
+  if (end < 0) return { data: {}, body: lines.join('\n'), bodyLine: 1, ok: false, errors: [] };
   const errors = [];
   const rows = scan(lines, 1, end, errors).map(e => ({ indent: e.text.match(/^\s*/)[0].length, text: e.text.trim() }));
-  return { data: mapping(rows, 0) ?? {}, body: lines.slice(end + 1).join('\n'), ok: true, errors };
+  return { data: mapping(rows, 0) ?? {}, body: lines.slice(end + 1).join('\n'), bodyLine: end + 2, ok: true, errors };
 }
 
 // YAML reads these plain as something other than the text: a number, a boolean or null in the YAML other tools use,

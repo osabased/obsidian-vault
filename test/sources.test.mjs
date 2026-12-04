@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVault, cleanEnv, ruleNote, pageNote as page, sourcePage, userTurn, sessionId, sectionOf, withFields, sha256 } from './fixture.mjs';
@@ -366,7 +367,9 @@ test('a copy deleted from raw/refs/ leaves .refs.json, and a change to the code 
   assert.deepEqual(Object.keys(refsCache(v).notes), ['raw/refs/b.md']);
   const stamp = refsCache(v).stamp;
   fs.appendFileSync(v.at('tools', 'lib', 'frontmatter.mjs'), '\n// another shape\n');
-  sourceChains();
+  // A process reads the code once, so the next process sees the change.
+  const lib = pathToFileURL(v.at('tools', 'lib', 'sources.mjs')).href;
+  execFileSync(process.execPath, ['--input-type=module', '-e', `(await import(${JSON.stringify(lib)})).sourceChains();`], { env: cleanEnv() });
   assert.notEqual(refsCache(v).stamp, stamp);
 });
 

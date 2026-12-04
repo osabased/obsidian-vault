@@ -247,7 +247,15 @@ export const editFile = (v, sid, rel, { tool = 'Edit', text = 'set x to 1', abs,
   file_path: abs ?? path.join(v.project, ...rel.split('/')), ...(tool === 'Write' ? { content: text } : { old_string: 'a', new_string: text }),
 }, { cwd, agent, timeout });
 export const editVault = (v, sid, rel, tool, input, cwd = v.root) => v.edit(sid, tool, { file_path: v.at(...rel.split('/')), ...input }, { cwd });
-export const prompt = (v, sid, text,{ cwd = v.project } = {}) => v.hook('prompt', { session_id: sid, cwd, prompt: text, hook_event_name: 'UserPromptSubmit' });
+// The notes a prompt delivered, or null for none. Every typed prompt in a domain session also ends with the lookup
+// nudge, which delivery.test.mjs checks through v.hook.
+const NUDGE = /(?:^|\n\n)Vault: if this request touches one of the vault's topics, [^\n]*$/;
+export function prompt(v, sid, text, { cwd = v.project } = {}) {
+  const out = v.hook('prompt', { session_id: sid, cwd, prompt: text, hook_event_name: 'UserPromptSubmit' });
+  const rest = out?.hookSpecificOutput?.additionalContext?.replace(NUDGE, '');
+  if (rest === undefined) return out;
+  return rest ? { ...out, hookSpecificOutput: { ...out.hookSpecificOutput, additionalContext: rest } } : null;
+}
 
 // Rules on three topics that share no words, globs or keywords with each other or the perf notes, so proposing them at
 // once fails only if the proposes race.
@@ -331,6 +339,30 @@ export function ruleNote({ domain = 'glim', topic = 'code', basis = 'stated', ki
     ...list('applies_to', applies_to), ...list('triggers', triggers), ...list('keywords', keywords), 'created: 2026-10-01', 'updated: 2026-10-01', '---', '',
     `**Do:** ${doLine}`, `**Not:** ${notLine}`, `**Because:**${because ? ` ${because}` : ''}`, '', '## Examples', '', '## Evidence', ...evidence, '',
   ].join('\n');
+}
+
+// A write through a rename isn't stopped by a file's own mode on POSIX, so there the file's folder is locked, and the
+// file sits in a folder of its own.
+const posixLock = process.platform !== 'win32';
+export const lockSkip = posixLock && process.getuid?.() === 0 && 'root writes through read-only folders';
+export function whileLocked(file, fn) {
+  const target = posixLock ? path.dirname(file) : file;
+  fs.chmodSync(target, posixLock ? 0o555 : 0o444);
+  try {
+    return fn();
+  } finally {
+    fs.chmodSync(target, posixLock ? 0o755 : 0o644);
+  }
+}
+
+// Sets an environment variable until the test ends.
+export function setEnv(t, name, value) {
+  const was = process.env[name];
+  process.env[name] = value;
+  t.after(() => {
+    if (was === undefined) delete process.env[name];
+    else process.env[name] = was;
+  });
 }
 
 export const sha256 = data => createHash('sha256').update(data).digest('hex');

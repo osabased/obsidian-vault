@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { parse } from './frontmatter.mjs';
-import { filesIn, vaultPath, memo, config, shortHash } from './vault.mjs';
+import { filesIn, vaultPath, memo, config, shortHash, libStamp } from './vault.mjs';
 import { cachedFiles } from './cache.mjs';
 import { checkDeadline } from './deadline.mjs';
 import {
@@ -277,7 +277,7 @@ const fileEntry = (rel, id) => {
 const copyStamp = read => {
   let real = '';
   try { real = path.relative(fs.realpathSync.native(vaultPath()), fs.realpathSync.native(vaultPath('raw', 'refs'))); } catch {}
-  return shortHash([...['frontmatter.mjs', 'rules.mjs', 'cache.mjs'].map(f => fs.readFileSync(path.join(import.meta.dirname, f), 'utf8')), String(read), real].join('\0'));
+  return shortHash([libStamp('frontmatter.mjs', 'rules.mjs', 'cache.mjs'), String(read), real].join('\0'));
 };
 
 // A doc set's manifest and the copies refresh saved of it, oldest first, each as { rel, data }.

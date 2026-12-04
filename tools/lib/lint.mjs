@@ -18,6 +18,7 @@ import { NAMESPACE_NAME, validGlob } from './glob.mjs';
 import { EXTENSION_NAME, hasExtension, extensionRel, extension } from './ext.mjs';
 import { SCHEMES } from './versions.mjs';
 import { build } from './build.mjs';
+import { trackedFacts, contradictions, staleStamps } from './facts.mjs';
 import { transcriptFor, sessionsByName, sessionName, carryRehash, chainRehash } from './sessions.mjs';
 import { undoneMoves } from './changes.mjs';
 import { saidIn, quoteTexts, userPageTexts } from './quotes.mjs';
@@ -144,6 +145,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
   lintTopics(notes, domains, add);
   lintTopicPages(notes, add);
   lintSourcePages(notes, chains, add);
+  lintFacts(notes, add);
   lintOrphans(notes, resolve, add);
   lintPicks(add);
   lintPackages(notes, resolve, add);
@@ -164,10 +166,21 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
     }
   }
   // changes.md goes stale on its own when a change is put back by hand, which the next build or turn's end lists.
-  for (const f of build({ check: true, notes })) add(f === 'changes.md' ? 'warn' : 'error', f, 'stale; run node tools/build.mjs');
+  for (const f of build({ check: true, notes })) add(f === 'changes.md' || f.startsWith('wiki/') ? 'warn' : 'error', f, f.startsWith('wiki/') ? 'its TL;DR is stale; run node tools/build.mjs' : 'stale; run node tools/build.mjs');
   lintCode(add);
   lintSkillCopies(found);
   return found.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
+}
+
+// A tracked fact's problems, each mention that disagrees with its agreed values, and each stamp past its domain's
+// staleAfterDays. All are warnings: a fact is the agent's regex, so a bad one never stops a page from being delivered.
+function lintFacts(notes, add) {
+  const { facts, problems } = trackedFacts(notes);
+  for (const p of problems) add('warn', p.file, p.msg);
+  for (const c of contradictions(notes, facts)) {
+    add('warn', c.file, `line ${c.line} says ${c.value} for "${c.fact}", where ${c.home} agrees on ${c.values.join(', ')}: ${clip(c.sentence, 120)}`);
+  }
+  for (const s of staleStamps(notes)) add('warn', s.file, `line ${s.line}: "${s.stamp}" is ${s.days} days old; check the claim again`);
 }
 
 // Applies the fixes lint gives whole, then rebuilds the generated files, which a fixed note can change too. The fixes

@@ -1,5 +1,5 @@
 import { config, guarded } from '../vault.mjs';
-import { alwaysIn, ruleLine, pageLine, fitContext, cmp, mentions, byFit } from '../rules.mjs';
+import { alwaysIn, ruleLine, pageLine, fitContext, cmp, mentions, byFit, scopeTopics, lookupNudge } from '../rules.mjs';
 import { touchSession, turnStarted, markAlways, markShown, markExcerpts, markPages, dueAlways, dueExcerpts, duePages } from '../sessions.mjs';
 import { sessionView } from '../reach.mjs';
 import { markDenied } from '../offers.mjs';
@@ -37,6 +37,13 @@ function pointers(event, reach, pageNotes, said) {
   };
 }
 
+// Page pointers, where they fit, already say what to read, and two instructions would compete.
+function nudge(event, agent, reach, notes) {
+  const lookup = agent.capabilities?.lookupAgent;
+  if (!lookup || event.typed === false) return '';
+  return guarded('lookup nudge', () => scopeTopics(reach.readable, notes).length > 0, false) ? lookupNudge(lookup) : '';
+}
+
 export async function prompt(event, agent) {
   const sid = event.session;
   if (!sid) return null;
@@ -47,9 +54,13 @@ export async function prompt(event, agent) {
   // A Deny at the prompt leaves the keep's record unallowed, which only a prompt agent's records mean.
   if (agent.consent === 'prompt') guarded('denied offers', () => markDenied(sid));
   const said = String(event.text ?? '');
-  const { reach, rules, pages } = await sessionView(sid, event.cwd, agent);
+  const { reach, notes, rules, pages } = await sessionView(sid, event.cwd, agent);
   const sections = [late(sid, reach, rules), excerpts(sid, reach, rules, said), pointers(event, reach, pages, said)];
-  const { text: context, kept } = fitContext(sections);
+  // Page pointers that fit take the nudge's place. Without them it goes as the tail, which always fits, after anything
+  // the budget left out.
+  const tail = nudge(event, agent, reach, notes);
+  let { text: context, kept } = fitContext(sections);
+  if (tail && !kept[2]) ({ text: context, kept } = fitContext(sections, { tail }));
   // What the budget cut is neither marked delivered nor counted as shown, so a later prompt brings it.
   sections.forEach((s, i) => s?.mark(kept[i]));
   markShown(sid, sections.flatMap((s, i) => s?.keys?.slice(0, kept[i]) ?? []));

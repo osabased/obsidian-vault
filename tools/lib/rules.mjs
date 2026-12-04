@@ -3,10 +3,11 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import { parse, yamlQuote } from './frontmatter.mjs';
 import { validGlob, overlapping, entryParts, globListProblems } from './glob.mjs';
-import { config, vaultPath, shortHash, toPosix, today, inside, plural, isVaultOnly, memo, readJson, statePath, logError, isMap, rulesOn } from './vault.mjs';
+import { config, vaultPath, shortHash, libStamp, toPosix, today, inside, plural, isVaultOnly, memo, readJson, statePath, logError, isMap, rulesOn } from './vault.mjs';
 import { cachedNotes, cleanFromGit, noteStats } from './cache.mjs';
 import { SEMVER, SCHEMES, fitOf, checkedFit, movedOnFrom, projectVersions, rootOutside, osvPackage, compareFor, comparable, compareSemver } from './versions.mjs';
 import { checkDeadline } from './deadline.mjs';
+import { stripTldr } from './tldr.mjs';
 
 export const LIST_FIELDS = ['applies_to', 'triggers', 'keywords', 'tools'];
 // Slugs and domains take lowercase letters, modifier letters (ー, 々, ʻ), letters of scripts with no case (CJK and the
@@ -29,7 +30,9 @@ export const wrongBasis = (kind, basis) => (kind === 'knowledge' ? `a knowledge 
 export const isUrl = s => typeof s === 'string' && /^https?:\/\/\S+$/i.test(s);
 export const normTopic = s => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 export const validDay = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
-export const KEBAB = /^[\p{Ll}\p{Lm}\p{Lo}\p{Nd}\p{M}]+(?:-[\p{Ll}\p{Lm}\p{Lo}\p{Nd}\p{M}]+)*$/u;
+// A kebab-case word, which a slug is whole; unanchored, so a pattern can find one inside text.
+export const SLUG = /[\p{Ll}\p{Lm}\p{Lo}\p{Nd}\p{M}]+(?:-[\p{Ll}\p{Lm}\p{Lo}\p{Nd}\p{M}]+)*/u;
+export const KEBAB = new RegExp(`^${SLUG.source}$`, 'u');
 // A topic names the note's folder, so it is one kebab-case word or none.
 export const topicError = topic => {
   const t = normTopic(topic);
@@ -125,7 +128,9 @@ function field(lead, name) {
 
 export const parseNote = (text, rel) => noteFrom(parse(text), rel);
 
-function noteFrom({ data, body, ok, errors }, rel) {
+// The build writes a page's TL;DR block, so every reader of body sees the page without it, its lines blank.
+function noteFrom({ data, body: text, bodyLine = 1, ok, errors }, rel) {
+  const { body, tldr, span } = stripTldr(text);
   const parts = nfc(rel).replace(/^wiki\//i, '').replace(/\.md$/i, '').split('/');
   const lead = body.split(/^## /m)[0];
   const successor = single(data.superseded_by);
@@ -141,6 +146,10 @@ function noteFrom({ data, body, ok, errors }, rel) {
     parseErrors: errors,
     data,
     body,
+    // The file's line number of the body's first line.
+    bodyLine,
+    tldr,
+    tldrSpan: span,
     type: data.type,
     kind: single(data.kind) ?? (data.type === 'page' ? null : 'taste'),
     as_of: data.as_of ?? null,
@@ -317,11 +326,7 @@ function checkNote(n) {
 const parsed = (_rel, text) => parse(text);
 // The cache keeps what parsed() read, in cache.mjs's shape, so a change to either, or to frontmatter.mjs, makes it read
 // every note again.
-let parserStamp;
-const stamp = () => (parserStamp ??= shortHash([
-  ...['frontmatter.mjs', 'cache.mjs'].map(f => fs.readFileSync(path.join(import.meta.dirname, f), 'utf8')),
-  String(parsed),
-].join('\0')));
+const stamp = () => shortHash(`${libStamp('frontmatter.mjs', 'cache.mjs')}\0${parsed}`);
 
 // The notes under wiki/<domain>/ for each domain given, or every note in wiki/. pre is noteStats() of the same domains.
 export function loadNotes(domains, pre) {
@@ -444,11 +449,16 @@ function morePages(notes) {
 // file a fresh mtime without changing its text, and committed text isn't half-typed, so a note git finds unchanged from
 // HEAD is settled too; git is asked only about notes the other two tests leave waiting.
 export function settledNotes(notes = loadNotes()) {
-  const window = config().delivery.settleSeconds * 1000;
-  const now = Date.now();
-  const held = n => n.saved <= now - window || now - n.seen >= window;
+  const held = settledByTime();
   if (notes.some(n => n.clean === undefined && !held(n))) cleanFromGit(notes, stamp());
   return notes.filter(n => n.clean || held(n));
+}
+
+// The first two of those tests, which need no git.
+export function settledByTime() {
+  const now = Date.now();
+  const window = config().delivery.settleSeconds * 1000;
+  return n => n.saved <= now - window || now - n.seen >= window;
 }
 
 export const settledRules = (notes = loadNotes()) => liveRules(settledNotes(notes));
@@ -696,17 +706,24 @@ export function scopeTopics(scope, notes) {
   return [...new Set(scope.flatMap(d => all.get(d) ?? []))];
 }
 
+const WHY_CHECK = 'even when you think you know: the vault holds the names, limits and rules that memory gets wrong.';
+
 // A session whose agent has the plugin's lookup agent, named by lookup, asks it, which keeps the pages out of the
-// session's context.
+// session's context. The trigger is the topic, not doubt: benchmark sessions asked about APIs newer
+// than their training but answered familiar-seeming tasks from memory, and missed what the vault held.
 export function indexNote(topics, lookup = null) {
   if (!topics.length) return '';
-  const read = `read \`${toPosix(vaultPath('index.md'))}\` and the pages it lists, or call the vault's \`search\` tool.`;
-  const check = lookup ? `ask the \`${lookup}\` agent and read a page yourself only to edit it; without that agent, ${read}` : read;
+  const read = `read \`${toPosix(vaultPath('index.md'))}\` and the pages it lists, or call the vault's \`search\` tool`;
+  const check = lookup ? `ask the \`${lookup}\` agent, ${WHY_CHECK} Read a page yourself only to edit it; without that agent, ${read}.` : `${read}, ${WHY_CHECK}`;
   return [
-    `Vault: \`${toPosix(vaultPath())}\` is the user's knowledge base, on ${joinList(topics, 'and')}. Before deciding something it would settle, ${check}`,
+    `Vault: \`${toPosix(vaultPath())}\` is the user's knowledge base, on ${joinList(topics, 'and')}. Before you answer or write code on one of these topics, ${check}`,
     `File a useful answer that draws on the vault back as a page, as \`${toPosix(vaultPath('reference', 'notes.md'))}\` says under Pages.`,
   ].join(' ');
 }
+
+// Session start's line reaches the agent once, and benchmark sessions told only there still answered single-prompt tasks
+// from memory, so each typed prompt repeats the trigger.
+export const lookupNudge = lookup => `Vault: if this request touches one of the vault's topics, ask the \`${lookup}\` agent before you answer, ${WHY_CHECK}`;
 
 export function renderActive(rules) {
   const out = [
@@ -751,14 +768,26 @@ const sections = n => {
 // The body with each fenced code block blanked to spaces, so its lines keep their numbers but hold no markup.
 export const unfenced = body => body.replace(FENCES, blank);
 
-// Each heading outside fenced code, inline code and HTML and Obsidian comments, with its level, its text, the line it
-// is on and the line its section ends before: the next heading of its level or higher. Section reads cut a body by these.
 // An unclosed comment runs to the end of the note, as it does in Obsidian.
+const COMMENTS = /<!--[\s\S]*?(?:-->|(?![\s\S]))|%%[\s\S]*?(?:%%|(?![\s\S]))/g;
+const uncoded = body => unfenced(body).replace(/`[^`\n]*`/g, blank);
+// The body with each HTML and Obsidian comment outside code blanked to spaces, so its lines keep their numbers.
+export function uncommented(body) {
+  let out = body;
+  for (const m of uncoded(body).matchAll(COMMENTS)) out = out.slice(0, m.index) + blank(m[0]) + out.slice(m.index + m[0].length);
+  return out;
+}
+
+// Each heading outside code and comments, with its level, its text, the line it is on and the line its section ends
+// before: the next heading of its level or higher. Section reads cut a body by these.
 export function headingsOf(body) {
-  const lines = unfenced(body).replace(/`[^`\n]*`/g, blank).replace(/<!--[\s\S]*?(?:-->|(?![\s\S]))|%%[\s\S]*?(?:%%|(?![\s\S]))/g, blank).split(/\r?\n/);
+  // Inline code is masked rather than blanked, so a heading that ends in code isn't cut short. Masking keeps each line's
+  // length, so a heading's text is read where it sits on the line, with its code kept.
+  const lines = unfenced(body).replace(/`[^`\n]*`/g, s => '\0'.repeat(s.length)).replace(COMMENTS, blank).split(/\r?\n/);
+  const shown = uncommented(body).split(/\r?\n/);
   const found = lines.flatMap((l, line) => {
-    const m = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(l);
-    return m ? [{ level: m[1].length, text: m[2], line }] : [];
+    const m = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/d.exec(l);
+    return m ? [{ level: m[1].length, text: shown[line].slice(...m.indices[2]).replace(/\s{2,}/g, ' ').trim(), line }] : [];
   });
   return found.map((h, i) => ({ ...h, end: found.slice(i + 1).find(x => x.level <= h.level)?.line ?? lines.length }));
 }

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeVault, ruleNote, pageNote } from './fixture.mjs';
+import { makeVault, ruleNote, pageNote, lockSkip, whileLocked } from './fixture.mjs';
 
 const END = '<!-- vault: end -->';
 const beginLine = hash => `<!-- vault: begin ${hash} · written by node tools/compile.mjs, which refuses to rewrite it once it is edited by hand -->`;
@@ -356,21 +356,12 @@ test('an existing section keeps its own line endings and the spaces after its ma
   assert.ok(!got.includes('\r'));
 });
 
-test('a project whose file can\'t be written is refused, and the projects after it still compile', t => {
+test('a project whose file can\'t be written is refused, and the projects after it still compile', { skip: lockSkip }, t => {
   const v = glimVault(t);
   const locked = folder(t, { 'AGENTS.md': '# Mine\n' });
   const other = folder(t);
   v.write('vault.local.json', `${JSON.stringify({ domains: { glim: { paths: [posix(locked), posix(other)] } } })}\n`);
-  const posixLock = process.platform !== 'win32';
-  if (posixLock && process.getuid?.() === 0) return t.skip('root writes through read-only folders');
-  const target = posixLock ? locked : agentsOf(v, locked);
-  fs.chmodSync(target, posixLock ? 0o555 : 0o444);
-  let r;
-  try {
-    r = compile(v, locked, other);
-  } finally {
-    fs.chmodSync(target, posixLock ? 0o755 : 0o644);
-  }
+  const r = whileLocked(agentsOf(v, locked), () => compile(v, locked, other));
   assert.equal(r.code, 1);
   const [refused] = r.stdout.split('\n');
   assert.ok(refused.startsWith(`refused ${posix(agentsOf(v, locked))}: the file can't be written (`), refused);

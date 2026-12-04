@@ -12,7 +12,7 @@ An Obsidian vault that an agent keeps, after Andrej Karpathy's [LLM wiki](https:
 ## How it works
 
 - **Ingest.** `/ingest` a file or URL, or `/ingest import` a folder of notes. What it says goes onto the pages it touches, and with rules on, what you say about it becomes rules.
-- **Query.** Agents read `index.md` or search the vault before deciding something it settles, and file a useful answer back as a page.
+- **Query.** Before answering or writing code on a topic the vault covers, even one they think they know, agents ask the `vault-lookup` agent, or read `index.md` or search the vault, and file a useful answer back as a page.
 - **Lint.** `/lint` checks the whole wiki: contradictions, stale pages, sources that changed since they were saved, and gaps worth a search.
 - **Rules**, opt-in. A vault starts with rules off and holds pages only. `/obsidian-vault:vault rules on` turns them on: hooks then deliver rules to Claude Code and Codex sessions, `global`'s everywhere and a domain's in the projects it covers, and when you correct the agent it proposes a new one.
 
@@ -61,7 +61,10 @@ A project whose kind no domain covers gets an offer to start one.
 
 Parts of the vault are adapted from [LihFolk Vault V2](https://github.com/lihfolk-cy/v2-vault), used with permission:
 
-- the `vault-lookup` agent, from its `agents/lihfolk-lookup.md`, and the section reads in `search`, from its `_tools/vault.py` and `_tools/build_index.py`.
+- the `vault-lookup` agent, from its `agents/lihfolk-lookup.md`, and the section reads in `search`, from its `_tools/vault.py` and `_tools/build_index.py`;
+- the TL;DR each page carries, from its `_tools/build_index.py`;
+- the facts lint checks across notes, and its warning on old "as of" stamps, from its `_tools/consistency.py`;
+- the with-vs-without benchmark, from its `benchmark/` folder.
 
 ## More
 

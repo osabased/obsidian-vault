@@ -223,7 +223,7 @@ test("6.3a: a subagent's first context holds the session's always rules and topi
     const out = v.hook('subagent-start', { ...start, agent_id }).hookSpecificOutput;
     assert.equal(out.hookEventName, 'SubagentStart');
     assert.match(out.additionalContext, /^# Rules\n[\s\S]*## glim\n- glim\/always-rule: Do: Open each glim file with a purpose line\. Not: Start a file straight with code\./, agent_id);
-    assert.match(out.additionalContext, /Vault: `[^`]*` is the user's knowledge base, on .*\. Before deciding something it would settle, read `[^`]*index\.md`/, agent_id);
+    assert.match(out.additionalContext, /Vault: `[^`]*` is the user's knowledge base, on .*\. Before you answer or write code on one of these topics, read `[^`]*index\.md`/, agent_id);
     assert.ok(!out.additionalContext.includes('propose a rule'), agent_id);
   }
   v.write('wiki/glim/late-rule.md', ruleNote({ always: true, doLine: 'Be late.', notLine: 'Be early.' }));
@@ -362,8 +362,10 @@ test('the prompt hook fits the output budget, the always rules written since ses
   for (let i = 0; i < 40; i++) v.write(`wiki/glim/code/late-${i}.md`, ruleNote({ always: true, doLine: `Late rule ${i}. ${'Mind the detail. '.repeat(12)}` }));
   v.write('wiki/glim/code/kw.md', ruleNote({ keywords: ['strict'], doLine: 'Use strict.' }));
   v.write('wiki/glim/code/strict-mode.md', pageNote({ kind: 'concept', keywords: ['strict'], summary: "'On strict mode.'" }));
-  const ctx = prompt(v, sid, 'strict').hookSpecificOutput.additionalContext;
+  const ctx = v.hook('prompt', { session_id: sid, cwd: v.project, prompt: 'strict', hook_event_name: 'UserPromptSubmit' }).hookSpecificOutput.additionalContext;
   assert.ok(ctx.length <= LIMIT, `${ctx.length} characters`);
+  // The page the prompt names was cut, so the lookup line stands in for it, after the count of what was left out.
+  assert.match(ctx, /\(Left out to stay within 8000 characters: [^\n]*\)\n\nVault: if this request touches one of the vault's topics, [^\n]*$/);
   assert.match(ctx, /^Rules that apply for the rest of this session:\n- glim\/late-0:/);
   assert.match(ctx, /\(Left out to stay within 8000 characters: \d+ rules/);
   // What the budget cut arrives with the next prompt: the rest of the always rules, the keyword rule and the page.
@@ -471,13 +473,32 @@ test('an unmapped MCP call with no rule on its name passes, and a mapped call wi
   assert.throws(() => v.edit(sid, 'mcp__fixture__set_property', { value: 'x' }), /editTools\.mcp__fixture__set_property\.path is tool_input\.path, which this call's input doesn't hold as text/);
 });
 
-test("the topics line tells every session and subagent to check the vault before deciding, so no CLAUDE.md snippet is needed", t => {
+test("the topics line tells every session and subagent to check the vault before working on a topic, so no CLAUDE.md snippet is needed", t => {
   const v = makeVault(t, { presets: ['glim'] });
-  const SEARCH = /Vault: `[^`]*` is the user's knowledge base, on [^\n]*\. Before deciding something it would settle, read `[^`]*index\.md` and the pages it lists, or call the vault's `search` tool\./;
-  const LOOKUP = /Vault: `[^`]*` is the user's knowledge base, on [^\n]*\. Before deciding something it would settle, ask the `obsidian-vault:vault-lookup` agent and read a page yourself only to edit it; without that agent, read `[^`]*index\.md` and the pages it lists, or call the vault's `search` tool\./;
+  const SEARCH = /Vault: `[^`]*` is the user's knowledge base, on [^\n]*\. Before you answer or write code on one of these topics, read `[^`]*index\.md` and the pages it lists, or call the vault's `search` tool, even when you think you know: the vault holds the names, limits and rules that memory gets wrong\./;
+  const LOOKUP = /Vault: `[^`]*` is the user's knowledge base, on [^\n]*\. Before you answer or write code on one of these topics, ask the `obsidian-vault:vault-lookup` agent, even when you think you know: the vault holds the names, limits and rules that memory gets wrong\. Read a page yourself only to edit it; without that agent, read `[^`]*index\.md` and the pages it lists, or call the vault's `search` tool\./;
   const sid = sessionId();
   // A Claude Code session has the plugin's lookup agent; its subagents can't start one, so they search.
   assert.match(v.startSession(sid).hookSpecificOutput.additionalContext, LOOKUP);
   const sub = v.hook('subagent-start', { session_id: sid, cwd: v.project, hook_event_name: 'SubagentStart', agent_type: 'general-purpose', agent_id: 'agent-1' });
   assert.match(sub.hookSpecificOutput.additionalContext, SEARCH);
+});
+
+test('each typed prompt in a domain session repeats the lookup trigger, unless it names pages to read', t => {
+  const v = makeVault(t, { presets: ['glim'] });
+  const NUDGE = /^Vault: if this request touches one of the vault's topics, ask the `obsidian-vault:vault-lookup` agent before you answer, even when you think you know: the vault holds the names, limits and rules that memory gets wrong\.$/;
+  v.write('wiki/glim/code/strict-mode.md', pageNote({ kind: 'concept', keywords: ['strict'], summary: "'On strict mode.'" }));
+  const sid = sessionId();
+  v.startSession(sid);
+  const said = text => v.hook('prompt', { session_id: sid, cwd: v.project, prompt: text, hook_event_name: 'UserPromptSubmit' })?.hookSpecificOutput.additionalContext ?? null;
+  // A familiar-seeming task names no page keyword, and a session told only at its start answered such tasks from memory.
+  assert.match(said('how do I check a number is valid?'), NUDGE);
+  assert.match(said('and a second question'), NUDGE, 'every prompt, not once per session');
+  const named = said('turn on strict');
+  assert.match(named, /glim\/strict-mode/);
+  assert.ok(!named.includes('ask the `obsidian-vault:vault-lookup` agent'), 'pages to read take its place');
+  assert.equal(said('<task-notification>a background task finished</task-notification>'), null, 'a prompt the user did not type');
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  assert.equal(v.hook('prompt', { session_id: sessionId(), cwd: outside, prompt: 'how do I check a number?' }), null, 'a folder no domain reaches');
 });

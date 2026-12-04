@@ -197,7 +197,7 @@ An example on rung 3, the `Beam` page:
 **A session uses the result in five steps:**
 1. It is pointed to the topic page.
 2. It looks up the best pages and their TL;DRs (`design-quality.md` §3).
-3. It reads only the section it needs.
+3. It reads a short page whole, else only the section it needs.
 4. It applies `measured` and doc-cited claims first, and checks `unverified` ones.
 5. It files the build back.
 

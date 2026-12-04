@@ -119,11 +119,13 @@ test('a bad call prints the usage and exits 2, and --help lists the filters', t 
   assert.match(h.stdout, /--raw/);
 });
 
+// Text enough to put a note past the size --note prints whole, so it lists its sections.
+const filler = 'Filler words. '.repeat(120);
 // A page with sections at two levels, a heading-shaped line inside a code fence, and a footnote cited above its section.
 const easing = (extra = []) => page({
   kind: 'concept', topic: 'motion', summary: "'How fades ease.'", extra,
   body: [
-    'Intro line.', '', '## Easing basics', '', 'Ease out for entries.[^1]', '', '### Curves', '', 'Use cubic curves.', '',
+    'Intro line.', '', filler, '', '## Easing basics', '', 'Ease out for entries.[^1]', '', '### Curves', '', 'Use cubic curves.', '',
     '```md', '## Not a heading', '```', '', '## Timing', '', 'Keep it short.', '', '[^1]: measured 2026-10-02 · timed in a trace',
   ],
 });
@@ -139,6 +141,18 @@ test('--note lists a note\'s sections with their size in tokens, after a head li
   assert.deepEqual(out.slice(2, -1).map(l => l.replace(/~\d+ tok$/, '~N tok')), ['(top) · ~N tok', '  ## Easing basics · ~N tok', '    ### Curves · ~N tok', '  ## Timing · ~N tok']);
   // The slug alone finds the note when only one note has it.
   assert.equal(search(v, '--note', 'easing').stdout, r.stdout);
+});
+
+test('a rule over 400 tokens lists (top), which holds its Do, Not and Because lines, before its sections', t => {
+  const v = makeVault(t);
+  const examples = Array.from({ length: 60 }, (_, i) => `- Example ${i + 1}: a fade that runs a little too long and hides the button under it.`);
+  const rule = ruleNote({ doLine: 'Keep fades under 200 ms.', notLine: 'Fade a whole screen.', because: 'Long fades hide the controls.' });
+  v.write('wiki/glim/code/fades.md', rule.replace('## Examples\n', `## Examples\n${examples.join('\n')}\n`));
+  const list = search(v, '--note', 'glim/fades');
+  assert.equal(list.code, 0, list.stderr);
+  assert.deepEqual(list.stdout.split('\n').slice(2, -1).map(l => l.replace(/~[\d.]+k? tok$/, '~N tok')), ['(top) · ~N tok', '  ## Examples · ~N tok', '  ## Evidence · ~N tok']);
+  const top = search(v, '--note', 'glim/fades', '--heading', '(top)');
+  assert.match(top.stdout, /\n\n\*\*Do:\*\* Keep fades under 200 ms\.\n\*\*Not:\*\* Fade a whole screen\.\n\*\*Because:\*\* Long fades hide the controls\.\n/);
 });
 
 test('a section\'s size counts its subsections, in tens of tokens below a thousand and in thousands past it', t => {
@@ -246,19 +260,39 @@ test('--note finds a moved note by the key it had before the move', t => {
   assert.match(search(v, '--note', 'other/old').stdout, /^glim\/new · rule/);
 });
 
+test('--note prints a note under 400 tokens whole after its head line, and lists a longer one\'s sections', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/rule.md', ruleNote({ doLine: 'Paint zebra.', notLine: 'Paint stripes.', because: 'Zebras.' }));
+  const short = search(v, '--note', 'glim/rule');
+  assert.equal(short.code, 0, short.stderr);
+  const out = short.stdout.split('\n');
+  assert.match(out[0], /^glim\/rule · rule/);
+  assert.equal(out[2], '');
+  assert.match(short.stdout, /\*\*Do:\*\* Paint zebra\.\n\*\*Not:\*\* Paint stripes\.\n\*\*Because:\*\* Zebras\.\n/);
+  assert.match(short.stdout, /\n## Evidence\n/);
+  assert.ok(!/ · ~\d+ tok$/m.test(short.stdout), short.stdout);
+  assert.equal(v.run('search.mjs', ['--json'], { input: { note: 'glim/rule', heading: null } }).stdout, short.stdout);
+  v.write('wiki/glim/code/code.md', page({ kind: 'concept', body: ['    code line', '', 'Tail.'] }));
+  assert.match(search(v, '--note', 'glim/code').stdout, /\n\n {4}code line\n\nTail\.\n$/);
+  // At 400 tokens the note lists its sections.
+  v.write('wiki/glim/code/under.md', page({ kind: 'concept', body: ['x'.repeat(1599)] }));
+  assert.match(search(v, '--note', 'glim/under').stdout, /\n\nx{1599}\n$/);
+  v.write('wiki/glim/code/edge.md', page({ kind: 'concept', body: ['x'.repeat(1600)] }));
+  assert.match(search(v, '--note', 'glim/edge').stdout, /\n\(top\) · ~400 tok\n$/);
+});
+
 test('--note lists the text above the first heading as (top), and headings at every level', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/rule.md', ruleNote({ doLine: 'Paint zebra.', notLine: 'Paint stripes.', because: 'Zebras.' }));
-  v.write('wiki/glim/code/flat.md', page({ kind: 'concept', body: ['The cap is 12.'] }));
-  v.write('wiki/glim/code/deep.md', page({ kind: 'concept', body: ['# Title', '', 'Lead.', '', '## A', '', '#### Deep', '', 'Deep text.'] }));
+  v.write('wiki/glim/code/flat.md', page({ kind: 'concept', body: ['The cap is 12.', '', filler] }));
+  v.write('wiki/glim/code/deep.md', page({ kind: 'concept', body: ['# Title', '', 'Lead.', '', filler, '', '## A', '', '#### Deep', '', 'Deep text.'] }));
   const list = key => search(v, '--note', key).stdout.split('\n').slice(2, -1).map(l => l.replace(/~[\d.]+k? tok$/, '~N tok'));
-  assert.deepEqual(list('glim/rule'), ['(top) · ~N tok', '  ## Examples · ~N tok', '  ## Evidence · ~N tok']);
   assert.deepEqual(list('glim/flat'), ['(top) · ~N tok']);
   assert.deepEqual(list('glim/deep'), ['# Title · ~N tok', '  ## A · ~N tok', '      #### Deep · ~N tok']);
   const top = search(v, '--note', 'glim/rule', '--heading', 'top');
   assert.equal(top.code, 0, top.stderr);
   assert.match(top.stdout, /\n\n\*\*Do:\*\* Paint zebra\.\n\*\*Not:\*\* Paint stripes\.\n\*\*Because:\*\* Zebras\.\n$/);
-  assert.match(search(v, '--note', 'glim/flat', '--heading', '(top)').stdout, /\n\nThe cap is 12\.\n$/);
+  assert.match(search(v, '--note', 'glim/flat', '--heading', '(top)').stdout, /\n\nThe cap is 12\.\n\n(Filler words\. ?)+\n$/);
   assert.match(search(v, '--note', 'glim/deep', '--heading', 'deep').stdout, /\n\n#### Deep\n\nDeep text\.\n$/);
 });
 
@@ -334,13 +368,68 @@ test('an empty or null note or heading counts as not given', t => {
   assert.equal(list.stdout, search(v, '--note', 'glim/easing').stdout, list.stderr);
 });
 
+test('Han, kana and Hangul count by each character and each pair, so a word inside a run without spaces finds it', async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/text.md', page({ kind: 'concept', body: ['日本語のテキストとデータ and C言語, 한국어 문서.'] }));
+  v.write('wiki/glim/code/other.md', page({ kind: 'concept', body: ['Plain English only.'] }));
+  for (const q of ['日本語', 'テキスト', 'データ', '言語', '한국어', '語']) assert.deepEqual(ranked(search(v, q)), ['glim/text'], q);
+  const { words } = await v.import('lib/search.mjs');
+  // A kana's voicing mark makes another word, so it stays where an accent goes, and Hangul stays in syllables.
+  assert.deepEqual(words('デ café 한'), ['デ', 'cafe', '한']);
+});
+
+test("a word of one letter or digit is found, and a contraction's tail is no word", async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/lang.md', page({ kind: 'concept', body: ['Written in C or D, with a 5 second save on the S key.'] }));
+  v.write('wiki/glim/code/other.md', page({ kind: 'concept', body: ["It's plain, and the rest don't say what I'm or you'll do, or what I'd known they've done."] }));
+  for (const q of ['C', '5', 'D', 'S']) assert.deepEqual(ranked(search(v, q)), ['glim/lang'], q);
+  const { words } = await v.import('lib/search.mjs');
+  assert.deepEqual(words("a C it's don't I'm I'd you'll we're they've IT’S 's' T"), ['c', 'don', 's', 't']);
+  assert.deepEqual(words("it´s don‘t it′s it`s it''s IT＇S re-render we ll"), ['don', 'render']);
+});
+
+test('a blank or null search field counts as not given', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/saving.md', page({ kind: 'concept', summary: "'How saving works.'" }));
+  const plain = v.run('search.mjs', ['--json'], { input: { words: 'saving' } });
+  assert.match(plain.stdout, /^1\. glim\/saving /);
+  for (const field of ['domain', 'kind', 'topic', 'raw', 'limit']) {
+    for (const value of ['', ' ', null]) {
+      const r = v.run('search.mjs', ['--json'], { input: { words: 'saving', [field]: value } });
+      assert.equal(r.stdout, plain.stdout, `${field}: ${JSON.stringify(value)} ${r.stderr}`);
+    }
+  }
+});
+
 test('heading-shaped lines inside comments, and a fence closed only by a bare fence line, hide no heading', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/code/hidden.md', page({ kind: 'concept', body: ['## One', '<!--', '## hidden', '-->', 'a', '%%', '## also hidden', '%%', '## Two', 'b'] }));
-  v.write('wiki/glim/code/fences.md', page({ kind: 'concept', body: ['## A', '```md', '```js', '## Inside', '```', '## B', 'c'] }));
+  v.write('wiki/glim/code/hidden.md', page({ kind: 'concept', body: ['## One', '<!--', '## hidden', '-->', 'a', '%%', '## also hidden', '%%', '## Two', 'b', filler] }));
+  v.write('wiki/glim/code/fences.md', page({ kind: 'concept', body: ['## A', '```md', '```js', '## Inside', '```', '## B', 'c', filler] }));
   const heads = key => [...search(v, '--note', key).stdout.matchAll(/^ *#+ (.*?) · /gm)].map(m => m[1]);
   assert.deepEqual(heads('glim/hidden'), ['One', 'Two']);
   assert.deepEqual(heads('glim/fences'), ['A', 'B']);
+});
+
+test('a heading keeps its inline code and loses its comments, in the list and in a read by it', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/coded.md', page({ kind: 'concept', body: ['## Exporting `.rbxm` safely <!-- old -->', 'Export it.', '## Mode: `Atomic`', filler] }));
+  const list = search(v, '--note', 'glim/coded').stdout;
+  assert.match(list, /^ *## Exporting `\.rbxm` safely · /m);
+  assert.match(list, /^ *## Mode: `Atomic` · /m);
+  assert.match(search(v, '--note', 'glim/coded', '--heading', 'exporting rbxm').stdout, /Export it\./);
+});
+
+test('comments are hidden from what search prints and ranks, as Obsidian hides them, but stay inside code', t => {
+  const v = makeVault(t);
+  const body = ['Seen.', '<!--', 'DRAFT: cap is 99', '-->', 'Kept <!-- aside --> line. %%inline%%', '', '```html', '<!-- in code -->', '```', 'Use `<!-- tick -->`.'];
+  v.write('wiki/glim/code/drafty.md', page({ kind: 'concept', body }));
+  const whole = search(v, '--note', 'glim/drafty').stdout;
+  assert.match(whole, /\n\nSeen\.\nKept line\.\n\n```html\n<!-- in code -->\n```\nUse `<!-- tick -->`\.\n$/);
+  v.write('wiki/glim/code/drafty.md', page({ kind: 'concept', body: ['## Caps', ...body, filler] }));
+  const read = search(v, '--note', 'glim/drafty', '--heading', 'caps').stdout;
+  assert.doesNotMatch(read, /DRAFT|aside|inline/);
+  assert.match(read, /<!-- in code -->/);
+  assert.match(search(v, 'draft aside').stdout, /No notes match/);
 });
 
 test('sizes round up to the next unit, --help wins over the other options, and a basis that is no basis earns no trust', t => {
@@ -358,4 +447,14 @@ test('a commit that changes only the lookup agent runs the tests', () => {
   const hook = fs.readFileSync(path.resolve(import.meta.dirname, '..', '.githooks', 'pre-commit'), 'utf8');
   const [, pattern] = /grep -qE '([^']+)'/.exec(hook);
   assert.match('agents/vault-lookup.md', new RegExp(pattern));
+});
+
+test('a blank filter or limit on the command line counts as not given, as it does in JSON', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/zebra.md', page({ kind: 'concept', body: ['## Zebra', '', 'A zebra crossing.'] }));
+  for (const flag of ['--domain', '--kind', '--topic', '--limit']) {
+    const r = search(v, 'zebra', flag, '');
+    assert.equal(r.code, 0, `${flag}: ${r.stderr}`);
+    assert.deepEqual(ranked(r), ['glim/zebra'], flag);
+  }
 });

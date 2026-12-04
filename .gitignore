@@ -19,3 +19,5 @@ vault.local.json
 /changes.md
 /log.md
 /.claude/backups/
+/bench/sets/
+/bench/runs/

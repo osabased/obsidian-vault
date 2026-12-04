@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import {
-  vaultPath, vaultRel, changesFile, changeRows, today, appendJsonl, appendLog, newId, plainText, plainLayout, restore, writeText, writeSettled,
+  vaultPath, vaultRel, changesFile, changeRows, today, appendJsonl, appendLog, newId, lf, plainText, plainLayout, restore, writeText, writeSettled,
   rewriteText, removeFile, readJsonSafe, writeJson, statePath, withLock, clock, LOCAL_CONFIG, reloadConfig,
 } from './vault.mjs';
 import { refuse } from './input.mjs';
 import { deleteIn } from './json.mjs';
+import { withoutTldr, getsTldr } from './tldr.mjs';
+import { parseNote } from './rules.mjs';
 
 // What agents change in the vault without the user's click: one row per change in raw/changes/<day>-<session>.jsonl, with
 // each file's plain text before and after, so the user can read it in changes.md and undo it. wiki/ isn't in git, so
@@ -14,6 +16,11 @@ const JOURNALED = rel => /^wiki\/.+\.md$/i.test(rel) || rel.toLowerCase() === 'v
 const readOrNull = file => {
   try { return plainText(fs.readFileSync(file, 'utf8')); } catch { return null; }
 };
+// The build writes a page's TL;DR, so two texts of such a page that differ in that block alone are the same, and a file
+// still holds such a text. On a page the build leaves alone, the block is the user's.
+const sameBare = (a, b) => a === b
+  || (a !== null && b !== null && getsTldr(parseNote(b, '')) && withoutTldr(lf(a)) === withoutTldr(lf(b)));
+const holds = (file, text) => sameBare(readOrNull(file), text);
 
 
 const LOCK = () => statePath('changes.lock');
@@ -55,10 +62,9 @@ export function undoneFrom(key, { said, pick }) {
 export function undoneAsLeft(kind, key, text) {
   const rows = changeRows();
   const undone = undoneIds(rows);
-  const lf = s => String(s).replace(/\r\n/g, '\n');
   return rows.findLast(r => undone.has(r.id) && r.kind === kind && r.key === key
-    && (text === undefined || r.files.some(f => f.after !== null && lf(f.after) === lf(text)))
-    && r.files.every(f => readOrNull(vaultPath(...f.rel.split('/'))) === f.before))?.id ?? null;
+    && (text === undefined || r.files.some(f => f.after !== null && sameBare(f.after, text)))
+    && r.files.every(f => holds(vaultPath(...f.rel.split('/')), f.before)))?.id ?? null;
 }
 
 // The notes lint --fix moved away that the user moved back by undo, while each still holds what the undo put back, so
@@ -67,7 +73,7 @@ export function undoneMoves() {
   const rows = changeRows();
   const undone = undoneIds(rows);
   return new Set(rows.filter(r => r.kind === 'fix' && undone.has(r.id))
-    .flatMap(r => r.files.filter(f => f.before !== null && f.after === null && readOrNull(vaultPath(...f.rel.split('/'))) === f.before).map(f => f.rel)));
+    .flatMap(r => r.files.filter(f => f.before !== null && f.after === null && holds(vaultPath(...f.rel.split('/')), f.before)).map(f => f.rel)));
 }
 
 // A contradiction upkeep found between notes, which it never fixes: a row with no files that changes.md lists until the
@@ -87,7 +93,7 @@ export function recordFound({ keys, what, name, sid, savedOf }) {
 const SEEN = () => statePath('changes-seen.json');
 // The edit hook journals a page edit before the agent applies it, so a change whose files all still hold their text from
 // before it never landed, or was put back by hand, and isn't listed.
-const landed = r => !r.files.length || r.files.some(f => readOrNull(vaultPath(...f.rel.split('/'))) !== f.before);
+const landed = r => !r.files.length || r.files.some(f => !holds(vaultPath(...f.rel.split('/')), f.before));
 export function unseenChanges() {
   const seen = String(readJsonSafe(SEEN())?.at ?? '');
   // Files are named for the local day their rows were written, so none from well before the day of seen holds an unseen row.
@@ -168,7 +174,7 @@ export function undoChange(id, { sid, name }) {
     }
     const now = row.files.map(f => ({ ...f, abs: vaultPath(...f.rel.split('/')) }));
     for (const f of now) {
-      if (readOrNull(f.abs) === f.after) continue;
+      if (holds(f.abs, f.after)) continue;
       f.without = row.kind === 'domain' ? withoutDomain(f, row.key) : null;
       if (f.without === null) refuse(`${f.rel} changed since \`${id}\`, so undoing it would lose the newer text. Leave it, or change it back by hand.`);
     }

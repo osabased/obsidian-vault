@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { withoutTldr } from '../tools/lib/tldr.mjs';
 import { makeVault, sessionId, userTurn, assistantTurn, offerOf, keepAllowed, editVault, denied, pageNote, ruleNote, prompt, recordedCall, undoAllowed } from './fixture.mjs';
 
 // What agents change on their own is journaled in raw/changes/, listed in changes.md until the user marks it seen, and
@@ -493,4 +494,44 @@ test("a turn's end lists a page edit that landed after the turn that journaled i
   prompt(v, sid, 'and the next thing');
   v.hook('stop', { session_id: sid, cwd: v.project, hook_event_name: 'Stop' });
   assert.match(v.read('changes.md'), new RegExp(c.id));
+});
+
+const MISTAKES = ['## Common mistakes', '- Saving every frame.', '- Caching the handle.', '- Blocking the loop.'];
+
+test("a build's TL;DR is no edit: undo still takes the change back, and the undo still holds a subagent off", t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/code/code.md';
+  // Saved just now, so the session start leaves it without a block, and the change's before has none.
+  const was = pageNote({ body: MISTAKES });
+  v.write(rel, was, { settled: false });
+  const sid = started(v, []);
+  const write = (content, agent) => v.edit(sid, 'Write', { file_path: v.at(...rel.split('/')), content }, agent ? { agent } : {});
+  const now = pageNote({ body: [...MISTAKES, '- Polling the disk.'] });
+  assert.equal(denied(write(now, 'agent-1')), null);
+  v.write(rel, now);
+  assert.equal(v.run('build.mjs').code, 0);
+  assert.match(v.read(rel), /tldr:start/);
+  const [c] = changes(v);
+  const u = undo(v, { id: c.id });
+  assert.equal(u.code, 0, u.stderr);
+  assert.equal(withoutTldr(v.read(rel)), was);
+  assert.equal(v.run('build.mjs').code, 0);
+  assert.match(v.read(rel), /tldr:start/, 'the page the undo put back has its block');
+  assert.match(denied(write(now, 'agent-2')) ?? '', new RegExp(`undid \`${c.id}\``));
+});
+
+test("on a page the build gives no TL;DR, a block typed by hand is an edit, and undo refuses to overwrite it", t => {
+  const block = ['<!-- tldr:start -->', '> [!tldr] TL;DR', '> - Typed by hand.', '<!-- tldr:end -->', ''].join('\n');
+  for (const extra of [['open: false'], ['author: user']]) {
+    const v = makeVault(t);
+    const rel = 'wiki/glim/code/code.md';
+    const after = pageNote({ extra, body: MISTAKES });
+    v.write(rel, after);
+    const row = { id: 'c-0000aaaa', at: new Date().toISOString(), kind: 'page', key: 'glim/code', session: 'x', files: [{ rel, before: pageNote({ extra, body: MISTAKES.slice(0, 2) }), after }] };
+    v.write('raw/changes/2026-12-04-x.jsonl', `${JSON.stringify(row)}\n`);
+    v.write(rel, after.replace('\n---\n\n', `\n---\n\n${block}\n`));
+    const u = undo(v, { id: row.id });
+    assert.match(u.stderr, /changed since/, extra[0]);
+    assert.match(v.read(rel), /Typed by hand/, extra[0]);
+  }
 });

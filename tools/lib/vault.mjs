@@ -651,6 +651,9 @@ export async function runHook(name, agent, handler) {
 }
 
 export const shortHash = s => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 16);
+// A hash of files of tools/lib/, so a cache names the code that wrote it. Each file is read once a process.
+const libHash = memo(name => shortHash(fs.readFileSync(path.join(import.meta.dirname, name), 'utf8')));
+export const libStamp = (...names) => shortHash(names.map(libHash).join('\0'));
 export const safeId = s => (/^[A-Za-z0-9_-]{1,100}$/.test(String(s)) ? String(s) : shortHash(s));
 
 // A lock file holds its owner's token, "<pid>:<random>". Release and stealing both go by the token, so a process

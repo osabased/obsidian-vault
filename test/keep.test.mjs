@@ -883,3 +883,18 @@ test("a move carries the moved rule's delivered and repeat-list markers to its n
   const delivered = v.read(`.state/delivered/${shown}/keys.jsonl`).trim().split('\n').map(l => JSON.parse(l));
   assert.ok(delivered.includes('global/the-thing'), delivered.join(', '));
 });
+
+test('a page offer can be kept after a build gave the page its TL;DR', t => {
+  const v = makeVault(t, { config: { autonomy: ASK_PAGES } });
+  const body = ['## Common mistakes', '- Saving every frame.', '- Caching the handle.', '- Blocking the loop.'];
+  v.write(ENTITY_REL, pageNote({ kind: 'entity', body }), { settled: false });
+  const sid = started(v);
+  const o = offered(v.propose(sid, { page: ENTITY_REL, text: pageNote({ kind: 'entity', body: [...body, '- Polling the disk.'] }) }));
+  const old = new Date(Date.now() - 3600e3);
+  fs.utimesSync(v.at(...ENTITY_REL.split('/')), old, old);
+  assert.equal(v.run('build.mjs').code, 0);
+  assert.match(v.read(ENTITY_REL), /tldr:start/);
+  const k = keepAllowed(v, sid, o.id, o.text);
+  assert.equal(k.code, 0, k.stderr);
+  assert.match(v.read(ENTITY_REL), /- Polling the disk\./);
+});

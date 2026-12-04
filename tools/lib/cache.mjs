@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { vaultPath, readJsonSafe, writeText, shortHash, toPosix, logError, config, filesIn } from './vault.mjs';
+import { vaultPath, readJsonSafe, writeText, shortHash, libStamp, toPosix, logError, config, filesIn } from './vault.mjs';
 import { checkDeadline } from './deadline.mjs';
 import { changedFiles } from './git.mjs';
 
@@ -221,11 +221,11 @@ const CONFIG = '.config';
 const REFS = '.refs';
 const CODE = '.derive';
 
-// derived.json is a product of the code that derives it too: a commit that changes how derive reads the chains or the
-// notes must not keep the file the old code wrote. This names that code, as the note cache's stamp names its reader.
-let deriveStamp;
-const codeStamp = () => (deriveStamp ??= shortHash(['sources.mjs', 'rules.mjs', 'frontmatter.mjs']
-  .map(f => fs.readFileSync(path.join(import.meta.dirname, f), 'utf8')).join('\0')));
+// derived.json and the pages' TL;DRs are products of the code that writes them too: a commit that changes how derive
+// reads the chains or the notes, or how a block is rendered, must not keep what the old code wrote. This names that
+// code, as the note cache's stamp names its reader. A page's TL;DR fingerprint holds it too, so a build this stamp
+// starts renders the blocks again.
+export const codeStamp = () => libStamp('sources.mjs', 'rules.mjs', 'frontmatter.mjs', 'tldr.mjs');
 
 // The path, size and mtime of each file in raw/refs/, hashed. Derive reads every copy there, and a copy pulled from
 // another machine changes no note, so a build skips derive only while this holds too.
