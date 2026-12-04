@@ -281,7 +281,7 @@ export const ALIASES = {
   ask: { capture: 'auto', askFirst: ['rules', 'rule-changes', 'domains'] },
   off: { capture: 'manual', askFirst: [] },
 };
-const ASK_ALL = { capture: 'auto', askFirst: CAPABILITIES };
+const ASK_ALL = { askFirst: CAPABILITIES };
 const DEFAULT_AUTONOMY = ALIASES.corrections;
 
 // The problem with an autonomy value, or null. lint reports it.
@@ -297,7 +297,8 @@ export function autonomyProblem(x) {
 }
 
 // What one file sets at one level, the top or a domain's entry: its autonomy, else its proposals read as autonomy. A
-// value lint reports asks first for everything, so a typo keeps the user's say over each change.
+// value lint reports asks first for everything and keeps the capture it would have replaced, so a typo keeps the user's
+// say over each change.
 function levelAutonomy(level) {
   if (!isMap(level)) return {};
   if (Object.hasOwn(level, 'autonomy')) return autonomyProblem(level.autonomy) ? ASK_ALL : level.autonomy;

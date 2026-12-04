@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeVault, sessionId, userTurn, assistantTurn, recordedCall, keepAllowed, offerOf, prompt, cleanEnv, sectionOf, zqEntityPage as zqPage, ruleNote, pageNote } from './fixture.mjs';
+import { makeVault, sessionId, userTurn, assistantTurn, recordedCall, keepAllowed, offerOf, prompt, cleanEnv, sectionOf, zqEntityPage as zqPage, ruleNote, pageNote, withKind } from './fixture.mjs';
 import { today } from '../tools/lib/vault.mjs';
 import { codexInput } from './codex.mjs';
 
@@ -776,4 +776,23 @@ test('a page may link a rule this session offered again from the queue, at the t
   offered(v.propose(b, { queued: `u-${o.id.slice(2)}` }));
   const out = v.propose(b, { page: 'wiki/glim/code/code.md', text: pageNote({ body: ['See [[wiki/glim/code/tidy-names|tidy names]].'] }) });
   assert.equal(out.code, 0, out.stderr);
+});
+
+test("a subagent's pick rule the user asked to take beyond its project is queued as asked, so the queue can offer it", t => {
+  const v = makeVault(t, { config: { proposals: 'ask' } });
+  const said = 'keep the cards roomy';
+  const ask = 'make the cards pick a rule for every project';
+  const s0 = started(v, [said]);
+  assert.equal(v.run('pick.mjs', [s0], { input: { subject: 'cards', comment: said } }).code, 0);
+  const row = fs.readdirSync(v.at('raw', 'picks')).flatMap(f => v.read(`raw/picks/${f}`).trim().split('\n').map(l => JSON.parse(l)))[0];
+  const a = started(v, [said, ask]);
+  const input = withKind({ domain: 'glim', slug: 'roomy', topic: 'code', basis: 'pick', pick: row.id, do: 'Zebra quartz roomy.', not: 'Plover lantern roomy.', applies_to: ['src/roomy/**'], asked: ask });
+  const q = v.run('propose.mjs', [a, recordedCall(v, a, { tool: 'propose', input, subagent: 'agent-1' })], { input });
+  assert.equal(q.code, 0, q.stderr);
+  const entry = entries(v).find(r => r.kind === 'rule');
+  assert.equal(entry.asked, true);
+  const b = sessionId();
+  v.startSession(b, { cwd: v.root, transcript: v.transcript(b, typed(['walk the queue'])) });
+  const again = v.propose(b, { queued: entry.id });
+  assert.equal(again.code, 0, again.stderr);
 });

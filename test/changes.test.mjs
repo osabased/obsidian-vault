@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeVault, sessionId, userTurn, assistantTurn, offerOf, keepAllowed, editVault, denied, pageNote, ruleNote, prompt, recordedCall } from './fixture.mjs';
+import { makeVault, sessionId, userTurn, assistantTurn, offerOf, keepAllowed, editVault, denied, pageNote, ruleNote, prompt, recordedCall, undoAllowed } from './fixture.mjs';
 
 // What agents change on their own is journaled in raw/changes/, listed in changes.md until the user marks it seen, and
 // undone by id.
@@ -27,7 +27,7 @@ const rows = v => {
   return fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).flatMap(f => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)));
 };
 const changes = v => rows(v).filter(r => !r.undoes);
-const undo = (v, input) => v.run('undo.mjs', ['--json', sessionId()], { input });
+const undo = undoAllowed;
 
 test('a rule written at once is journaled, undo deletes it, and the same words can\'t propose it again', t => {
   const v = makeVault(t);
@@ -347,7 +347,7 @@ test("undoing a domain waits for config.lock, which the autonomy and domain tool
   const c = changes(v).find(r => r.kind === 'domain');
   // A live holder's lock, which goes stale only after 30 s.
   v.write('.state/config.lock', `${process.pid}:held`, { settled: false });
-  const running = v.runAsync('undo.mjs', ['--json', sessionId()], { input: { id: c.id } });
+  const running = undoAllowed(v, { id: c.id }, { async: true });
   await new Promise(r => setTimeout(r, 1500));
   assert.ok(JSON.parse(v.read('vault.local.json')).domains?.quill, 'undo wrote vault.local.json while config.lock was held');
   fs.rmSync(v.at('.state', 'config.lock'));
@@ -392,4 +392,105 @@ test('a move into a domain whose rule changes ask first is offered, though the r
   assert.equal(out.code, 0, out.stderr);
   assert.ok(offerOf(out.stdout), out.stdout);
   assert.ok(v.exists('wiki/glim/code/the-thing.md') && !v.exists('wiki/quill/code/the-thing.md'));
+});
+
+test('undo runs only once the user allows the call at the prompt', t => {
+  const v = makeVault(t);
+  const sid = started(v, [QUOTE]);
+  assert.equal(v.propose(sid, rule()).code, 0);
+  const [c] = changes(v);
+  for (const input of [{ id: c.id }, { seen: true }]) {
+    const r = v.run('undo.mjs', ['--json', sid, recordedCall(v, sid, { tool: 'undo', input, allow: false })], { input });
+    assert.notEqual(r.code, 0);
+    assert.match(r.stderr, /once the user allows it at the prompt/);
+    const none = v.run('undo.mjs', ['--json', sid], { input });
+    assert.notEqual(none.code, 0);
+  }
+  assert.ok(v.exists(RULE));
+  assert.match(v.read('changes.md'), new RegExp(c.id));
+});
+
+test('after an undo of a page edit, a different change to the page can still be proposed', t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/code/code.md';
+  v.write(rel, pageNote());
+  const sid = started(v, []);
+  prompt(v, sid, 'note what we learned');
+  const now = pageNote({ body: ['Body.', '', 'More we learned.'] });
+  assert.equal(denied(editVault(v, sid, rel, 'Write', { content: now }, v.project)), null);
+  v.write(rel, now);
+  const c = changes(v).find(r => r.kind === 'page');
+  assert.equal(undo(v, { id: c.id }).code, 0);
+  const s2 = started(v, ['add the other thing']);
+  const again = v.propose(s2, { page: rel, text: now }, { raw: true });
+  assert.notEqual(again.code, 0);
+  assert.match(again.stderr, /undid/);
+  const other = pageNote({ body: ['Body.', '', 'A different thing entirely.'] });
+  const out = v.propose(s2, { page: rel, text: other });
+  assert.equal(out.code, 0, out.stderr);
+});
+
+test('undoing a domain that holds notes is refused, naming them', t => {
+  const v = makeVault(t);
+  const dir = quillDir(t, v);
+  const sid = started(v, [], dir);
+  assert.equal(v.run('domain.mjs', [sid], { input: QUILL }).code, 0);
+  const c = changes(v).find(r => r.kind === 'domain');
+  v.write('wiki/quill/code/code.md', pageNote({ domain: 'quill', topic: 'code' }));
+  const u = undo(v, { id: c.id });
+  assert.notEqual(u.code, 0);
+  assert.match(u.stderr, /wiki\/quill\/code\/code\.md/);
+  assert.ok(JSON.parse(v.read('vault.local.json')).domains.quill);
+});
+
+test('a domain is undone though the user set its mode since', t => {
+  const v = makeVault(t);
+  const dir = quillDir(t, v);
+  const sid = started(v, [], dir);
+  assert.equal(v.run('domain.mjs', [sid], { input: QUILL }).code, 0);
+  const c = changes(v).find(r => r.kind === 'domain');
+  const s2 = started(v, ['make quill manual']);
+  const input = { capture: 'manual', domain: 'quill' };
+  assert.equal(v.run('autonomy.mjs', [s2, recordedCall(v, s2, { tool: 'autonomy', input })], { input }).code, 0);
+  const u = undo(v, { id: c.id });
+  assert.equal(u.code, 0, u.stderr);
+  assert.equal(JSON.parse(v.read('vault.local.json')).domains?.quill, undefined);
+});
+
+test('changes.md left listing a change put back by hand is a lint warning, not an error', t => {
+  const v = makeVault(t);
+  const sid = started(v, [QUOTE]);
+  assert.equal(v.propose(sid, rule()).code, 0);
+  fs.rmSync(v.at(...RULE.split('/')));
+  const out = v.run('lint.mjs').stdout.split('\n').filter(l => /changes\.md/.test(l));
+  assert.ok(out.length && out.every(l => l.startsWith('warn ')), out.join('\n'));
+});
+
+test('changes.md lists a change whose file is named for a day before the reader marked changes seen', async t => {
+  const v = makeVault(t);
+  const changesLib = await v.import('lib/changes.mjs');
+  changesLib.markSeen();
+  // Written in a timezone behind the reader's: its file is named for the writer's day, a day before the reader's.
+  const at = new Date(Date.now() + 60_000);
+  const day = new Date(at.getTime() - 864e5).toISOString().slice(0, 10);
+  const row = { id: 'c-0badc0de', at: at.toISOString(), kind: 'found', key: 'glim/a and glim/b', keys: ['glim/a', 'glim/b'], what: 'they disagree', session: 's', files: [], unattended: true };
+  v.write(`raw/changes/${day}-abcd1234.jsonl`, `${JSON.stringify(row)}\n`);
+  assert.ok(changesLib.unseenChanges().some(r => r.id === row.id));
+});
+
+test("a turn's end lists a page edit that landed after the turn that journaled it ended", t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/code/code.md';
+  v.write(rel, pageNote());
+  const sid = started(v, []);
+  prompt(v, sid, 'note what we learned');
+  const now = pageNote({ body: ['Body.', '', 'More we learned.'] });
+  assert.equal(denied(editVault(v, sid, rel, 'Write', { content: now }, v.project, )), null);
+  v.hook('stop', { session_id: sid, cwd: v.project, hook_event_name: 'Stop' });
+  const c = changes(v).find(r => r.kind === 'page');
+  assert.doesNotMatch(v.read('changes.md'), new RegExp(c.id));
+  v.write(rel, now);
+  prompt(v, sid, 'and the next thing');
+  v.hook('stop', { session_id: sid, cwd: v.project, hook_event_name: 'Stop' });
+  assert.match(v.read('changes.md'), new RegExp(c.id));
 });

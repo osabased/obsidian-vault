@@ -1,6 +1,6 @@
 import {
   parseNote, agentNotesSpan, AGENT_NOTES, TOP_HEADING, wroteByUser, PAGE_WHERE, KEY_RE, noteFolder, notePlace, knownDomain, joinList,
-  readNote, noteErrors,
+  readNote, noteErrors, topicError, normTopic,
 } from './rules.mjs';
 
 // The checks the edit hook and a page offer share: where a page may be written, what a change may do to a page the user
@@ -28,11 +28,15 @@ export function pagePlace(rel, { domains, vault, notes }) {
   return { domain, folder, key };
 }
 
-// A new page goes in its topic's folder. An edit that changes a page's topic leaves the page where it is, since no tool
-// moves a page and a second file would hold its key; lint warns, and lint --fix moves it.
+// A new page goes in its topic's folder, so its topic must make one. An edit that changes a page's topic leaves the page
+// where it is, since no tool moves a page and a second file would hold its key; lint warns, and lint --fix moves it. A
+// file that was no page yet is placed as a new one.
 export function placeProblem(n, { domain, folder }, rel, was) {
   const wanted = noteFolder(n);
-  if (!wanted || folder === wanted || was) return null;
+  if (!wanted) return null;
+  const bad = topicError(n.topic);
+  if (bad && normTopic(was?.topic) !== normTopic(n.topic)) return `${bad}`;
+  if (folder === wanted || was?.type === 'page') return null;
   return `${notePlace(n, domain)}, not ${rel}.`;
 }
 

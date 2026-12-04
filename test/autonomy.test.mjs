@@ -220,3 +220,9 @@ test('with nothing asking first, a proposed page change that cuts most of the pa
   assert.ok(offerOf(out.stdout), out.stdout);
   assert.equal(v.read(rel), long);
 });
+
+test('an autonomy value lint reports asks first for everything and keeps the capture it would have replaced', async t => {
+  const v = vaultWith(t, {}, { local: { autonomy: { capture: 'manual' }, domains: { glim: { autonomy: { askFirst: ['page'] } } } } });
+  const vault = await v.import('lib/vault.mjs');
+  assert.deepEqual(vault.autonomyOf('glim'), { capture: 'manual', askFirst: vault.CAPABILITIES });
+});

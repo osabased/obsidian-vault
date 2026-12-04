@@ -163,7 +163,8 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
       add('error', 'active.md', `always-on rules for ${d} come to ${size.lines} lines and ${size.bytes} bytes, over the ${delivery.activeMaxLines} lines or ${delivery.activeMaxBytes} bytes a session start loads`);
     }
   }
-  for (const f of build({ check: true, notes })) add('error', f, 'stale; run node tools/build.mjs');
+  // changes.md goes stale on its own when a change is put back by hand, which the next build or turn's end lists.
+  for (const f of build({ check: true, notes })) add(f === 'changes.md' ? 'warn' : 'error', f, 'stale; run node tools/build.mjs');
   lintCode(add);
   lintSkillCopies(found);
   return found.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
@@ -176,8 +177,9 @@ export function fix(found, chains, refs) {
   const copied = found.filter(f => f.copyFrom);
   for (const f of copied) writeText(vaultPath(f.file), fs.readFileSync(vaultPath(f.copyFrom)));
   const written = [];
-  // A note moves to its topic's folder with its text as it is, the user's own included, unless a file is there already.
-  // The links naming its old path are then stale, so lint runs again and its link fixes rewrite them.
+  // A note moves to its topic's folder with its text as it is, the user's own included, unless a file is there already or
+  // it is the user's and has a relative link the move would break. The links naming its old path are then stale, so lint
+  // runs again and its link fixes rewrite them.
   const moved = [];
   const rehashed = [];
   const undone = undoneMoves();
@@ -190,10 +192,11 @@ export function fix(found, chains, refs) {
     const rel = `${diskRel(dir)?.rel ?? dir}/${f.moveTo.slice(dir.length + 1)}`;
     const [from, to] = [f.file, rel].map(r => vaultPath(...r.split('/')));
     if (fs.existsSync(to)) continue;
-    moveFile(from, to);
     // Its own ./ and ../ links were read from the folder it left.
-    const text = fs.readFileSync(to, 'utf8');
-    const out = authoredByUser(text) ? lf(text) : rebase(f.file)(lf(text));
+    const text = fs.readFileSync(from, 'utf8');
+    const out = rebase(f.file)(lf(text));
+    if (out !== lf(text) && authoredByUser(text)) continue;
+    moveFile(from, to);
     if (out !== lf(text)) {
       rewriteText(to, text.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
       const [a, b] = [lf(text), out].map(t => parseNote(t, rel));
@@ -203,6 +206,7 @@ export function fix(found, chains, refs) {
     moved.push(f);
   }
   const fixable = (moved.length ? lint(loadNotes(), chains) : found).filter(f => f.fix);
+  const rewritten = [];
   for (const rel of new Set(fixable.map(f => f.file))) {
     const file = vaultPath(rel);
     const text = fs.readFileSync(file, 'utf8');
@@ -212,13 +216,13 @@ export function fix(found, chains, refs) {
     const out = fixable.filter(f => f.file === rel).reduce((t, f) => f.fix(t), before);
     if (out === before) continue;
     rewriteText(file, text.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
-    written.push(rel);
+    rewritten.push(rel);
     const [a, b] = [before, out].map(t => parseNote(t, rel));
     if (a.type === 'rule' && ruleText(a) !== ruleText(b)) chainRehash(rehashed, { key: a.key, from: shortHash(ruleText(a)), to: shortHash(ruleText(b)) });
   }
   // A link a fix rewrote changes a rule's wording hash, not what it says, so sessions shown it aren't shown it again.
   carryRehash(rehashed);
-  return { fixed: [...copied, ...moved, ...fixable.filter(f => written.includes(f.file))], written: [...new Set(written)], rebuilt: build({ chains, refs }) };
+  return { fixed: [...copied, ...moved, ...fixable.filter(f => rewritten.includes(f.file))], written: [...new Set([...written, ...rewritten])], rebuilt: build({ chains, refs }) };
 }
 
 function refootnote(rel, id, target, from, to) {

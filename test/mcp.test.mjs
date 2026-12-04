@@ -135,12 +135,12 @@ test("the handshake is pinned: the client's protocol when the server speaks it, 
   assert.ok(c.messages.every(m => m.id !== undefined || m.method), 'the initialized notification got no answer');
 });
 
-test('tools/list for a current client marks keep and proposals, gives each schema its consent variant, and hints the read-only tools', async t => {
+test('tools/list for a current client marks keep, autonomy and undo, gives each schema its consent variant, and hints the read-only tools', async t => {
   const v = liveVault(t);
   const c = await open(t, v, CC);
   const tools = await list(c);
   assert.deepEqual(tools.map(x => x.name), ROWS);
-  assert.deepEqual(tools.filter(x => x._meta).map(x => [x.name, x._meta]), [['keep', MARKER], ['autonomy', MARKER]]);
+  assert.deepEqual(tools.filter(x => x._meta).map(x => [x.name, x._meta]), [['keep', MARKER], ['autonomy', MARKER], ['undo', MARKER]]);
   assert.deepEqual(tools.filter(x => x.annotations).map(x => [x.name, x.annotations]), [['search', { readOnlyHint: true }], ['status', { readOnlyHint: true }]]);
   assert.equal(tools[0].description, 'propose for prompt');
   assert.deepEqual(Object.keys(tools.find(x => x.name === 'keep').inputSchema.properties), ['id', 'offer']);
@@ -293,7 +293,7 @@ test('a marked tool this connection never listed with its marker is refused, run
   const { readCall } = await v.import('lib/calls.mjs');
   assert.equal(readCall('toolu_m1').allowed, null);
   assert.equal(readCall('toolu_m2').allowed, null);
-  assert.equal((await list(c)).filter(x => x._meta).length, 2);
+  assert.equal((await list(c)).filter(x => x._meta).length, 3);
   assert.equal((await call(c, 'keep', { id: 'o-1a2b3c4d', offer: 'line' }, ccMeta('toolu_m1'))).isError, undefined, 'listed with its marker, it runs');
 });
 

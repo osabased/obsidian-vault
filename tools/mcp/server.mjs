@@ -79,10 +79,11 @@ function signature() {
 }
 
 // The rows that go with the scripts being run, so a commit that changes a tool's arguments or marking mid-session takes
-// effect with its scripts.
+// effect with its scripts. The working tools/ changes in place, so its file is imported again once it changes.
 async function rowsOf(dir) {
   try {
-    return await import(pathToFileURL(path.join(dir, 'mcp', 'tools.mjs')).href);
+    const file = path.join(dir, 'mcp', 'tools.mjs');
+    return await import(`${pathToFileURL(file).href}?m=${fs.statSync(file).mtimeMs}`);
   } catch (e) {
     logError('vault mcp', `${path.join(dir, 'mcp', 'tools.mjs')} didn't load, so the server's own tool rows are used: ${e.message}`);
     return ownTools;

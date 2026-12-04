@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { makeVault, sessionId, userTurn, offerOf, keepAllowed, gitIn } from './fixture.mjs';
+import { makeVault, sessionId, userTurn, offerOf, keepAllowed, gitIn, undoAllowed } from './fixture.mjs';
 
 // Picks are local: they record in any project, domain or not, under its root, and back a rule only when the user asks.
 
@@ -180,7 +180,7 @@ test('a pick rule the user undid can be proposed again when they ask', t => {
   assert.equal(v.propose(sid, pickRule(row.id, 'glim', 'roomy', { asked: ASK })).code, 0);
   const dir = v.at('raw', 'changes');
   const change = fs.readdirSync(dir).flatMap(f => v.read(`raw/changes/${f}`).trim().split('\n').map(l => JSON.parse(l))).find(r => r.key === 'glim/roomy');
-  assert.equal(v.run('undo.mjs', ['--json', sessionId()], { input: { id: change.id } }).code, 0);
+  assert.equal(undoAllowed(v, { id: change.id }).code, 0);
   assert.ok(!v.exists('wiki/glim/code/roomy.md'));
   const again = v.propose(started(v, v.project, [SAID, ASK]), pickRule(row.id, 'glim', 'roomy', { asked: ASK }));
   assert.equal(again.code, 0, again.stderr);

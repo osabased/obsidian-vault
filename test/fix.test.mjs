@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { makeVault, ruleNote, pageNote, sourcePage } from './fixture.mjs';
+import { makeVault, ruleNote, pageNote, sourcePage, lintFound } from './fixture.mjs';
 import { today } from '../tools/lib/vault.mjs';
 
 const OLD = new Date(2026, 9, 1, 12);
@@ -154,4 +154,16 @@ test('lint errors on a copy in .agents/skills/ whose skill is gone, naming the f
   const fixed = v.run('lint.mjs', ['--fix']);
   assert.match(fixed.stdout, /^error \.agents\/skills\/old-name\/: /m);
   assert.ok(fs.existsSync(v.at('.agents', 'skills', 'old-name', 'SKILL.md')));
+});
+
+test("lint --fix leaves a user's page with a relative link where it is, since the move would break the link", async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/general/other.md', pageNote({ kind: 'concept', topic: '' }));
+  const mine = pageNote({ kind: 'concept', topic: 'layout', extra: ['author: user'], body: ['See [other](./other.md).', '', '## Agent notes'] });
+  v.write('wiki/glim/general/mine.md', mine, { misplaced: true });
+  const r = v.run('lint.mjs', ['--fix']);
+  assert.doesNotMatch(r.stdout, /^fixed wiki\/glim\/(general|layout)\/mine\.md/m);
+  assert.equal(v.read('wiki/glim/general/mine.md'), mine);
+  assert.ok(!v.exists('wiki/glim/layout/mine.md'));
+  assert.equal((await lintFound(v, /wiki\/glim\/layout\//)).length, 1);
 });

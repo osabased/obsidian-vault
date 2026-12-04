@@ -284,6 +284,12 @@ export function recordedCall(v, sid, { tool = 'keep', offer = null, allow = true
 
 // keep.mjs run for an offer as the server runs it once the user allowed the call; recorded is the input the hook saw,
 // the input sent unless given.
+// An undo the user allowed at the prompt.
+export function undoAllowed(v, input, { sid = sessionId(), async = false } = {}) {
+  const args = ['--json', sid, recordedCall(v, sid, { tool: 'undo', input })];
+  return async ? v.runAsync('undo.mjs', args, { input }) : v.run('undo.mjs', args, { input });
+}
+
 export function keepAllowed(v, sid, offerId, text, { recorded } = {}) {
   const input = { id: offerId, offer: text };
   return v.run('keep.mjs', [sid, recordedCall(v, sid, { offer: offerId, input: recorded ?? input })], { input });

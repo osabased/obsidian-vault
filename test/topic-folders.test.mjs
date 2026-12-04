@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeVault, sessionId, userTurn, assistantTurn, ruleNote, pageNote, lintFound, prompt } from './fixture.mjs';
+import { makeVault, sessionId, userTurn, assistantTurn, ruleNote, pageNote, lintFound, prompt, editVault, denied, undoAllowed } from './fixture.mjs';
 
 // A note sits in its domain's folder for its topic, rules and pages alike, and its kind is in its frontmatter only.
 const typed = said => said.flatMap(s => [userTurn(s), assistantTurn('Noted.')]);
@@ -68,7 +68,7 @@ test('lint --fix moves a page whose topic changed, relinks it, and undo moves it
   assert.match(v.read('wiki/glim/code/code.md'), /\[\[wiki\/glim\/layout\/lit-types\|lit-types\]\]/);
   const move = rows(v).find(row => !row.undoes && row.files.some(f => f.rel === 'wiki/glim/layout/lit-types.md'));
   assert.ok(move, JSON.stringify(rows(v)));
-  const u = v.run('undo.mjs', ['--json', sessionId()], { input: { id: move.id } });
+  const u = undoAllowed(v, { id: move.id });
   assert.equal(u.code, 0, u.stderr);
   assert.equal(v.read('wiki/glim/code/lit-types.md'), before);
   assert.equal(v.exists('wiki/glim/layout/lit-types.md'), false);
@@ -137,7 +137,7 @@ test('a folder differing from the topic only in case is its folder where the dis
   assert.ok(fs.readdirSync(v.at('wiki', 'glim', 'Code')).includes('mover.md'));
   const move = rows(v).find(row => row.files.some(f => f.rel.endsWith('/mover.md') && f.before === null));
   assert.equal(move.files.filter(f => f.rel.endsWith('/mover.md')).length, 2, JSON.stringify(move.files.map(f => f.rel)));
-  assert.equal(v.run('undo.mjs', ['--json', sessionId()], { input: { id: move.id } }).code, 0);
+  assert.equal(undoAllowed(v, { id: move.id }).code, 0);
   assert.ok(v.exists('wiki/glim/general/mover.md'));
   assert.ok(!fs.readdirSync(v.at('wiki', 'glim', 'Code')).includes('mover.md'));
 });
@@ -147,7 +147,7 @@ test('lint --fix leaves a move the user undid, while the note is as the undo lef
   v.write('wiki/glim/layout/strict.md', pageNote({ kind: 'concept', topic: 'code' }), { misplaced: true });
   assert.equal(v.run('lint.mjs', ['--fix']).code, 0);
   const move = rows(v).find(row => !row.undoes);
-  assert.equal(v.run('undo.mjs', ['--json', sessionId()], { input: { id: move.id } }).code, 0);
+  assert.equal(undoAllowed(v, { id: move.id }).code, 0);
   assert.ok(v.exists('wiki/glim/layout/strict.md'));
   v.run('lint.mjs', ['--fix']);
   assert.ok(v.exists('wiki/glim/layout/strict.md'));
@@ -197,7 +197,7 @@ test("undoing a lint --fix move puts the note back with its line endings, BOM an
   v.write('wiki/glim/layout/crlf.md', `﻿${pageNote({ kind: 'concept', topic: 'code' }).replace(/\n/g, '\r\n')}`, { misplaced: true, saved });
   assert.equal(v.run('lint.mjs', ['--fix']).code, 0);
   const move = rows(v).find(row => !row.undoes);
-  assert.equal(v.run('undo.mjs', ['--json', sessionId()], { input: { id: move.id } }).code, 0);
+  assert.equal(undoAllowed(v, { id: move.id }).code, 0);
   const back = fs.readFileSync(v.at('wiki', 'glim', 'layout', 'crlf.md'), 'utf8');
   assert.ok(back.startsWith('﻿') && back.includes('\r\n') && !/[^\r]\n/.test(back));
   assert.ok(Math.abs(fs.statSync(v.at('wiki', 'glim', 'layout', 'crlf.md')).mtimeMs - saved.getTime()) < 5000);
@@ -225,8 +225,33 @@ test('undoing a topic reword puts the rule back with its line endings and BOM', 
   const sid = started(v, [QUOTE]);
   assert.equal(v.propose(sid, { change: 'reword', key: 'glim/the-thing', topic: 'layout', basis: 'stated', quote: QUOTE }).code, 0);
   const change = rows(v).find(row => row.kind === 'reword');
-  assert.equal(v.run('undo.mjs', ['--json', sessionId()], { input: { id: change.id } }).code, 0);
+  assert.equal(undoAllowed(v, { id: change.id }).code, 0);
   const back = fs.readFileSync(v.at('wiki', 'glim', 'code', 'the-thing.md'), 'utf8');
   assert.ok(back.startsWith('﻿') && back.includes('\r\n') && !/[^\r]\n/.test(back));
   assert.ok(!v.exists('wiki/glim/layout/the-thing.md'));
+});
+
+test("a page's topic names its folder, so the hook and propose refuse one that isn't kebab-case", t => {
+  const v = makeVault(t);
+  const sid = started(v, []);
+  const page = pageNote({ kind: 'concept', topic: 'UI Design' });
+  const rel = 'wiki/glim/ui design/zq.md';
+  assert.match(denied(editVault(v, sid, rel, 'Write', { content: page }, v.project)) ?? '', /topic ui design must be lowercase-kebab-case/);
+  const out = v.propose(sid, { page: rel, text: page }, { raw: true });
+  assert.notEqual(out.code, 0);
+  assert.match(out.stderr, /topic ui design must be lowercase-kebab-case/);
+  assert.ok(!v.exists(rel));
+});
+
+test('a page written over a file that is no note goes in its topic folder like a new one', t => {
+  const v = makeVault(t);
+  const rel = 'wiki/glim/misc/x.md';
+  v.write(rel, '# scratch\n\nsome text\n');
+  const sid = started(v, []);
+  const page = pageNote({ kind: 'concept' });
+  assert.match(denied(editVault(v, sid, rel, 'Write', { content: page }, v.project)) ?? '', /neither a vault page nor a rule/);
+  const out = v.propose(sid, { page: rel, text: page }, { raw: true });
+  assert.notEqual(out.code, 0);
+  assert.match(out.stderr, /not wiki\/glim\/misc\/x\.md/);
+  assert.equal(v.read(rel), '# scratch\n\nsome text\n');
 });

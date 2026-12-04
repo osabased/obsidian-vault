@@ -354,7 +354,7 @@ const sameRule = (a, b) => a === b || (notes => keyNow(a, notes) === keyNow(b, n
 const undated = (kind, text) => (kind === 'evidence' ? text.replace(/^(.*?) As of \d{4}-\d{2}-\d{2}\./, '$1') : text);
 // offerOnly makes a change the setting would write at once an offer, as one to a page the user closed is.
 // f.change names what a write that follows is, so locked journals it.
-function consent(f, domain, kind, key, offer, { offerOnly = false } = {}) {
+function consent(f, domain, kind, key, offer, { offerOnly = false, text } = {}) {
   // A draft writes nothing but a queue entry the user goes through in /lint, so capture manual lets it through.
   if (!capturesFrom(domain, f.folder) && f.queueAs?.why !== 'drafted') refuse(manualNote(domain));
   if (f.kept) {
@@ -362,7 +362,7 @@ function consent(f, domain, kind, key, offer, { offerOnly = false } = {}) {
     f.change = { kind, key };
     return null;
   }
-  notUndone(key, f, kind);
+  notUndone(key, f, kind, text);
   const writes = !offerOnly && writesAtOnce(domain, capabilityOf(kind), { subagent: Boolean(f.queueAs?.writes) });
   if (writes && (f.queueAs ? f.queueAs.writes : !f.hold && !f.queued)) {
     f.change = { kind, key };
@@ -508,7 +508,7 @@ const inboxRow = ({ f, e, at, session, sid, kept, queued, rules, change }) => no
 // The user's words asking, given as asked, are in their latest message.
 const askedNow = f => Boolean(f.asked && inLatest(f.session, f.asked));
 
-function notUndone(key, f, kind) {
+function notUndone(key, f, kind, text) {
   if (askedNow(f)) return;
   const again = (undid, what) => refuse(`the user undid \`${undid}\`, which changed ${key} ${what}. Propose it again only if the user asks, with their words asking as asked.`);
   if (f.e?.said || f.e?.pick) {
@@ -516,7 +516,7 @@ function notUndone(key, f, kind) {
     if (undid) again(undid, 'from these same words');
     return;
   }
-  const undid = undoneAsLeft(kind, key);
+  const undid = undoneAsLeft(kind, key, text);
   if (undid) again(undid, `in the same way, and ${key} is as the undo left it`);
 }
 
@@ -554,7 +554,7 @@ function offered(f, session, offer, { fields, quote, queued, noun }) {
     const id = newId('u');
     appendEntry(queueEntry({
       id, kind: offer.kind, why: f.queueAs.why, unattended: f.queueAs.unattended, from: null, session: f.sid, entry: session,
-      domain: offer.key.split('/')[0], key: offer.key, fields, text: offerText(offer.lines, null), quote, checked: today(),
+      domain: offer.key.split('/')[0], key: offer.key, fields, text: offerText(offer.lines, null), quote, checked: today(), asked: Boolean(f.asked),
     }), f.name);
     return f.queueAs.reply(id);
   }
@@ -595,7 +595,7 @@ function proposePage(sid, session, p, opts) {
   const out = locked(f, queued, session, done => {
     change = pageChange(p, { sid, domains: [...session.domains, 'global'], vault: inVaultFolder(session.cwd), kept, queued, base });
     // A page the user closed, or a change that drops their words, waits for them whatever the setting.
-    const offer = consent(f, change.domain, 'page', change.key, change.lines, { offerOnly: change.waits });
+    const offer = consent(f, change.domain, 'page', change.key, change.lines, { offerOnly: change.waits, text: change.text });
     return offer ? { offer } : done(writePage(change, f.name));
   });
   const fields = queued ? { queued: queued.id } : { page: change.rel, text: change.text, base: change.base };

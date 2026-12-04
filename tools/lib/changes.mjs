@@ -50,11 +50,15 @@ export function undoneFrom(key, { said, pick }) {
 }
 
 // The change of this kind to this key the user undid, while every file it wrote still holds what the undo put back: a
-// change no words of the user's back would otherwise come back on the next run that finds the same thing.
-export function undoneAsLeft(kind, key) {
+// change no words of the user's back would otherwise come back on the next run that finds the same thing. Given text, only
+// an undone change that wrote that text counts, so a different change to the same page still goes through.
+export function undoneAsLeft(kind, key, text) {
   const rows = changeRows();
   const undone = undoneIds(rows);
-  return rows.findLast(r => undone.has(r.id) && r.kind === kind && r.key === key && r.files.every(f => readOrNull(vaultPath(...f.rel.split('/'))) === f.before))?.id ?? null;
+  const lf = s => String(s).replace(/\r\n/g, '\n');
+  return rows.findLast(r => undone.has(r.id) && r.kind === kind && r.key === key
+    && (text === undefined || r.files.some(f => f.after !== null && lf(f.after) === lf(text)))
+    && r.files.every(f => readOrNull(vaultPath(...f.rel.split('/'))) === f.before))?.id ?? null;
 }
 
 // The notes lint --fix moved away that the user moved back by undo, while each still holds what the undo put back, so
@@ -86,8 +90,9 @@ const SEEN = () => statePath('changes-seen.json');
 const landed = r => !r.files.length || r.files.some(f => readOrNull(vaultPath(...f.rel.split('/'))) !== f.before);
 export function unseenChanges() {
   const seen = String(readJsonSafe(SEEN())?.at ?? '');
-  // Files are named for the local day their rows were written, so none from before the day of seen holds an unseen row.
-  const rows = changeRows(Number.isNaN(Date.parse(seen)) ? '' : today(new Date(seen)));
+  // Files are named for the local day their rows were written, so none from well before the day of seen holds an unseen row.
+  // A clone in another timezone names its files for its own day, up to a day either side of the reader's.
+  const rows = changeRows(Number.isNaN(Date.parse(seen)) ? '' : today(new Date(Date.parse(seen) - 2 * 864e5)));
   const undone = undoneIds(rows);
   return rows.filter(r => !r.undoes && !undone.has(r.id) && String(r.at) > seen && landed(r));
 }
@@ -122,9 +127,13 @@ export function renderChanges() {
 }
 
 export const writeChanges = () => writeText(vaultPath('changes.md'), renderChanges());
+export const refreshChanges = waitMs => {
+  if (renderChanges() !== readOrNull(vaultPath('changes.md'))) changesLocked(writeChanges, waitMs);
+};
 
 // The user may change vault.local.json after a domain is added, such as by setting a mode, so a domain's undo takes out
-// just its entry while that still holds what the change wrote; null when it doesn't, or the file won't parse.
+// just its entry while that still holds what the change wrote, but for the domain's own mode, which goes with it; null
+// when it doesn't, or the file won't parse.
 function withoutDomain(f, name) {
   if (f.rel !== LOCAL_CONFIG || f.after === null) return null;
   let raw;
@@ -133,7 +142,8 @@ function withoutDomain(f, name) {
     raw = fs.readFileSync(f.abs, 'utf8');
     added = JSON.parse(f.after).domains?.[name];
     const entry = JSON.parse(raw.replace(/^﻿/, '')).domains?.[name];
-    if (added === undefined || JSON.stringify(entry) !== JSON.stringify(added)) return null;
+    const own = e => (e && typeof e === 'object' ? JSON.stringify({ ...e, autonomy: undefined, proposals: undefined }) : null);
+    if (added === undefined || own(entry) !== own(added)) return null;
   } catch {
     return null;
   }
@@ -151,6 +161,11 @@ export function undoChange(id, { sid, name }) {
     if (!row) refuse(`there's no change \`${id}\` in raw/changes/.`);
     if (undoneIds(rows).has(id)) refuse(`\`${id}\` is already undone.`);
     if (!row.files.length) refuse(`\`${id}\` records what upkeep found and changed nothing, so there's nothing to undo. Mark changes seen once the user has read it.`);
+    if (row.kind === 'domain') {
+      const dir = vaultPath('wiki', row.key);
+      const held = fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.md')).map(f => `wiki/${row.key}/${f.replace(/\\/g, '/')}`) : [];
+      if (held.length) refuse(`${row.key} holds ${held.sort().join(', ')}, which an undo would leave in no domain. Move or delete ${held.length === 1 ? 'it' : 'them'} first.`);
+    }
     const now = row.files.map(f => ({ ...f, abs: vaultPath(...f.rel.split('/')) }));
     for (const f of now) {
       if (readOrNull(f.abs) === f.after) continue;
