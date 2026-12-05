@@ -251,6 +251,13 @@ Every holdout run is paid, so the money budget is agreed with the user before th
 - **A/A run:** the holdout scored a second time on the baseline gives the noise the gate must beat, as its `gain` and `gain_hi`. If it is as big as the gains expected, the set grows before any climb.
 - **Recompute:** the headline recomputes from the per-task lines.
 
+**The audit on `fresh-a` search, 2026-12-05** (two plugin-on runs of the same try a quarter hour apart, one run each, Sonnet; the bench vault unchanged between them; $16.77):
+- **Ceiling:** `find` is 0.81, and covered tasks hit 38 of 40, so `find` doesn't start a climb on this set.
+- **Noise:** the second run against the first, graded by three graders and scored by `tools/bench.mjs`, gave `gain` −0.001 with its bound at −0.069 and `gain_hi` 0.067. A one-run try must gain about 7% of the points to pass the gate. Regrading the same answers moved a task's mean item score by 0.26 rms, against 0.21 between the two runs graded together, so most of that noise is the graders'; three graders cost about $2 a pass.
+- **Lift:** 0.10 of the points in the three-grader run (0.065 in the one-grader run), nearly all on post_training (0.18), with classic_gotcha 0.05 and practical 0.02. On search, the 42 `find` hits averaged 0.10 lift and the 9 misses −0.02, too few misses to settle the proxy check.
+- **Not run:** the broken-`search` mechanism check.
+- **Grading:** in 3 of 53 tasks a grader split a compound key item and gave more scores than items, twice in a row, which voided the score. The retry now quotes the refused reply's error, and `grade --dir` finishes a score's folder.
+
 **Ground truth out of reach.** The skill's audit says "an instruction not to look is not a defense" (`references/eval-audit.md:14`).
 - The splits, the cache and each score's answers and grades (`runs/<name>/`) live outside the vault folder, in `bench.privateDir`, which defaults to `~/.vault-bench/`.
 - `--protect` covers the scorer, which stays in the vault folder: `bench/`, `tools/bench.mjs` and `tools/lib/bench.mjs`. The find level runs the copy of `tools/bench.mjs` in the bench vault, which the try replaces, so a try that changes it would change its own score.

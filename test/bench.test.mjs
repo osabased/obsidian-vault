@@ -602,7 +602,9 @@ if (prompt.includes('Answer key, in order:')) {
   const id = /^Task (\\S+) \\(/m.exec(prompt)[1];
   const items = prompt.split('Answer key, in order:\\n')[1].split('\\n\\n')[0].split('\\n').length;
   const responses = [...prompt.matchAll(/--- Response (R\\d+) ---\\n([\\s\\S]*?)(?=\\n\\n---)/g)];
-  text = responses.map(([, label, r]) => JSON.stringify({ task: id, label, items: Array(items).fill(r.includes('GOOD') ? 1 : 0), outside_penalty: 0 })).join('\\n');
+  // FAKE_MISCOUNT gives one score too many until the prompt carries the refused reply's error.
+  const n = items + (process.env.FAKE_MISCOUNT && !prompt.includes('could not be read') ? 1 : 0);
+  text = responses.map(([, label, r]) => JSON.stringify({ task: id, label, items: Array(n).fill(r.includes('GOOD') ? 1 : 0), outside_penalty: 0 })).join('\\n');
 } else {
   kind = plugin ? 'on' : 'off';
   let good = false;
@@ -664,6 +666,25 @@ test('score --level answer runs the try from the bench vault, caches the off arm
   const changed = score();
   assert.deepEqual([changed.line.metrics.baseline, changed.calls('off')], [1, 6], 'a changed task answers again');
   assert.equal(bench.exists('.state/bench-score.lock'), false);
+});
+
+test('a grader reply it cannot read is asked again with the error, and grade --dir finishes grading a score folder', t => {
+  const { v, priv, env, holdout, score } = climbRig(t);
+  env.FAKE_MISCOUNT = '1';
+  const miscounted = score();
+  assert.equal(miscounted.line.valid, true, JSON.stringify(miscounted.line));
+  assert.equal(miscounted.calls('grade'), 6, 'each task graded again once');
+  delete env.FAKE_MISCOUNT;
+
+  const runs = path.join(priv, 'runs', 's');
+  const dir = path.join(runs, fs.readdirSync(runs).find(d => d.startsWith('holdout-')));
+  const file = path.join(dir, 'grade_g1.jsonl');
+  const rows = () => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+  fs.writeFileSync(file, rows().filter(r => r.task !== 'T2').map(r => `${JSON.stringify(r)}\n`).join(''));
+  const r = spawnSync(process.execPath, [v.at('bench', 'run.mjs'), 'grade', holdout, '--dir', dir, '--graders', '1', '--budget', '1'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(rows().filter(x => x.task === 'T2').length, 6, 'T2 graded for each of its six responses');
+  assert.equal(rows().length, 18);
 });
 
 test('score refuses a run it cannot keep within bounds before it calls anything', t => {

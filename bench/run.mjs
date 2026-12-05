@@ -20,7 +20,7 @@ const SUFFIX = 'Answer in under ~200 words or a short snippet. Give only the ans
 const PLUGIN_PARTS = ['.claude-plugin', path.join('.claude', 'skills'), 'agents', 'hooks', 'mcp', 'tools'];
 const USAGE = `usage:
   node bench/run.mjs answer <set> --vault <bench vault> [--marker <file>] [--arms on,off] [--runs 3] [--model sonnet] [--jobs 3] [--budget <usd>]
-  node bench/run.mjs grade <set> [--graders 3] [--model sonnet] [--jobs 3] [--budget <usd>]
+  node bench/run.mjs grade <set> [--dir <run folder>] [--graders 3] [--model sonnet] [--jobs 3] [--budget <usd>]
   node bench/run.mjs score <name> --split search|holdout|confirm --level find|answer --vault <bench vault>
       [--marker <file>] [--runs 3] [--graders 1] [--model sonnet] [--jobs 3] [--budget <usd>]
 score copies this checkout's plugin into the bench vault and prints one JSON line, the evaluator line autoresearch reads.`;
@@ -29,7 +29,7 @@ const die = (msg, code = 2) => { console.error(msg); process.exit(code); };
 const [cmd, setArg, ...rest] = process.argv.slice(2);
 const FLAGS = {
   answer: ['vault', 'marker', 'arms', 'runs', 'model', 'jobs', 'budget'],
-  grade: ['graders', 'model', 'jobs', 'budget'],
+  grade: ['dir', 'graders', 'model', 'jobs', 'budget'],
   score: ['split', 'level', 'vault', 'marker', 'runs', 'graders', 'model', 'jobs', 'budget'],
 };
 if (!Object.hasOwn(FLAGS, cmd ?? '') || !setArg) die(USAGE);
@@ -195,7 +195,7 @@ const gradePrompt = (rules, t) => [
   t.grader_notes ? `Grader notes: ${t.grader_notes}` : '',
   ...Object.entries(t.responses).map(([label, text]) => `--- Response ${label} ---\n${text}`),
   '---',
-  `Reply with exactly one JSON line per response label (${Object.keys(t.responses).join(', ')}), as Output says, and nothing else.`,
+  `Reply with exactly one JSON line per response label (${Object.keys(t.responses).join(', ')}), as Output says, and nothing else. Each line's \`items\` holds exactly ${t.answer_key.length} scores, one per numbered key item, even where an item has several parts.`,
 ].filter(Boolean).join('\n\n');
 
 function parseGrades(text, t) {
@@ -221,9 +221,14 @@ function gradeJobs(dir, set) {
     for (const t of blind.filter(x => !done.has(x.id))) {
       jobs.push(async () => {
         let rows;
+        let refused = '';
         for (let attempt = 1; !rows; attempt++) {
-          const res = await claude(gradePrompt(rules, t), { args });
-          try { rows = parseGrades(res.text, t); } catch (e) { if (attempt === 2) throw e; }
+          const res = await claude(`${gradePrompt(rules, t)}${refused}`, { args });
+          try { rows = parseGrades(res.text, t); } catch (e) {
+            if (attempt === 2) throw e;
+            // A grader that splits a compound key item repeats the split unless told what was wrong.
+            refused = `\n\nYour last reply could not be read: ${e.message}. Reply again with one score per numbered key item.`;
+          }
         }
         fs.appendFileSync(file, `${rows.map(r => JSON.stringify(r)).join('\n')}\n`);
         say(`g${g} ${t.id}`);
@@ -235,7 +240,8 @@ function gradeJobs(dir, set) {
 
 async function grade() {
   const set = loadSet(fs.existsSync(setArg) ? setArg : path.join(HERE, 'sets', `${setArg}.json`));
-  if (await pool(gradeJobs(path.join(HERE, 'runs', set.name), set))) process.exitCode = 1;
+  const dir = opt.dir ? path.resolve(opt.dir) : path.join(HERE, 'runs', set.name);
+  if (await pool(gradeJobs(dir, set))) process.exitCode = 1;
 }
 
 // Runs a node script of this checkout with the arguments; dies with its output if it fails.
