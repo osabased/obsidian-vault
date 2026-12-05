@@ -1,6 +1,6 @@
 # Quality checks borrowed from LihFolk Vault V2: design
 
-Status: the four parts were approved on 2026-12-03 (§8) and built by 2026-12-04. The lookup agent is committed; the TL;DRs, the facts check and the benchmark await the user's review, uncommitted. Each spec below describes what was built, and where it and the code differ, the code wins. §9 holds the decisions.
+Status: the four parts were approved on 2026-12-03 (§8) and built and committed by 2026-12-04. They stay inert in the user's vault until it has pages. Each spec below describes what was built, and where it and the code differ, the code wins. §9 holds the decisions.
 
 The user asked for four parts of LihFolk Vault V2 (github.com/lihfolk-cy/v2-vault), taking direct inspiration from it or copying it outright where its version works better. Its files were read from the local copy at `C:/Users/Lowle/OneDrive/Desktop/LIH.FOLK.VAULT.V2.FULL/LihFolk Vault V2/`. Below, "theirs" names their files relative to that folder, and `_tools/` means `LihFolk Vault V2/_tools/`.
 
