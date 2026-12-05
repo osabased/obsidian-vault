@@ -498,6 +498,9 @@ test('each typed prompt in a domain session repeats the lookup trigger, unless i
   assert.match(named, /glim\/strict-mode/);
   assert.ok(!named.includes('ask the `obsidian-vault:vault-lookup` agent'), 'pages to read take its place');
   assert.equal(said('<task-notification>a background task finished</task-notification>'), null, 'a prompt the user did not type');
+  assert.equal(said('/ingest raw/refs/numbers.md'), null, 'the vault upkeep skills write the vault rather than answer from it');
+  assert.equal(said('/obsidian-vault:lint'), null);
+  assert.match(said('/review the number check'), NUDGE, 'another command still gets it');
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-outside-'));
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
   assert.equal(v.hook('prompt', { session_id: sessionId(), cwd: outside, prompt: 'how do I check a number?' }), null, 'a folder no domain reaches');

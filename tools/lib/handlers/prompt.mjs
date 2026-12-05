@@ -37,10 +37,13 @@ function pointers(event, reach, pageNotes, said) {
   };
 }
 
+// /ingest and /lint write the vault, and their skills say what to read, so a lookup there only spends a subagent.
+const UPKEEP = /^\s*\/(?:[\w-]+:)?(?:ingest|lint)\b/;
+
 // Page pointers, where they fit, already say what to read, and two instructions would compete.
 function nudge(event, agent, reach, notes) {
   const lookup = agent.capabilities?.lookupAgent;
-  if (!lookup || event.typed === false) return '';
+  if (!lookup || event.typed === false || UPKEEP.test(String(event.text ?? ''))) return '';
   return guarded('lookup nudge', () => scopeTopics(reach.readable, notes).length > 0, false) ? lookupNudge(lookup) : '';
 }
 
