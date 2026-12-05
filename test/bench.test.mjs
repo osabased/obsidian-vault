@@ -142,6 +142,7 @@ test('score --level find hits a task when its top results hold every exact item,
   const none = empty.run('bench.mjs', ['score', 's', '--level', 'find']);
   assert.equal(none.code, 0, none.stderr);
   assert.deepEqual(lastLine(none.stdout), { valid: true, score: 0, metrics: { tasks: 3, tokens: 0, find_recent: 0, find_gotcha: 0 } });
+  assert.match(none.stderr, /search found no note for any task/);
 
   const v = setup(t, { set });
   v.write('wiki/glim/code/upload-limits.md', page({ kind: 'concept', body: ['Uploads cap at 25 MB per file.'] }));
@@ -154,6 +155,7 @@ test('score --level find hits a task when its top results hold every exact item,
   assert.equal(out.score, 0.67);
   assert.deepEqual([out.metrics.tasks, out.metrics.find_recent, out.metrics.find_gotcha], [3, 0.5, 1]);
   assert.ok(out.metrics.tokens > 0);
+  assert.doesNotMatch(r.stderr, /search found no note/);
   assert.match(r.stdout, /^hit {2}F1 glim\/upload-limits/m);
 
   const shuffled = lastLine(v.run('bench.mjs', ['score', 's', '--level', 'find', '--shuffle-keys']).stdout);

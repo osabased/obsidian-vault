@@ -700,6 +700,8 @@ function main(argv) {
     const limit = values.limit === undefined ? 3 : Number(values.limit);
     if (!Number.isInteger(limit) || limit < 1) throw new UsageError('--limit is a whole number above 0.');
     const { rows, ...result } = scoreFind(set, { limit, shuffleKeys: values['shuffle-keys'] });
+    // Run from the wrong checkout, the find level searches a wiki without the set's notes and scores a quiet 0.
+    if (rows?.length && rows.every(r => !r.notes.length)) console.error(`search found no note for any task in ${vaultPath('wiki')}; the find level searches the wiki beside the tools/ it runs from, which bench/run.mjs --vault sets.`);
     const detail = values.verbose && rows ? rows.map(r => `${r.hit ? 'hit ' : 'miss'} ${r.id} ${r.notes.join(', ')}`) : [];
     return [...detail, JSON.stringify(result)].join('\n');
   }
