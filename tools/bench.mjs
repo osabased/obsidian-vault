@@ -93,43 +93,327 @@ function answers(dir) {
   return Object.fromEntries(files.map(f => [f.slice(0, -5), readJson(path.join(dir, f))]));
 }
 
-// Words and forms that tell a grader which arm wrote an answer. Each is removed, and what it removed is recorded.
-function strippers() {
-  const domains = ['global', ...Object.keys(config().domains ?? {})].map(escapeRegExp);
+// Words and forms that tell a grader which arm wrote an answer. Each is removed, and what it removed is recorded. The
+// answers come from a bench copy of the vault, whose domains and slugs the runs folder's names.json names.
+// The bare form wants § before each number, so "§3 and 500 requests" keeps its 500.
+const NUMS = before => String.raw`\d+(?:[ \t]*(?:,|and)[ \t]*${before}\d+)*`;
+
+// Rules with a third element rewrite rather than remove; strip applies them outside code spans, and in a fence to a
+// comment's text alone, links apart.
+function strippers(names = {}) {
+  const strings = x => (Array.isArray(x) ? x.filter(s => typeof s === 'string') : []);
+  const slugs = strings(names.slugs);
+  const domains = [...new Set(['global', ...Object.keys(config().domains ?? {}), ...strings(names.domains)])].map(escapeRegExp);
+  const alt = xs => xs.map(escapeRegExp).join('|') || '(?!)';
+  const hyphened = slugs.filter(x => x.includes('-'));
+  const note = new RegExp(`^(?:(?:wiki|raw|derived)/|(?:${domains.join('|')})/|(?:${alt(slugs)})$)`);
   return [
+    ['section', new RegExp(String.raw`[ \t]*\((?:section|item|§)[ \t]?${NUMS('')}\)|§[ \t]?${NUMS('§[ \\t]?')}`, 'gi')],
     ['tool call', /\bmcp__[\w-]+/g],
-    ['link', /!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, shown) => shown ?? target.split('/').at(-1)],
-    ['path', /(?<![\w/])(?:wiki|raw|derived)\/[^\s)\]`'"]+/g],
-    ['note key', new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_/])(?:${domains.join('|')})/${SLUG.source}(?![\\p{L}\\p{N}\\p{M}_/])`, 'gu')],
-    ['tool name', /`(?:propose|keep|autonomy|domain|pick|log|undo|search|status)`(?: tool)?/g],
-    ['notes phrase', /\b(?:according to|per|from|in) (?:my|the|your) (?:notes|vault|knowledge base)\b,?/gi],
+    // A link to a note or a vault file goes, unless it shows words of its own; any other shows its page's name.
+    ['link', /!?\[\[([^\]|\0]+)(?:\|([^\]\0]+))?\]\]/g, (_, target, shown) => shown ?? (note.test(target.split('#')[0]) ? GAP : target.split('/').at(-1))],
+    ['path', /(?<![A-Za-z0-9/\\])(?:wiki|raw|derived)[/\\][^\s)\]`'"*~<>\0]*[^\s)\]`'"*~<>\0.,;:!?_]/g],
+    // With or without the topic folder that holds the note, or a topic folder and a known slug of two words or more. A
+    // slug of one word counts only when the vault has it, so a pair such as global/local or inventory/cache stays. A
+    // file's extension, a host or a folder before it makes it a path.
+    ['note key', new RegExp(`(?<![\\p{L}\\p{N}\\p{M}/.:\\\\])(?:(?:${domains.join('|')})/(?:${SLUG.source}/)?(?:${alt(slugs)}|${SLUG.source.replace(/\*$/, '+')})(?:\\.md)?|${SLUG.source}/(?:${alt(hyphened)}))(?![\\p{L}\\p{N}\\p{M}/-]|\\.[\\p{L}\\p{N}])`, 'gu')],
+    // A slug with no domain, in backticks or three words long: a two-word one such as session-lock is a word of its own.
+    ['slug', new RegExp(`\`(?:${alt(hyphened)})\`|(?<![\\w/-])(?:${alt(hyphened.filter(x => x.split('-').length >= 3))})(?![\\w-])`, 'g')],
+    // Names that are also common words in code count only as a tool.
+    ['tool name', /`(?:propose|autonomy)`(?: tools?\b)?|`(?:keep|domain|pick|log|undo|search|status)` tools?\b/g],
+    ['notes phrase', /\b(?:according to|per|from|in) (?:my|the|your) (?:notes|vault|knowledge base)(?:['’]s(?: notes?)?)?\b,?/gi],
     ['plugin name', /\bobsidian[- ]vault\b/gi],
     ['lookup agent', /\bvault-lookup\b/gi],
-    // A noun stands in for these, so a sentence that leans on one still reads.
-    ['vault', /\b([Vv])ault(s?)\b/g, (_, v, s) => `${v === 'V' ? 'S' : 's'}ource${s}`],
-    ['plugin', /\b([Pp])lugin(s?)\b/g, (_, p, s) => `${p === 'P' ? 'T' : 't'}ool${s}`],
+    // A noun stands in for these, so a sentence that leans on one still reads; a name a colon joins to a word is a call.
+    ['vault', /\b([Vv])ault(s?)\b(?!:\w)/g, (_, v, s) => `${v === 'V' ? 'S' : 's'}ource${s}`],
+    ['plugin', /\b([Pp])lugin(s?)\b(?!:\w)/g, (_, p, s) => `${p === 'P' ? 'T' : 't'}ool${s}`],
   ];
 }
 
 // What a removal leaves: the spaces around it close up to one, and to none before punctuation, at a line's end or at
 // its start, where the line keeps its indentation. Text away from a removal, code included, is left as it was.
 const GAP = '\0';
-const closeGaps = s => s.replace(/([ \t]*)\0+([ \t]*)/g, (m, before, after, at, all) => {
+const closeGaps = s => s.replace(/([ \t]*)\0(?:[ \t]*\0)*([ \t]*)/g, (m, before, after, at, all) => {
   if (at === 0 || all[at - 1] === '\n') return before;
   const next = all[at + m.length] ?? '';
-  return next === '' || /[.,;:)\n]/.test(next) ? '' : before || after ? ' ' : '';
+  return next === '' || /[.,;:!?)\]\n]/.test(next) ? '' : before || after ? ' ' : '';
 });
+// A code span, emphasis, strike or quote a removal emptied, outside code; strip applies it twice, for one inside
+// another. Backticks beside a word close or open a span of their own.
+const EMPTIED = /(?<![`\w])`+\0[\0 \t]*`+(?![`\w])|\*\*\0[\0 \t]*\*\*|__\0[\0 \t]*__|~~\0[\0 \t]*~~|\*\0[\0 \t]*\*|_\0[\0 \t]*_|"\0[\0 \t]*"|“\0[\0 \t]*”|‘\0[\0 \t]*’|'\0[\0 \t]*'/g;
 
+// A code span: a run of backticks, then text up to a run of the same length.
+const CODE = String.raw`(?<!\x60)(\x60+)(?!\x60)[^\n]*?(?<!\x60)\1(?!\x60)`;
+const HAS_CODE = new RegExp(CODE);
+function outsideCode(s, f) {
+  let out = '';
+  let at = 0;
+  for (const m of s.matchAll(new RegExp(CODE, 'g'))) {
+    out += f(s.slice(at, m.index)) + m[0];
+    at = m.index + m[0].length;
+  }
+  return out + f(s.slice(at));
+}
+
+// Talk of how an answer was made: the agent that looked it up, an answer from memory, a trust label and its value,
+// narration of the lookup and of the wait for one running in the background. The words around such a tell still say
+// which arm wrote it, so the clause holding one goes whole, unless what is left once the tells are gone holds code, or,
+// for a clause that doesn't narrate, a number; then it stays with the tells alone removed. "The notes say" isn't here: it introduces a fact as often as it describes the
+// lookup, and the vault rule renames it. These run on a line whose code is masked (see mask), so none matches in code,
+// and a masked span shaped like an agent's name opens the first form.
+const NARRATION = /\b(?:let me|let['’]s|I['’]ll|I will|I['’]m (?:going|about) to|I (?:need|want) to|I should)[ \t]+(?:(?:first|quickly|just|now|also|briefly)[ \t]+)*(?:(?:start|begin) by[ \t]+)?(?:double[- ])?(?:check|search|look|consult|query|read|verify)(?:ing)?\b(?:[ \t]+that\b)?|\blet(?: me|['’]s)[ \t]+(?:(?:first|quickly|just|now|also)[ \t]+)*(?:see|find|pull up|open|grep|fetch|get)\b|\bI['’]m[ \t]+(?:(?:first|quickly|just|now|also)[ \t]+)*(?:double[- ])?(?:checking|searching|looking|consulting|querying|reading|verifying)\b|(?<!\b(?:not|never)\b[^.;:]{0,20})\bI(?:['’]ve|[ \t]+have)?[ \t]+(?:(?:first|also|just|then)[ \t]+)?(?:double[- ])?(?:checked|searched|looked[ \t]+(?:up|at|through|in|(?:it|this|that)[ \t]+up)|consulted|queried|asked[ \t]+(?:the|my|your)[ \t]+(?:vault|notes|knowledge[ \t]+base))\b|\bI[ \t]+found[ \t]+(?:[\w-]+[ \t]+){0,2}notes?\b|\b(?:checking|searching|consulting|querying|asking)[ \t]+(?:the|my|your)[ \t]+(?:vault|notes|knowledge base)\b|\bI(?:['’]ll|[ \t]+will)[ \t]+\w+\b[^.;:]{0,40}?\b(?:once|when|after|until)[ \t]+(?:it|that|the[ \t]+(?:lookup|agent|search)|its[ \t]+(?:result|answer|reply))[ \t]+(?:comes?[ \t]+back|finishes|completes|reports|arrives|replies|is[ \t]+done|returns(?=[ \t]*(?:[.;!]|$)))\b|(?<![A-Za-z,;][ \t]*)\b(?:it['’]s|the[ \t]+(?:lookup|agent|search)[ \t]+is)[ \t]+still[ \t]+running\b|(?<![A-Za-z,;][ \t]*)\bits[ \t]+(?:result|answer|reply)[ \t]+(?:hasn['’]t|has[ \t]+not)[ \t]+(?:arrived|come[ \t]+back|returned|finished)[ \t]+yet\b|\bI(?:['’]ll|[ \t]+will)[ \t]+wait[ \t]+(?:for|on)[ \t]+(?:it|its|the[ \t]+(?:lookup|agent|search|result))\b|\b(?:I['’]m|am)[ \t]+(?:still[ \t]+)?waiting[ \t]+(?:for|on)[ \t]+(?:it|its|the[ \t]+(?:lookup|agent|search|result))\b|\bI[ \t]+(?:(?:don['’]t|do[ \t]+not)[ \t]+have|have[ \t]+no)[ \t]+(?:(?:an?|the|your|its|any)[ \t]+)?(?:answer|results?|reply)[ \t]+(?:from[ \t]+it[ \t]+)?yet\b|\bI[ \t]+(?:can['’]t|cannot)[ \t]+give[ \t]+you[ \t]+(?:an?|the|its|my)[ \t]+answer[ \t]+yet\b/i;
+// The agent form's word between a span and "agent" names the agent, so a word that relates the two, as in "of agent 3",
+// isn't one.
+const PROCESS = new RegExp(`[\\uF000-\\uF8FF](?:-style)?(?: (?!(?:of|per|for|to|in|on|by|with|from|each|every|and|or|the|a|an)\\b)\\w+)? agents?\\b|(?<![A-Za-z0-9])(?:sub-?agents?|(?:\\w+-)*(?:lookup|research|vault) agents?|(?:vault|source) lookup|(?<!\\b(?:read|released|freed|loaded|unloaded|removed|evicted|cleared|purged|fetched|dropped|deleted|collected|streamed|erased|flushed) )from memory|my training|trust labels?(?:[ \\t]*:[ \\t]*[A-Za-z][\\w-]*(?:[ \\t]*(?:,|and|or)[ \\t]*[A-Za-z][\\w-]*)*)?)(?![A-Za-z0-9])|${NARRATION.source}`, 'gi');
+// A model's name is a word too, so it tells only in a sentence that also says agent, lookup, effort or model, and takes
+// with it a version, the agent it names and the effort it ran at. A masked span holding one counts as one.
+const MODEL = /(?<![\w-])(?:haiku|sonnet|opus|[\uF800-\uF8FF])(?:[ \t]+\d(?:\.\d)?(?![\d.]))?(?:[ \t]+(?:[\w-]+[ \t]+)?agents?\b)?(?:[ \t]+at[ \t]+\w+[ \t]+effort\b)?(?![\w-])/gi;
+const MODEL_NEAR = /\b(?:agents?|lookups?|effort|model)\b/i;
+// An API name in plain prose doesn't count: answers are full of them, process talk included.
+const FACT = new RegExp(`${CODE}|\\d`);
+// What opens a clause that leans on the one before it, so it reads as a fragment once that one goes.
+const LEANS = /^(?:since|because|as|so|which|who|using|via|while|to|for|and|but|then)\b/i;
+// A clause of its own after a semicolon, after a comma when a conjunction opens it, before a conjunction that opens
+// narration, or before one that follows a lookup told in the past tense, which goes on to what it found.
+const CLAUSE = new RegExp(String.raw`(?<=;)[ \t]+|(?<=,)[ \t]+(?=(?:and|but|so|because)\b)|[ \t]+(?=(?:and|but|so|then)[ \t]+(?:${NARRATION.source}))|(?<=\bI(?:['’]ve|[ \t]+have)?[ \t]+(?:\w+[ \t]+)?(?:double[- ])?(?:checked|searched|looked|consulted|queried|asked)\b[^.;,]*)[ \t]+(?=(?:and|but|so)[ \t])`, 'gi');
+// A clause's lead-in: a few words before a comma, unless they narrate, when what follows is what they look up, or any
+// length before a colon or a dash.
+const LEAD_COMMA = /^((?:[^\s()]+[ \t]+){0,5}?[^\s()]+,)[ \t]+/;
+const LEAD_COLON = /^((?:[^:—–()]|:(?![ \t]))*?(?::|[ \t][—–-]))[ \t]+/;
+const leadIn = c => {
+  const m = LEAD_COMMA.exec(c);
+  return m && !NARRATION.test(m[1]) ? m : LEAD_COLON.exec(c);
+};
+const OPENER = /^(?:(?:and|but|so|because)[ \t]+)?(?:(?:found|saw|confirmed|learned)[ \t]+(?:that[ \t]+)?)?/;
+const TRAIL = /(?:[ \t]*[;,:]|[ \t]+[—–-])$/;
+// The first word of what's kept, capitalized when a clause before it went: only a common word, so a name keeps its case.
+const OPENING = /^(?:a|an|the|it|its|this|that|these|those|there|they|you|your|each|every|all|both|no|some|any|most|in|on|at|for|to|by|with|from|if|when|while|use|call|set|avoid|keep|add|make|wrap|put|run|do|don['’]t|never|always|prefer|pass|store|create|check|is|are|only|also|my|our|we|so|then|see|note|try|ask|tell|treat|let|here|what|how|why|which|where|one|none|nothing|everything|can|could|will|would|should|may|might|must|not|but|and|or|however|after|before|since|because|as|once|unless|instead|without|first|next|start|open|read|test|install|enable|give|get|send|remove|replace|return|change|confirm|verify|expect|remember)(?=[ \t])/;
+// A stop, then any closing emphasis, quote or bracket.
+const SENTENCE_END = /((?<=[.!?][*_"'”’)\]]*)(?<!\b(?:e\.g|i\.e|vs)\.[*_"'”’)\]]*)[ \t]+)/;
+const LEAD = String.raw`^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)]|#{1,6})(?=[ \t]|$))?[ \t]*`;
+const BULLET = new RegExp(LEAD);
+// A bold label opening a line stays with the line's bullet while its sentences are judged.
+const LABEL = /^\*\*[^*()\n]+(?::\*\*|\*\*:)[ \t]*/;
+// What a line holds after its bullet once its words are gone: a label, punctuation, a table's pipes, an empty code span.
+// A bold label without a colon counts only when it holds no number or code, so **42** stays.
+const LEFTOVER = /^[ \t]*(?:\*\*[^*\n]*:\*\*|\*\*[^*\n]*\*\*:|\*\*[^*\n\d`]*\*\*|[*_]?\p{L}[\p{L} \t]{0,30}:[*_]?)?(?:[\s\p{P}|]|``)*$/u;
+// A removal that opened a line and the separator after it, as a key that labelled a bullet leaves.
+const KEY_SEPARATOR = new RegExp(String.raw`(${LEAD})\0[\0 \t]*[:—–-](?=[ \t]|$)[ \t]*`);
+// Brackets a removal emptied, with a word that pointed into them, and separators a removal left at a bracket's start.
+const EMPTY_BRACKET = /[ \t]*[([](?:(?:see(?:[ \t]+also)?|per|cf\.?|from|in|via|by|at|according[ \t]+to)[ \t]+)?[ \t,;]*\0[\0 \t,;]*[)\]]/gi;
+const OPEN_BRACKET = /([([])\0[\0 \t,;]*/g;
+// A backtick fence's info string holds no backtick, so a line such as ```x``` is inline code; only a bare fence closes.
+const FENCE = /^[ \t]*(`{3,}(?!.*`)|~{3,})[ \t]*([\w+#.-]*)/;
+const CLOSE = /^[ \t]*(`{3,}|~{3,})[ \t]*$/;
+
+// Each code span of a line, and each private-use character already there, becomes one private-use character while the
+// line is split and judged, so no split falls in code and no tell matches there. A span shaped like an agent's name,
+// hyphenated words, and one holding a model's name get ranges of their own. A line with more spans than a range holds
+// is left as it is.
+const RANGES = [[0xE000, 0xF000], [0xF000, 0xF800], [0xF800, 0xF900]];
+const AGENT_SPAN = /^`\w+-[\w-]+`$/;
+const MODEL_SPAN = /^`(?:haiku|sonnet|opus)(?:[ -]?\d(?:\.\d)?)?`$/i;
+function mask(line) {
+  const spans = new Map();
+  const next = RANGES.map(([from]) => from);
+  let full = false;
+  const masked = line.replace(new RegExp(`${CODE}|[\\uE000-\\uF8FF]`, 'g'), m => {
+    const range = MODEL_SPAN.test(m) ? 2 : AGENT_SPAN.test(m) ? 1 : 0;
+    if (next[range] === RANGES[range][1]) {
+      full = true;
+      return m;
+    }
+    const c = String.fromCharCode(next[range]++);
+    spans.set(c, m);
+    return c;
+  });
+  return full ? null : [masked, s => s.replace(/[\uE000-\uF8FF]/g, c => spans.get(c) ?? c)];
+}
+
+function dropProcess(line, rules, removed) {
+  const masking = mask(line);
+  if (!masking) return line;
+  const [masked, unmask] = masking;
+  const note = (kind, s) => removed.push(`${kind}: ${unmask(s).replace(/\0/g, '').trim()}`);
+  const tells = near => (near ? [PROCESS, MODEL] : [PROCESS]);
+  const told = (s, near) => tells(near).some(rx => s.search(rx) >= 0);
+  const untell = (s, near, log = true) => tells(near).reduce((out, rx) => out.replace(rx, m => {
+    if (log) note('process', m);
+    return GAP;
+  }), s);
+  // What a clause says once every tell is gone, the strippers' included.
+  const left = (s, near) => rules.reduce((out, [, rx, to]) => (to ? out : out.replace(rx, GAP)), unmask(untell(s, near, false))).replace(/(`+)\0[\0 \t]*\1/g, '').replace(/\0/g, '');
+  const fact = (s, near) => FACT.test(left(s, near));
+  const cut = (s, kind, near = MODEL_NEAR.test(s)) => {
+    if (!told(s, near)) return s;
+    const [, body, end] = /^([\s\S]*?)([.!?]*)$/.exec(s);
+    // No split falls inside a tell.
+    const runs = tells(near).flatMap(rx => [...body.matchAll(rx)].map(m => [m.index, m.index + m[0].length]));
+    const free = at => !runs.some(([a, b]) => a < at && at < b);
+    // A clause's lead-ins are judged apart, so a fact that shares a sentence with process talk stays; an aside's only
+    // when what follows holds a fact, since its commas more often list than lead in.
+    let parts = [];
+    const add = (text, at) => {
+      for (let m; (m = leadIn(text)) && free(at + m[1].length) && (kind === 'sentence' || fact(text.slice(m[0].length), near));) {
+        parts.push({ text: m[1], lead: true });
+        text = text.slice(m[0].length);
+        at += m[0].length;
+      }
+      parts.push({ text });
+    };
+    let from = 0;
+    for (const m of body.matchAll(CLAUSE)) {
+      if (!free(m.index) || !free(m.index + m[0].length)) continue;
+      add(body.slice(from, m.index), from);
+      from = m.index + m[0].length;
+    }
+    add(body.slice(from), from);
+    if (!parts.some(p => told(p.text, near))) parts = [{ text: body }];
+    const drop = parts.map(p => told(p.text, near) && (NARRATION.test(p.text) ? !HAS_CODE.test(left(p.text, near)) : !fact(p.text, near)));
+    // A lead-in is kept alone only when it holds a fact, and what follows one that went only when it stands on its own or
+    // holds one; otherwise either is a fragment of the process talk.
+    // A lead-in that went between two kept parts, as in "The cap, from memory, is 5.", joins them.
+    parts.forEach((p, i) => {
+      if (p.lead && /[ \t]/.test(p.text) && !drop[i] && drop[i + 1] && parts[i + 1].lead && parts[i + 1].text.endsWith(',') && parts[i + 2] && !drop[i + 2]) p.text = p.text.replace(/,$/, '');
+      else if (p.lead && drop[i] !== drop[i + 1] && (drop[i] ? LEANS.test(parts[i + 1].text) && !fact(parts[i + 1].text, near) : !fact(p.text, near))) drop[i] = drop[i + 1] = true;
+    });
+    if (drop.every(Boolean)) {
+      note(`process ${kind}`, s);
+      return GAP;
+    }
+    parts.forEach((p, i) => drop[i] && note(`process ${kind}`, p.text));
+    // A clause that followed a dropped one loses the conjunction that tied it there, and when the last clause went, the
+    // kept ones end on no separator.
+    const out = parts.flatMap((p, i) => (drop[i] ? [] : [untell(drop[i - 1] ? p.text.replace(OPENER, '') : p.text, near)])).join(' ');
+    const ended = drop.at(-1) ? out.replace(TRAIL, '') : out;
+    return (drop[0] && kind === 'sentence' ? ended.replace(OPENING, w => w[0].toUpperCase() + w.slice(1)) : ended) + end;
+  };
+  // An aside is judged by the sentence around it, since it has none of its own.
+  const prose = (text, near) => text
+    .replace(/\([^()\n]*\)/g, (p, at, all) => {
+      const inner = cut(p.slice(1, -1), 'aside', near ?? MODEL_NEAR.test(all.slice(0, at).split(SENTENCE_END).at(-1) + all.slice(at).split(SENTENCE_END)[0]));
+      return inner === GAP ? GAP : `(${inner})`;
+    })
+    .split(SENTENCE_END)
+    .map((s, i) => (i % 2 ? s : cut(s, 'sentence', near)))
+    .join('');
+  const [bullet] = BULLET.exec(masked);
+  // A label that tells loses its tells, and goes when nothing else is left of it.
+  let label = LABEL.exec(masked.slice(bullet.length))?.[0] ?? '';
+  const rest = masked.slice(bullet.length + label.length);
+  const relabel = told(label, MODEL_NEAR.test(label));
+  if (relabel) {
+    note('process label', label);
+    label = untell(label, MODEL_NEAR.test(label), false);
+    if (!/\p{L}/u.test(label)) label = '';
+  }
+  // A table row's cells are judged one by one, a model's name by the whole row; a row whose first cell went goes.
+  const cells = rest.startsWith('|') && rest.split('|').map(c => c.replace(/^([ \t]*)(.*?)([ \t]*)$/, (_, a, t, z) => a + prose(t, MODEL_NEAR.test(rest)) + z));
+  if (cells && cells[1]?.trim() === GAP) {
+    note('process row', rest);
+    return GAP;
+  }
+  const kept = cells ? cells.join('|') : prose(rest);
+  if (kept === rest && !relabel) return line;
+  return unmask(bullet + label + (relabel && !label ? kept.replace(OPENING, w => w[0].toUpperCase() + w.slice(1)) : kept));
+}
+
+// Where a comment opens in a fence's line, by the fence's language: a text or markdown fence is prose throughout, and in
+// a fence of no known language a comment is a marker and a space after it, as a flag such as --vault or an #include
+// has none.
+const COMMENTS = [
+  ['--', /^(?:lua|luau|sql|haskell|hs|elm|ada)$/],
+  ['//', /^(?:js|jsx|mjs|cjs|ts|tsx|javascript|typescript|c|h|cpp|c\+\+|cc|cs|csharp|java|go|rust|rs|swift|kotlin|kt|scala|dart|php|jsonc|zig)$/],
+  ['#', /^(?:sh|bash|zsh|fish|shell|console|python|py|ruby|rb|perl|pl|r|yaml|yml|toml|ini|conf|make|makefile|dockerfile|powershell|ps1|pwsh|elixir|ex|julia|jl)$/],
+];
+const PROSE = /^(?:text|txt|plain|plaintext|markdown|md)$/;
+function commentAt(line, lang) {
+  if (PROSE.test(lang)) return 0;
+  const known = COMMENTS.filter(([, rx]) => rx.test(lang)).map(([mark]) => mark);
+  const marks = known.length ? known : COMMENTS.map(([mark]) => `${mark} `);
+  const start = /^[ \t]*/.exec(line)[0].length;
+  if (marks.some(mark => line.startsWith(mark, start))) return 0;
+  let quote = null;
+  for (let i = start; i < line.length; i++) {
+    const c = line[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+    } else if (`"'\``.includes(c)) quote = c;
+    else if (/[ \t]/.test(line[i - 1]) && marks.some(mark => line.startsWith(mark, i))) return i;
+  }
+  return -1;
+}
+
+// Line by line: code in a fence keeps its sentences, and a rule that rewrites touches only its comments, where a vault
+// is a word, and never its links, whose brackets code uses for its own ends. A prose line left with nothing to read
+// goes, as does a label whose list went, and the blank lines around them close up.
 function strip(text, rules = strippers()) {
   const removed = [];
-  let out = String(text ?? '');
-  for (const [name, rx, to = GAP] of rules) {
-    out = out.replace(rx, (...m) => {
-      removed.push(`${name}: ${m[0]}`);
-      return typeof to === 'function' ? to(...m) : to;
-    });
+  const sub = (s, [name, rx, to = GAP]) => s.replace(rx, (...m) => {
+    removed.push(`${name}: ${m[0].replace(/\0/g, '')}`);
+    return typeof to === 'function' ? to(...m) : to;
+  });
+  const apply = (s, lang) => {
+    const out = rules.reduce((t, rule) => {
+      if (!rule[2]) return sub(t, rule);
+      if (lang === undefined) return outsideCode(t, u => sub(u, rule));
+      const at = rule[0] === 'link' ? -1 : commentAt(t, lang);
+      return at < 0 ? t : t.slice(0, at) + outsideCode(t.slice(at), u => sub(u, rule));
+    }, s);
+    return lang === undefined ? out.replace(EMPTIED, GAP).replace(EMPTIED, GAP) : out;
+  };
+  const alone = l => /\p{L}/u.test(l) && LEFTOVER.test(l.slice(BULLET.exec(l)[0].length));
+  // A label, a heading or a line of bold text, which a list or a section below it can belong to.
+  const label = l => /^[ \t]*#{1,6}[ \t]/.test(l) || (alone(l) && /(?::(?:\*\*|[*_])?|\*\*:|^[ \t]*\*\*[^*\n]+\*\*)[ \t]*$/.test(l));
+  let fence = null;
+  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n').map(line => {
+    if (fence) {
+      const { mark, lang } = fence;
+      const f = CLOSE.exec(line);
+      if (f && f[1][0] === mark[0] && f[1].length >= mark.length) fence = null;
+      return closeGaps(apply(line, lang));
+    }
+    const f = FENCE.exec(line);
+    if (f) {
+      fence = { mark: f[1], lang: f[2].toLowerCase() };
+      return line;
+    }
+    const out = closeGaps(outsideCode(apply(dropProcess(line, rules, removed)), t => t.replace(EMPTY_BRACKET, GAP).replace(EMPTY_BRACKET, GAP).replace(EMPTIED, GAP).replace(OPEN_BRACKET, '$1')).replace(KEY_SEPARATOR, '$1'));
+    if (out === line) return out;
+    // A label or bold text that was the whole line, asides and section marks apart, stays: a label whatever its aside
+    // held, bold text only when what went was section marks.
+    const bullet = BULLET.exec(line)[0].trimEnd();
+    const residue = out.startsWith(bullet) ? out.slice(bullet.length) : out;
+    const marks = (line.match(/\([^()\n]*\)/g) ?? []).every(a => /^\((?:section|item|§)/i.test(a));
+    const kept = /\p{L}/u.test(residue) && alone(line.replace(/[ \t]*\([^()\n]*\)|§[ \t]?\d+/g, '')) && (marks || /(?::(?:\*\*|[*_])?|\*\*:)[ \t]*$/.test(residue));
+    return LEFTOVER.test(residue) && !kept ? null : out;
+  });
+  lines.forEach((l, i) => {
+    if (l === null || !label(l)) return;
+    let j = i + 1;
+    while (lines[j]?.trim() === '') j++;
+    if (lines[j] !== null) return;
+    while (lines[j] === null) j++;
+    // A list or a code block that goes on after a blank line still has its label.
+    let k = j;
+    while (lines[k]?.trim() === '') k++;
+    if (!lines[j]?.trim() && !/^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]|`{3}|~{3})/.test(lines[k] ?? '')) {
+      removed.push(`label: ${l.trim()}`);
+      lines[i] = null;
+    }
+  });
+  const kept = [];
+  let gone = false;
+  for (const l of lines) {
+    if (l === null) gone = true;
+    else if (!(gone && !l.trim() && !kept.at(-1)?.trim())) {
+      if (l.trim()) gone = false;
+      kept.push(l);
+    }
   }
-  return { text: removed.length ? closeGaps(out) : out, removed };
+  while (gone && kept.length && !kept.at(-1).trim()) kept.pop();
+  return { text: kept.join('\n'), removed };
 }
 
 const gradeFiles = dir => (fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^grade_[\w-]+\.jsonl$/.test(f)).sort() : []);
@@ -141,7 +425,8 @@ function blind(set, dir) {
   const runs = Object.keys(ans);
   if (!runs.length) throw new UsageError(`no answers in ${dir}`);
   const rand = rng(`vault-${set.name}`);
-  const rules = strippers();
+  const names = path.join(dir, 'names.json');
+  const rules = strippers(readJson(names, {}) ?? {});
   const items = [];
   const key = {};
   const flags = {};
@@ -165,7 +450,7 @@ function blind(set, dir) {
   writeJson(path.join(dir, '_key.json'), key);
   writeJson(path.join(dir, '_flags.json'), flags);
   const flagged = Object.values(flags).reduce((s, f) => s + Object.keys(f).length, 0);
-  return `${items.length} tasks, ${runs.length} runs blinded to ${dir}${flagged ? `; ${flagged} responses had words stripped, listed in _flags.json for a person to look over before grading` : ''}`;
+  return `${items.length} tasks, ${runs.length} runs blinded to ${dir}${flagged ? `; ${flagged} responses had words stripped, listed in _flags.json for a person to look over before grading` : ''}${fs.existsSync(names) ? '' : '; no names.json, so note keys of domains this vault lacks, one-word note keys and bare slugs were left in'}`;
 }
 
 // A task's score from one grader's items: the exact items graded by their regex, points x mean, less the outside

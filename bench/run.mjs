@@ -5,13 +5,15 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { readTurn } from './turn.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
 // The name claude gives the plugin loaded with --plugin-dir.
 const INLINE = 'obsidian-vault@inline';
 const ISOLATE = ['--setting-sources', 'project,local', '--disable-slash-commands'];
-const LENGTH = 'Answer in under ~200 words or a short snippet.';
+// Both arms are asked for the answer alone, so neither says where it came from: graders mustn't tell the arms apart.
+const SUFFIX = 'Answer in under ~200 words or a short snippet. Give only the answer itself, not where it came from or how you found it.';
 const USAGE = `usage:
   node bench/run.mjs answer <set> --vault <bench vault> [--marker <file>] [--arms on,off] [--runs 3] [--model sonnet] [--jobs 3] [--budget <usd>]
   node bench/run.mjs grade <set> [--graders 3] [--model sonnet] [--jobs 3] [--budget <usd>]`;
@@ -53,7 +55,7 @@ function claude(prompt, { args, marker }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-bench-'));
   if (marker) fs.writeFileSync(path.join(dir, marker), marker.endsWith('.json') ? '{}' : '');
   return new Promise((resolve, reject) => {
-    const child = spawn('claude', ['-p', '--output-format', 'json', '--model', opt.model ?? 'sonnet', ...args], { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn('claude', ['-p', '--output-format', 'stream-json', '--verbose', '--model', opt.model ?? 'sonnet', ...args], { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let out = '', err = '';
     // Decoded as a stream, so a character split across two chunks stays whole.
     child.stdout.setEncoding('utf8');
@@ -66,18 +68,17 @@ function claude(prompt, { args, marker }) {
     child.on('close', code => {
       // A process claude left running can still hold the folder, which then stays in the temp folder.
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
-      let r;
-      try { r = JSON.parse(out); } catch {}
-      if (!r || typeof r !== 'object') return reject(new Error(`claude exited ${code}: ${(err || out).slice(0, 300)}`));
+      const r = readTurn(out);
+      if (!r) return reject(new Error(`claude exited ${code}: ${(err || out).slice(-300)}`));
       // A call that ends in an error is billed too.
       spent += r.total_cost_usd ?? 0;
-      if (r.is_error) {
+      if (r.is_error || (r.subtype && r.subtype !== 'success')) {
         const why = Array.isArray(r.errors) && r.errors.length ? r.errors.join('; ') : String(r.result ?? '');
         return reject(new Error(`claude reported an error (${r.subtype ?? 'no subtype'}): ${why.slice(0, 300)}`));
       }
       const u = r.usage ?? {};
       const tokens = (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-      resolve({ text: r.result ?? '', seconds: (r.duration_ms ?? 0) / 1000, tokens, cost: r.total_cost_usd ?? 0 });
+      resolve({ text: r.text, seconds: (r.duration_ms ?? 0) / 1000, tokens, cost: r.total_cost_usd ?? 0 });
     });
     child.stdin.end(prompt);
   });
@@ -113,6 +114,17 @@ async function answer() {
       '--add-dir', vault, '--allowedTools', 'mcp__plugin_obsidian-vault_vault__search', 'mcp__plugin_obsidian-vault_vault__status', 'Read', 'Grep', 'Glob'],
     off: ISOLATE,
   };
+  // blind strips the copy's note keys and slugs, which it can tell from ordinary words only by these names.
+  if (vault) {
+    const wiki = path.join(vault, 'wiki');
+    const notes = fs.existsSync(wiki) ? fs.readdirSync(wiki, { recursive: true, withFileTypes: true }) : [];
+    const domains = [
+      ...['vault.config.json', 'vault.local.json'].flatMap(f => Object.keys(readJson(path.join(vault, f), {})?.domains ?? {})),
+      ...notes.filter(d => d.isDirectory() && path.resolve(d.parentPath) === path.resolve(wiki)).map(d => d.name),
+    ];
+    const slugs = notes.filter(d => d.isFile() && d.name.endsWith('.md')).map(d => path.basename(d.name, '.md'));
+    writeJson(path.join(runsDir, 'names.json'), { domains: [...new Set(domains)], slugs: [...new Set(slugs)] });
+  }
   const usageFile = path.join(runsDir, 'usage.json');
   const usage = readJson(usageFile, {});
   const jobs = [];
@@ -124,7 +136,7 @@ async function answer() {
       const answers = readJson(file, {});
       for (const t of set.tasks.filter(x => !Object.hasOwn(answers, x.id))) {
         jobs.push(async () => {
-          const res = await claude(`${t.prompt}\n\n${LENGTH}`, {
+          const res = await claude(`${t.prompt}\n\n${SUFFIX}`, {
             marker: opt.marker,
             args: [...armArgs[arm], '--disallowedTools', 'WebSearch', 'WebFetch'],
           });
@@ -160,7 +172,7 @@ function parseGrades(text, t) {
     if (row.task !== t.id || !labels.includes(row.label)) throw new Error(`${t.id}: a row for ${row.task}/${row.label}`);
     if (!Array.isArray(row.items) || row.items.length !== t.answer_key.length) throw new Error(`${t.id} ${row.label}: ${row.items?.length} item scores for ${t.answer_key.length} items`);
   }
-  if (new Set(rows.map(r => r.label)).size !== labels.length) throw new Error(`${t.id}: rows for ${rows.map(r => r.label).join(', ')}, not ${labels.join(', ')}`);
+  if (rows.length !== labels.length || new Set(rows.map(r => r.label)).size !== labels.length) throw new Error(`${t.id}: rows for ${rows.map(r => r.label).join(', ')}, not ${labels.join(', ')}`);
   return rows;
 }
 
