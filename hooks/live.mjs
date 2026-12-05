@@ -14,6 +14,10 @@ export function fail(name, why) {
   process.exitCode = 1;
 }
 
+// VAULT_WORKING_TOOLS=1 has the launchers run the vault's working tools/ rather than its .live copy, so a bench run can
+// score a change that isn't committed: bench/run.mjs score copies a climb's try into a bench vault and sets it.
+export const working = () => process.env.VAULT_WORKING_TOOLS === '1';
+
 // The option is whatever the user typed, and Git Bash spells C:/x as /c/x, which node on Windows reads as C:\c\x. A
 // relative path would mean a different folder in each session, so it is refused.
 export function vaultFolder(given) {

@@ -1,11 +1,13 @@
-// Runs the benchmark's arms and graders through `claude -p`. tools/bench.mjs does the parts that need no model.
+// Runs the benchmark's arms and graders through `claude -p`, and scores a climb's try. tools/bench.mjs does the parts
+// that need no model.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readTurn } from './turn.mjs';
+import { SPLITS, splitFile, setVersion, privateDir } from '../tools/lib/bench.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
@@ -14,13 +16,22 @@ const INLINE = 'obsidian-vault@inline';
 const ISOLATE = ['--setting-sources', 'project,local', '--disable-slash-commands'];
 // Both arms are asked for the answer alone, so neither says where it came from: graders mustn't tell the arms apart.
 const SUFFIX = 'Answer in under ~200 words or a short snippet. Give only the answer itself, not where it came from or how you found it.';
+// What the plugin is made of: score copies these from the try into the bench vault, so the on arm runs the try.
+const PLUGIN_PARTS = ['.claude-plugin', path.join('.claude', 'skills'), 'agents', 'hooks', 'mcp', 'tools'];
 const USAGE = `usage:
   node bench/run.mjs answer <set> --vault <bench vault> [--marker <file>] [--arms on,off] [--runs 3] [--model sonnet] [--jobs 3] [--budget <usd>]
-  node bench/run.mjs grade <set> [--graders 3] [--model sonnet] [--jobs 3] [--budget <usd>]`;
+  node bench/run.mjs grade <set> [--graders 3] [--model sonnet] [--jobs 3] [--budget <usd>]
+  node bench/run.mjs score <name> --split search|holdout|confirm --level find|answer --vault <bench vault>
+      [--marker <file>] [--runs 3] [--graders 1] [--model sonnet] [--jobs 3] [--budget <usd>]
+score copies this checkout's plugin into the bench vault and prints one JSON line, the evaluator line autoresearch reads.`;
 
 const die = (msg, code = 2) => { console.error(msg); process.exit(code); };
 const [cmd, setArg, ...rest] = process.argv.slice(2);
-const FLAGS = { answer: ['vault', 'marker', 'arms', 'runs', 'model', 'jobs', 'budget'], grade: ['graders', 'model', 'jobs', 'budget'] };
+const FLAGS = {
+  answer: ['vault', 'marker', 'arms', 'runs', 'model', 'jobs', 'budget'],
+  grade: ['graders', 'model', 'jobs', 'budget'],
+  score: ['split', 'level', 'vault', 'marker', 'runs', 'graders', 'model', 'jobs', 'budget'],
+};
 if (!Object.hasOwn(FLAGS, cmd ?? '') || !setArg) die(USAGE);
 let opt;
 // Strict, since a mistyped --budget would otherwise run with no budget at all.
@@ -31,31 +42,38 @@ try {
 }
 // A flag that isn't a number would start nothing, and the summary would blame the budget. A count past 10 is likelier a
 // typo than a plan, and as --jobs it keeps that many paid calls running past the budget.
-const count = name => {
-  const n = Number(opt[name] ?? 3);
+const count = (name, fallback = 3) => {
+  const n = Number(opt[name] ?? fallback);
   if (!Number.isInteger(n) || n < 1 || n > 10) die(`--${name} is a whole number from 1 to 10.`);
   return n;
 };
-const [jobsWide, runCount, graderCount] = ['jobs', 'runs', 'graders'].map(count);
+const jobsWide = count('jobs');
+const runCount = count('runs');
+const graderCount = count('graders', cmd === 'score' ? 1 : 3);
 const budget = Number(opt.budget ?? Infinity);
 if (!(budget > 0)) die('--budget is a number of dollars above 0.');
+const model = opt.model ?? 'sonnet';
+// score's stdout is the one line autoresearch reads, so its progress goes to stderr.
+const say = cmd === 'score' ? s => console.error(s) : s => console.log(s);
 
-const setFile = fs.existsSync(setArg) ? setArg : path.join(HERE, 'sets', `${setArg}.json`);
-if (!fs.existsSync(setFile)) die(`no set at ${setFile}`);
-const raw = JSON.parse(fs.readFileSync(setFile, 'utf8'));
-const set = { name: path.basename(setFile, '.json'), tasks: Array.isArray(raw) ? raw : raw.tasks };
-const runsDir = path.join(HERE, 'runs', set.name);
-fs.mkdirSync(runsDir, { recursive: true });
 const readJson = (f, d) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : d);
 const writeJson = (f, v) => fs.writeFileSync(f, `${JSON.stringify(v, null, 1)}\n`);
+function loadSet(file) {
+  if (!fs.existsSync(file)) die(`no set at ${file}`);
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return { name: raw.meta?.name ?? path.basename(file, '.json'), file, tasks: Array.isArray(raw) ? raw : raw.tasks };
+}
 let spent = 0;
 
-// One `claude -p` call in a fresh folder; resolves to the reply, seconds, tokens and cost.
-function claude(prompt, { args, marker }) {
+// One `claude -p` call in a fresh folder; resolves to the reply, seconds, tokens and cost. VAULT_BENCH_CLAUDE names a
+// node script that stands in for claude, which the tests use so they spend nothing.
+function claude(prompt, { args, marker, env }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-bench-'));
   if (marker) fs.writeFileSync(path.join(dir, marker), marker.endsWith('.json') ? '{}' : '');
+  const argv = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, ...args];
+  const fake = process.env.VAULT_BENCH_CLAUDE;
   return new Promise((resolve, reject) => {
-    const child = spawn('claude', ['-p', '--output-format', 'stream-json', '--verbose', '--model', opt.model ?? 'sonnet', ...args], { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(fake ? process.execPath : 'claude', fake ? [fake, ...argv] : argv, { cwd: dir, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let out = '', err = '';
     // Decoded as a stream, so a character split across two chunks stays whole.
     child.stdout.setEncoding('utf8');
@@ -84,7 +102,8 @@ function claude(prompt, { args, marker }) {
   });
 }
 
-// Runs the jobs a few at a time and stops starting new ones once the budget is spent.
+// Runs the jobs a few at a time and stops starting new ones once the budget is spent. Resolves to what went wrong, or
+// null.
 async function pool(jobs) {
   let next = 0, failed = 0;
   await Promise.all(Array.from({ length: jobsWide }, async () => {
@@ -94,63 +113,77 @@ async function pool(jobs) {
     }
   }));
   const skipped = jobs.length - next;
-  console.log(`spent $${spent.toFixed(2)}${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} not started (budget)` : ''}`);
-  if (failed || skipped) process.exitCode = 1;
+  say(`spent $${spent.toFixed(2)}${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} not started (budget)` : ''}`);
+  return failed || skipped ? `${failed} calls failed and ${skipped} weren't started for the budget, of ${jobs.length}` : null;
 }
 
-async function answer() {
-  const arms = (opt.arms ?? 'on,off').split(',');
-  const vault = opt.vault && path.resolve(opt.vault);
-  if (arms.includes('on')) {
-    if (!vault || !fs.existsSync(path.join(vault, 'vault.config.json'))) die('the on arm needs --vault, a bench copy of the vault');
-    if (path.relative(ROOT, vault) === '') die('--vault is this vault; the on arm runs against a bench copy, never the user\'s vault');
-  }
+const checkVault = vault => {
+  if (!vault || !fs.existsSync(path.join(vault, 'vault.config.json'))) die('the on arm needs --vault, a bench copy of the vault');
+  if (path.relative(ROOT, vault) === '') die('--vault is this vault; the on arm runs against a bench copy, never the user\'s vault');
+};
+
+// The jobs that answer the set's tasks missing from <arm>_r<n>.json in dir, for runs 1 to runCount. env reaches the
+// claude call, and through it the plugin's hooks and tool server.
+function answerJobs(set, dir, arm, { vault, env = {} } = {}) {
   // Neither arm loads the operator's user settings, so their plugins, skills and output style stay out; the on arm loads
   // the plugin from the bench copy, so it runs the code under test rather than the installed version. claude -p has no
   // one to ask, so it denies any call it would have asked about: the on arm is let read the copy and call the plugin's
   // tools, or it answers from memory like the off arm.
   const armArgs = {
-    on: [...ISOLATE, '--plugin-dir', vault, '--settings', JSON.stringify({ pluginConfigs: { [INLINE]: { options: { vault } } } }),
+    on: () => [...ISOLATE, '--plugin-dir', vault, '--settings', JSON.stringify({ pluginConfigs: { [INLINE]: { options: { vault } } } }),
       '--add-dir', vault, '--allowedTools', 'mcp__plugin_obsidian-vault_vault__search', 'mcp__plugin_obsidian-vault_vault__status', 'Read', 'Grep', 'Glob'],
-    off: ISOLATE,
+    off: () => ISOLATE,
   };
-  // blind strips the copy's note keys and slugs, which it can tell from ordinary words only by these names.
-  if (vault) {
-    const wiki = path.join(vault, 'wiki');
-    const notes = fs.existsSync(wiki) ? fs.readdirSync(wiki, { recursive: true, withFileTypes: true }) : [];
-    const domains = [
-      ...['vault.config.json', 'vault.local.json'].flatMap(f => Object.keys(readJson(path.join(vault, f), {})?.domains ?? {})),
-      ...notes.filter(d => d.isDirectory() && path.resolve(d.parentPath) === path.resolve(wiki)).map(d => d.name),
-    ];
-    const slugs = notes.filter(d => d.isFile() && d.name.endsWith('.md')).map(d => path.basename(d.name, '.md'));
-    writeJson(path.join(runsDir, 'names.json'), { domains: [...new Set(domains)], slugs: [...new Set(slugs)] });
-  }
-  const usageFile = path.join(runsDir, 'usage.json');
+  if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are on and off`);
+  fs.mkdirSync(dir, { recursive: true });
+  const usageFile = path.join(dir, 'usage.json');
   const usage = readJson(usageFile, {});
   const jobs = [];
-  for (const arm of arms) {
-    if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are on and off`);
-    for (let r = 1; r <= runCount; r++) {
-      const run = `${arm}_r${r}`;
-      const file = path.join(runsDir, `${run}.json`);
-      const answers = readJson(file, {});
-      for (const t of set.tasks.filter(x => !Object.hasOwn(answers, x.id))) {
-        jobs.push(async () => {
-          const res = await claude(`${t.prompt}\n\n${SUFFIX}`, {
-            marker: opt.marker,
-            args: [...armArgs[arm], '--disallowedTools', 'WebSearch', 'WebFetch'],
-          });
-          answers[t.id] = res.text;
-          writeJson(file, answers);
-          const u = usage[run] ?? { seconds: 0, tokens: 0, cost: 0 };
-          usage[run] = { seconds: u.seconds + res.seconds, tokens: u.tokens + res.tokens, cost: u.cost + res.cost };
-          writeJson(usageFile, usage);
-          console.log(`${run} ${t.id} ${res.seconds.toFixed(0)}s $${res.cost.toFixed(3)}`);
+  for (let r = 1; r <= runCount; r++) {
+    const run = `${arm}_r${r}`;
+    const file = path.join(dir, `${run}.json`);
+    const answers = readJson(file, {});
+    for (const t of set.tasks.filter(x => !Object.hasOwn(answers, x.id))) {
+      jobs.push(async () => {
+        const res = await claude(`${t.prompt}\n\n${SUFFIX}`, {
+          marker: opt.marker,
+          env,
+          args: [...armArgs[arm](), '--disallowedTools', 'WebSearch', 'WebFetch'],
         });
-      }
+        answers[t.id] = res.text;
+        writeJson(file, answers);
+        const u = usage[run] ?? { seconds: 0, tokens: 0, cost: 0 };
+        usage[run] = { seconds: u.seconds + res.seconds, tokens: u.tokens + res.tokens, cost: u.cost + res.cost };
+        writeJson(usageFile, usage);
+        say(`${run} ${t.id} ${res.seconds.toFixed(0)}s $${res.cost.toFixed(3)}`);
+      });
     }
   }
-  await pool(jobs);
+  return jobs;
+}
+
+// blind strips the copy's note keys and slugs, which it can tell from ordinary words only by these names.
+function writeNames(vault, dir) {
+  const wiki = path.join(vault, 'wiki');
+  const notes = fs.existsSync(wiki) ? fs.readdirSync(wiki, { recursive: true, withFileTypes: true }) : [];
+  const domains = [
+    ...['vault.config.json', 'vault.local.json'].flatMap(f => Object.keys(readJson(path.join(vault, f), {})?.domains ?? {})),
+    ...notes.filter(d => d.isDirectory() && path.resolve(d.parentPath) === path.resolve(wiki)).map(d => d.name),
+  ];
+  const slugs = notes.filter(d => d.isFile() && d.name.endsWith('.md')).map(d => path.basename(d.name, '.md'));
+  writeJson(path.join(dir, 'names.json'), { domains: [...new Set(domains)], slugs: [...new Set(slugs)] });
+}
+
+async function answer() {
+  const set = loadSet(fs.existsSync(setArg) ? setArg : path.join(HERE, 'sets', `${setArg}.json`));
+  const dir = path.join(HERE, 'runs', set.name);
+  const arms = (opt.arms ?? 'on,off').split(',');
+  const vault = opt.vault && path.resolve(opt.vault);
+  if (arms.includes('on')) checkVault(vault);
+  for (const arm of arms) if (!['on', 'off'].includes(arm)) die(`no arm ${arm}; the arms are on and off`);
+  fs.mkdirSync(dir, { recursive: true });
+  if (vault) writeNames(vault, dir);
+  if (await pool(arms.flatMap(arm => answerJobs(set, dir, arm, { vault })))) process.exitCode = 1;
 }
 
 const gradePrompt = (rules, t) => [
@@ -176,14 +209,14 @@ function parseGrades(text, t) {
   return rows;
 }
 
-async function grade() {
-  const blind = readJson(path.join(runsDir, 'blind.json'), null);
+function gradeJobs(dir, set) {
+  const blind = readJson(path.join(dir, 'blind.json'), null);
   if (!blind) die(`no blind.json; run node tools/bench.mjs blind ${set.name} first`);
   const rules = fs.readFileSync(path.join(HERE, 'grading.md'), 'utf8');
   const args = [...ISOLATE, '--tools', '', '--strict-mcp-config', '--no-session-persistence'];
   const jobs = [];
   for (let g = 1; g <= graderCount; g++) {
-    const file = path.join(runsDir, `grade_g${g}.jsonl`);
+    const file = path.join(dir, `grade_g${g}.jsonl`);
     const done = new Set(fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l).task) : []);
     for (const t of blind.filter(x => !done.has(x.id))) {
       jobs.push(async () => {
@@ -193,11 +226,106 @@ async function grade() {
           try { rows = parseGrades(res.text, t); } catch (e) { if (attempt === 2) throw e; }
         }
         fs.appendFileSync(file, `${rows.map(r => JSON.stringify(r)).join('\n')}\n`);
-        console.log(`g${g} ${t.id}`);
+        say(`g${g} ${t.id}`);
       });
     }
   }
-  await pool(jobs);
+  return jobs;
 }
 
-await (cmd === 'answer' ? answer() : grade()).catch(e => die(e.stack, 1));
+async function grade() {
+  const set = loadSet(fs.existsSync(setArg) ? setArg : path.join(HERE, 'sets', `${setArg}.json`));
+  if (await pool(gradeJobs(path.join(HERE, 'runs', set.name), set))) process.exitCode = 1;
+}
+
+// Runs a node script of this checkout with the arguments; dies with its output if it fails.
+function node(script, args) {
+  const r = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) die(`${path.basename(script)} ${args[0]} exited ${r.status}: ${(r.stderr || r.stdout).trim()}`, 1);
+  return r.stdout;
+}
+const lastLine = out => out.trim().split('\n').at(-1);
+
+// The bench vault takes the try's plugin whole, so a file the try deleted is gone from it too.
+function syncPlugin(vault) {
+  for (const part of PLUGIN_PARTS) {
+    const from = path.join(ROOT, part);
+    const to = path.join(vault, part);
+    fs.rmSync(to, { recursive: true, force: true });
+    if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true });
+  }
+}
+
+// The cached runs of a split: the plugin-off arm's answers, which no try changes, and the baseline's, the first try
+// scored at this set version, model and run count. A change to any of them starts both again.
+function cacheOf(name, split, set) {
+  return path.join(privateDir(), 'cache', name, `${split}-${setVersion(set.tasks)}-${model.replace(/[^\w.-]/g, '_')}-r${runCount}`);
+}
+
+const runFiles = (dir, arm) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => new RegExp(`^${arm}_r\\d+\\.json$`).test(f)).sort() : []);
+const complete = (dir, arm, set) => {
+  const files = runFiles(dir, arm);
+  return files.length >= runCount && files.every(f => set.tasks.every(t => Object.hasOwn(readJson(path.join(dir, f), {}), t.id)));
+};
+
+async function score() {
+  if (!SPLITS.includes(opt.split)) die(`--split is one of ${SPLITS.join(', ')}.\n${USAGE}`);
+  if (!['find', 'answer'].includes(opt.level)) die(`--level is find or answer.\n${USAGE}`);
+  if (/[\\/]/.test(setArg)) die('score takes the name a set was split under, not a path');
+  if (opt.level === 'answer' && !opt.budget) die('--level answer spends on every call, so it needs --budget');
+  const vault = opt.vault && path.resolve(opt.vault);
+  checkVault(vault);
+  // score deletes the plugin's folders in --vault before copying the try's, so it takes only a folder in privateDir,
+  // where no vault a person works in lives.
+  const kept = path.relative(privateDir(), vault);
+  if (!kept || kept.startsWith('..') || path.isAbsolute(kept)) {
+    die(`--vault is outside ${privateDir()}; score replaces the plugin's folders in the bench vault, so it takes only one kept there`);
+  }
+  const set = loadSet(splitFile(setArg, opt.split));
+  // Two scores at once would copy two tries into one bench vault. die exits without unwinding, so the lock goes on exit;
+  // a score killed outright leaves it, so a lock whose process is gone is taken over.
+  const lock = path.join(vault, '.state', 'bench-score.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  const holder = () => { try { return fs.readFileSync(lock, 'utf8').trim(); } catch { return null; } };
+  const alive = pid => {
+    try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; }
+  };
+  for (let tries = 0; ; tries++) {
+    try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    const pid = holder();
+    if (tries || !/^\d+$/.test(pid ?? '') || alive(pid)) die(`${lock} says score ${pid} is running against this bench vault; remove it if none is`);
+    say(`taking over ${lock} from score ${pid}, which is no longer running`);
+    if (holder() === pid) fs.rmSync(lock, { force: true });
+  }
+  process.on('exit', () => { if (holder() === String(process.pid)) fs.rmSync(lock, { force: true }); });
+  syncPlugin(vault);
+  if (opt.level === 'find') return console.log(lastLine(node(path.join(vault, 'tools', 'bench.mjs'), ['score', set.file, '--level', 'find'])));
+  const cache = cacheOf(setArg, opt.split, set);
+  const dir = path.join(privateDir(), 'runs', setArg, `${opt.split}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  fs.mkdirSync(dir, { recursive: true });
+  writeNames(vault, dir);
+  const env = { VAULT_WORKING_TOOLS: '1' };
+  // With the override the launchers make no .live copy, so one that appears means a session ran the bench vault's
+  // last commit rather than the try.
+  const live = path.join(vault, '.live');
+  fs.rmSync(live, { recursive: true, force: true });
+  const offCached = complete(cache, 'off', set);
+  const failed = await pool([...answerJobs(set, dir, 'on', { vault, env }), ...(offCached ? [] : answerJobs(set, cache, 'off'))]);
+  if (failed) return console.log(JSON.stringify({ valid: false, reason: `answering: ${failed}` }));
+  if (fs.existsSync(live)) return console.log(JSON.stringify({ valid: false, reason: `${live} came back during the on arm, so VAULT_WORKING_TOOLS didn't reach its hooks or tool server and it ran the bench vault's last commit, not the try` }));
+  const baseline = !complete(cache, 'base', set);
+  if (baseline) {
+    for (const f of runFiles(dir, 'on')) fs.copyFileSync(path.join(dir, f), path.join(cache, f.replace(/^on_/, 'base_')));
+  }
+  for (const arm of ['off', 'base']) for (const f of runFiles(cache, arm)) fs.copyFileSync(path.join(cache, f), path.join(dir, f));
+  say(node(path.join(ROOT, 'tools', 'bench.mjs'), ['blind', set.file, '--runs', dir]).trim());
+  const graded = await pool(gradeJobs(dir, set));
+  if (graded) return console.log(JSON.stringify({ valid: false, reason: `grading: ${graded}` }));
+  const line = JSON.parse(lastLine(node(path.join(ROOT, 'tools', 'bench.mjs'), ['score', set.file, '--level', 'answer', '--runs', dir])));
+  if (line.valid) Object.assign(line.metrics, { baseline: baseline ? 1 : 0, off_cached: offCached ? 1 : 0, spent: Math.round(spent * 100) / 100 });
+  console.log(JSON.stringify(line));
+}
+
+await ({ answer, grade, score })[cmd]().catch(e => die(e.stack, 1));

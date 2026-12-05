@@ -3,8 +3,8 @@
 Does the vault make an agent answer better than the same model without it? This folder holds the method; `docs/design-quality.md` §2 holds the reasons. The method is ported from the LihFolk Vault V2 benchmark, used with permission.
 
 - `grading.md`: the blind grading rules a grader follows.
-- `run.mjs`: runs the arms and the graders through `claude -p`. It lives here, not in `tools/`, because it starts processes.
-- `../tools/bench.mjs`: `blind`, `report`, and `score --level find`, which need no model.
+- `run.mjs`: runs the arms and the graders through `claude -p`, and `score`, a climb's evaluator (`docs/design-quality.md` §2, Before and after). It lives here, not in `tools/`, because it starts processes.
+- `../tools/bench.mjs`: `blind`, `report`, `split`, and `score` at the find level and on a graded runs folder at the answer level, which need no model.
 - `sets/` and `runs/`: the question sets and their results, gitignored like `wiki/`, since they reveal the user's domains.
 
 ## A set
@@ -32,7 +32,7 @@ Each task can be answered in about 200 words or a short snippet.
 5. Grade with fresh graders that are never the system under test: no plugin, no tools.
 6. `node tools/bench.mjs report <set>` gives, per arm, the total and its spread across runs, a 95% CI over tasks, category totals, the count of -1 items, grader agreement, time and tokens.
 
-**The bench vault.** The on arm must not write to the user's vault. It runs against a copy with its own git history, `tools/` committed so its `.live/` copy exists, capture set to manual and `lint.upkeep` false.
+**The bench vault.** The on arm must not write to the user's vault. It runs against a copy with capture set to manual and `lint.upkeep` false. `answer` runs the copy's `.live/`, so the copy needs its own git history with `tools/` committed; `score` runs its working `tools/` instead. After a `score`, the copy's plugin folders are the last try's and its `.live/` is gone, so reset them to its last commit before an `answer` run: in the copy, `git checkout -- .claude-plugin .claude/skills agents hooks mcp tools`, then `git clean -fd` on the same folders. `score` replaces those folders whole, so commit any change in them first that is meant to last.
 
 ## Known biases
 

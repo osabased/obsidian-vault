@@ -232,6 +232,23 @@ test('a session in the vault folder runs the scripts in tools/, not .live', asyn
   assert.equal(JSON.parse(textOf(await call(c, 'status', {}, ccMeta('toolu_v1')))).from, 'tools');
 });
 
+test('with VAULT_WORKING_TOOLS=1 the launcher serves tools/ and makes no .live copy, even in a committed vault', async t => {
+  const v = makeVault(t);
+  for (const name of ROWS) v.write(`tools/${name}.mjs`, stub(name, { from: 'tools' }));
+  // Committed, so the launcher without the override would make a .live copy, which bench/run.mjs score reads as the
+  // override not reaching the session.
+  v.checkout();
+  const sid = sessionId();
+  await registered(v, sid);
+  await recorded(v, { call: 'toolu_w1', session: sid, tool: 'status' });
+  const c = connect(t, [v.root], { env: { VAULT_WORKING_TOOLS: '1' } });
+  const init = await Promise.race([c.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: CC }), c.exited]);
+  assert.ok(init.result, `the launcher exited: ${init.stderr}`);
+  c.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  assert.equal(JSON.parse(textOf(await call(c, 'status', {}, ccMeta('toolu_w1')))).from, 'tools');
+  assert.ok(!v.exists('.live'));
+});
+
 test('the server refuses a call it cannot bind, and runs nothing', async t => {
   const v = liveVault(t, { agents: ['claude-code', 'codex'] });
   const sid = sessionId();

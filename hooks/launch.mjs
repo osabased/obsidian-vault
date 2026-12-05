@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { vaultFolder, liveTools, fail as failLine } from './live.mjs';
+import { vaultFolder, liveTools, working, fail as failLine } from './live.mjs';
 
 // The plugin's hooks.json starts every hook through this file, which runs the hook from the vault's copy in .live/, so
 // the installed plugin copy never goes stale against the vault. Session start makes a new copy when the vault's last
@@ -20,7 +20,7 @@ async function launch() {
   if (!vault) return fail(`the plugin's vault option is not set; ${CONFIGURE}`);
   const root = vaultFolder(vault);
   if (!root) return fail(`the plugin's vault option "${vault}" is not an absolute path; ${CONFIGURE}`);
-  const tools = liveTools(root, { fix: CONFIGURE, refresh: hook === 'session-start' });
+  const tools = working() ? path.join(root, 'tools') : liveTools(root, { fix: CONFIGURE, refresh: hook === 'session-start' });
   // A .live copy made before the adapters has its hooks in tools/hooks/, until the vault's next commit replaces it.
   const file = [path.join(tools, 'adapters', 'claude-code', 'hooks', `${hook}.mjs`), path.join(tools, 'hooks', `${hook}.mjs`)].find(f => fs.existsSync(f))
     ?? path.join(tools, 'adapters', 'claude-code', 'hooks', `${hook}.mjs`);

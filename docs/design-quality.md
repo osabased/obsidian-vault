@@ -186,19 +186,20 @@ Both candidates were read; neither was run.
 
 It is a pilot, not the method's 3 runs. A probe the same day saw the off arm start with no vault plugin, tools or hooks.
 
-### Before and after: plugging into autoresearch (later)
+### Before and after: plugging into autoresearch
 
-**Status: later,** but for `score --level find`, built 2026-12-04 (Two levels, below). The rest needs pages, three splits of questions and the launcher override.
-- **Now, after the VFX import:** one question set and `score --level find` alone, run by hand as a check on changes to search. It needs no `hc` and no model calls.
-- **Trigger for the rest:** the audit below shows `find` has headroom and tracks real answers, and the user approves a spend budget for a climb.
+**Status: plumbing built, no climb run.** `score --level find` was built 2026-12-04; `split`, `score --split`, the answer level and the launcher override on 2026-12-05, tested with a stand-in for `claude` and never run paid. Not built: `--via lookup`, task runs and the `hc` diff.
+- **Trigger for a climb:** the audit below shows `find` has headroom and tracks real answers, a set of about 150 tasks no session has read is split, and the user approves a spend budget. On 2026-12-05 none of these held: the only held-out set, `heldout-a`, is used up (§3).
 
 **Reach.** Only the vault's tools can be climbed this way: search ranking, the TL;DR extractor, the lookup agent's prompt. Page content holds most of a knowledge base's value, and climbing it needs a step this design doesn't have yet (What to climb, below).
 
 The arms above measure the vault's lift once. Self-improvement asks a second question: did a change to the vault's tools make it better or worse? `/osaskills:autoresearch` runs that loop for any scored command, through its `hc` tool (read 2026-12-03: its `SKILL.md`, `references/evaluators.md`, `scripts/hc.py`). It keeps a ledger of every try, holds guards and protected paths, gets past stalls with fresh planners, and gates new bests on a holdout. So the vault builds the evaluator `hc` runs, and the noise handling `hc`'s gate lacks (below). Added 2026-12-03, at the user's request.
 
-**The evaluator contract.** `node tools/bench.mjs score <set> --split search|holdout|confirm --level find|answer` ends with one stdout line, as `references/evaluators.md` asks: `{"score": <x>, "valid": true, "metrics": {...}}`.
+**The evaluator contract.** `node bench/run.mjs score <name> --split search|holdout|confirm --level find|answer --vault <bench vault>` copies the try's plugin into the bench vault (The paid arm must run the try, below), scores the split and ends with one stdout line, as `references/evaluators.md` asks: `{"score": <x>, "valid": true, "metrics": {...}}`. Progress goes to stderr.
 - A failed run exits 0 with `"valid": false, "reason": "<why>"`.
-- A crash exits non-zero.
+- A crash, or a refused flag, exits non-zero.
+
+**Splits.** `node tools/bench.mjs split <set>` deals each category's tasks at random, seed 7, a third to holdout, a third to confirm and the rest to search, and writes them to `<bench.privateDir>/splits/<name>/`. It prints counts only, so the session that runs it reads no held-out task, and it refuses to redraw a split: a redraw after a climb read the search tasks would mix them into the holdout.
 
 **Two levels**, since one answer-level score is many paid model calls and a climb takes dozens of tries:
 - **`find`, which uses no model.** For each task with exact items (below), `search` runs on the task's prompt, and the task scores 1 when its top 3 pages hold text matching every exact item.
@@ -208,32 +209,35 @@ The arms above measure the vault's lift once. Self-improvement asks a second que
   - `--limit` sets how many results count; 3 stays the default. On LihFolk's six sets (124 tasks with exact items, 2026-12-04), limits 3, 5 and 10 found 107, 111 and 114 tasks for about 15k, 25k and 50k tokens of pages, but chance matches grew faster: on set b, `find` went 0.95 to 1 while the shuffled score went 0.14 to 0.48. 107 is the count under Ranking's former K1 of 1.2; the limits were not measured again at K1 2.
   - `--shuffle-keys` scores each task's keys against the results of the task half the set away, since a set lists tasks on one subject together. Against the next task's results, chance matches reached 0.33 on a set; half a set away they are 0–0.14, against `find`'s 0.78–1.0.
   - Not built: `--via lookup`, which would score the lookup agent (§3) at cheap-model cost.
-- **`answer`, the full arms above.** The score is built from the lift per task, plugin on minus plugin off (the gate's noise, below).
-  - Lift, not the raw plugin-on score, is used because a model update between runs shifts both arms alike.
-  - The metrics are the lift per category, the count of −1 items, grader agreement, tokens and seconds.
+- **`answer`, the full arms above, on one split.** The score is the paired lower bound of the try against the baseline (the gate's noise, below).
+  - Lift, plugin on minus plugin off, is a metric, overall and per category; a model update between runs shifts both arms alike.
+  - The other metrics are the gain's mean and upper bound, the baseline's own lift, the count of −1 items, tokens, seconds and cost per run, and `baseline`, `off_cached` and `spent`.
+  - `--budget` caps one score's spend, and `--graders` is 1 by default, so a climb's holdout runs cost answers plus one grader call per task.
 
 **`find` is a proxy, and may not track answers.** A plugin-on session reaches pages three ways: the session start names the topics and points at `index.md`, the agent reads `index.md` and the pages it lists, or it calls `search` (`reference/delivery.md:32`). `find` measures only the last, on the raw prompt. Climbing it helps only if answers move with it, which the audit checks before any climb.
 
 **The gate's noise.** `hc`'s holdout gate runs the holdout once per try and keeps the try when it beats the frontier's holdout score by more than `epsilon_rel` of it, 0.1% by default (`hc.py:2018-2044`). `hc baseline --repeats` measures noise only on the search evaluator (`hc.py:1667`), and `find` is deterministic, so its noise is 0. Model and grader noise at the answer level would pass the gate on luck. So the evaluator carries the noise itself:
-- **Cached plugin-off arm.** The plugin-off answers and grades are kept per set version and model id, since no try changes them. This halves each holdout's spend and takes one arm's noise out.
-- **Repeats inside the evaluator, at the answer level only.** The holdout runs the plugin-on arm 3 times per task and averages, since `hc`'s gate runs the holdout with `repeats=1` (`hc.py:2029`). `find` is deterministic, so it runs once and `hc init` keeps `--repeats 1`; `hc`'s own `--repeats`/`--aggregate` (`hc.py:3473-3474`) cover only the search evaluator.
-- **A conservative score.** The holdout and confirm score is the lower bound of a paired 95% bootstrap CI on per-task lift, try against the baseline's cached answers. A noisy try's bound falls, so luck alone rarely beats the frontier's bound. This is a recommendation, not tested; the A/A run below measures whether it holds.
+- **Cached plugin-off arm.** No try changes the plugin-off answers, so they are kept in `<bench.privateDir>/cache/<name>/`, one folder per split, set version, `--model` and run count; a change to any of them answers again. The key is `--model` as given, so an alias such as `sonnet` that moves to a newer model keeps the old answers: a climb names a full model id. This halves each holdout's answering. Grades are not cached: each task's try, baseline and off answers go to one blind grader call together, so a grader's drift hits all three alike.
+- **Repeats inside the evaluator, at the answer level only.** The holdout runs the plugin-on arm `--runs` times per task, 3 in the example below, and averages, since `hc`'s gate runs the holdout with `repeats=1` (`hc.py:2029`). `find` is deterministic, so it runs once and `hc init` keeps `--repeats 1`; `hc`'s own `--repeats`/`--aggregate` (`hc.py:3473-3474`) cover only the search evaluator.
+- **A conservative score.** The holdout and confirm score is the lower bound of a paired 95% bootstrap CI over tasks, weighted by points, on each task's share of its points, try minus the baseline's cached answers. A noisy try's bound falls, so luck alone rarely beats the frontier's bound. This is a recommendation, not tested; the A/A run below measures whether it holds.
+- **The baseline is the first answer-level score of a split** at its set version, model and run count. Its answers are cached as the baseline's, it scores about 0 against itself (a grader sees two copies of each answer and may grade them apart), and its line says `"baseline": 1`. So `hc baseline` makes the first answer-level score of each split; one run by hand before it would become the baseline.
 - **Size.** For pass/fail tasks, about 50 per split find an 18-point gap between two unpaired runs (§2's estimate). So a holdout has at least 50 tasks, which makes a set of about 150, and the A/A run decides whether that is enough.
 - **A better home, later.** Holdout repeats and a noise-aware gate belong in `hc` itself, in the user's osaskills plugin, where every evaluator gets them. When the climb triggers, that is offered to the user as a diff to `hc`; once it lands, `bench.mjs` keeps only lift and the cached plugin-off arm.
 - **The headline** is the confirm split's paired CI, best against baseline. If it includes 0, the report says the gain is within noise and recommends not keeping it, as the skill's report step does (`SKILL.md:102`).
 
 **The paid arm must run the try.** Sessions outside the vault folder run the vault's hooks and tool scripts from `.live/`, built from its last commit (AGENTS.md, Layout; `reference/delivery.md:42`). `hc`'s tries are uncommitted snapshots, so a plugin-on arm pointed at the user's vault would score the old tools.
-- **One launcher override.** The launcher reads the vault folder from `CLAUDE_PLUGIN_OPTION_VAULT` (`hooks/launch.mjs:18`) and runs the `.live/` copy. A run that sets that variable to a bench vault, and a second variable that makes the launcher run the working `tools/` instead of `.live/` (as a vault-folder session already does for tool scripts), runs the try with no commit. Whether a variable set for one `claude -p` run reaches the plugin's hooks is a guess (§7). The same override serves the §3 live check and local development.
-- **The bench vault** is a copy set to capture manual and `lint.upkeep: false`, with its pages from `bench.wikiDir`, so a try in a git worktree, which has no `wiki/`, scores against the same pages.
+- **The launcher override.** With `VAULT_WORKING_TOOLS=1`, `hooks/launch.mjs` and `mcp/launch.mjs` run `<vault>/tools` instead of a `.live/` copy, and make no copy. `score` first replaces the bench vault's `.claude-plugin`, `.claude/skills`, `agents`, `hooks`, `mcp` and `tools` with the try's, so a file the try deleted is gone there too, then sets the variable for the on arm's `claude -p` runs alone. Whether it reaches the plugin's hooks and tool server inside `claude -p` is a guess (§7). `score` removes the bench vault's `.live/` before the on arm and calls the run invalid if one comes back, since only a launcher without the override makes it (`test/plugin.test.mjs` and `test/mcp.test.mjs` check both launchers on a committed vault); that catches a git bench vault, and the audit's broken-search try catches the rest. The check runs after the on arm is paid, so the first paid step is a one-task probe, not a whole holdout. The same override serves the §3 live check and local development.
+- **The bench vault** is a copy with its own pages, set to capture manual and `lint.upkeep: false`, so a try in a git worktree, which has no `wiki/`, scores against the same pages. `score` takes only a vault inside `bench.privateDir`, since it deletes the plugin's folders there, and holds a lock in its `.state/` so two scores never copy two tries into it at once. The lock goes when a score ends or fails, and the next score takes over one whose process is gone, as after a kill. So tries score one at a time per bench vault, and parallel worktree tries need a bench vault each.
 - **Fallback,** if the override can't reach the hooks: a throwaway vault per run with the try's `tools/` committed in it, so its `.live/` is the try's.
 
 **A typical climb.** It climbs `find` on the search split, gates on `answer` over the holdout, and confirms at the end. The guard is checked on the `find` metrics, where `tokens` is the size of the pages returned:
 
 ```
-hc init --objective find_rate --direction max --eval "node tools/bench.mjs score <set> --split search --level find" \
-  --holdout "node tools/bench.mjs score <set> --split holdout --level answer" --holdout-gate \
-  --confirm "node tools/bench.mjs score <set> --split confirm --level answer" \
-  --guard "tokens<=baseline*1.1" --protect tools/bench.mjs --protect <search-split set>
+hc init --objective find_rate --direction max \
+  --eval "node bench/run.mjs score <name> --split search --level find --vault <bench vault>" \
+  --holdout "node bench/run.mjs score <name> --split holdout --level answer --vault <bench vault> --runs 3 --model <full model id> --budget <usd>" --holdout-gate \
+  --confirm "node bench/run.mjs score <name> --split confirm --level answer --vault <bench vault> --runs 3 --model <full model id> --budget <usd>" \
+  --guard "tokens<=baseline*1.1" --protect bench --protect tools/bench.mjs --protect tools/lib/bench.mjs
 ```
 
 Every holdout run is paid, so the money budget is agreed with the user before the climb, in the skill's setup (`SKILL.md:45`, `:119`).
@@ -244,12 +248,12 @@ Every holdout run is paid, so the money budget is agreed with the user before th
 - **Shuffled keys:** task i's keys scored against task j's results come out near 0. Short numbers can match by chance, and this measures how often.
 - **Proxy check:** on the baseline, a task's `find` hit and its answer lift move together. If they don't, climbing `find` won't move answers, and the climb doesn't start.
 - **Ceiling:** if the baseline's `find` is already above 0.9, there is little to climb.
-- **A/A run:** the holdout scored twice on the baseline gives the noise the gate must beat. If it is as big as the gains expected, the set grows before any climb.
+- **A/A run:** the holdout scored a second time on the baseline gives the noise the gate must beat, as its `gain` and `gain_hi`. If it is as big as the gains expected, the set grows before any climb.
 - **Recompute:** the headline recomputes from the per-task lines.
 
 **Ground truth out of reach.** The skill's audit says "an instruction not to look is not a defense" (`references/eval-audit.md:14`).
-- The holdout and confirm splits live outside the vault folder, in `bench.privateDir`, which defaults to `~/.vault-bench/`.
-- `--protect` covers what stays in the vault folder: `bench.mjs` and the search split (§7 on files outside it).
+- The splits, the cache and each score's answers and grades (`runs/<name>/`) live outside the vault folder, in `bench.privateDir`, which defaults to `~/.vault-bench/`.
+- `--protect` covers the scorer, which stays in the vault folder: `bench/`, `tools/bench.mjs` and `tools/lib/bench.mjs`. The find level runs the copy of `tools/bench.mjs` in the bench vault, which the try replaces, so a try that changes it would change its own score.
 - So they sit in no snapshot and no scope the loop works in. An agent with open file access could still read them; the climb runs its executors with the vault folder as their working folder.
 
 **What to climb:**
@@ -259,8 +263,8 @@ Every holdout run is paid, so the money budget is agreed with the user before th
 **The vault's own parts:**
 - **Versioned sets.**
   - A task keeps its id for life. A changed key gets a new id, since a stale key retires its task.
-  - Each set's `meta` names its split for each task id, drawn at random and stratified by category.
-  - A topic imported into the vault adds tasks to the next set version, so coverage grows with the vault.
+  - A set's version is a hash of each task's id, prompt, points, key and grader notes. `split` writes it into each split's `meta` with the name and seed, and `score` keys the cache on the hash of the split's tasks as they are when it runs.
+  - A topic imported into the vault adds tasks to a new set, split under a new name, so coverage grows with the vault.
 - **Exact items.** An answer-key item may carry `"exact": "<regex>"`, for a number, a setting or a name. It is then graded by the regex alone at both levels, and judges keep the items that need judgement. Much of the vault's knowledge is numbers and settings.
 - **Task runs, later.** Questions test lookup. They don't test whether a rule stopped a mistake at edit time.
   - That needs build tasks scored on their outcome, with the plugin on and off.
@@ -270,11 +274,13 @@ Every holdout run is paid, so the money budget is agreed with the user before th
 
 **Gate:** none. It is a measurement the user starts, since every run costs model spend.
 
-**Tests** (`test/bench.test.mjs`) cover what is built: the seeded shuffle, the stripping, `report`'s median, penalties, −1 count and CI, `score --level find` and its `"valid": false` line, and the runner's refusals. `run.mjs` has no test that runs it, since one would need a stand-in for `claude`. The tests still to write wait for what they test:
-- `score` reads only the split it is given, and the holdout and confirm splits from `bench.privateDir`.
-- The answer level reuses cached plugin-off grades for the same set version and model id, and reruns them when either changes.
-- On fixed grade lines, the paired lower bound matches a hand-computed value, and falls when the same mean has more spread.
-- With the override set, the launcher runs the bench vault's working `tools/`, not the user's vault's `.live/`.
+**Tests** (`test/bench.test.mjs`) cover the seeded shuffle, the stripping, `report`'s median, penalties, −1 count and CI, `score --level find` and its `"valid": false` line, and the runner's refusals, and for the climb:
+- `split` keeps each category's mix, deals the same way twice, and refuses to redraw.
+- `score --split` reads only its split.
+- The paired bound equals the mean when every task moves alike, and falls below it when the same mean has spread.
+- `run.mjs score --level answer`, end to end with a stand-in for `claude` named by `VAULT_BENCH_CLAUDE`: the try reaches the bench vault, the off arm and the baseline come from the cache, and a changed task or model answers again.
+- `score`'s refusals: no budget, a split that isn't one, the user's vault, a vault outside `bench.privateDir`, a missing split, a live score's lock; the lock let go when a score fails, and taken over from a score no longer running; and a run called invalid when `.live/` comes back.
+- With the override, each launcher runs `tools/` in a vault with no `.live/` copy (`test/plugin.test.mjs`, `test/mcp.test.mjs`); both went red with it turned off.
 
 ## 3. Cheap-model lookup agent
 
@@ -488,7 +494,7 @@ Each part ships with its tests seen red first, then green. Each is handed over u
 | A haiku subagent's call to `search` is served. `search` is read-only, so it needs no consent record. | Seen in the live check, 2026-12-04 (`claude -p` with Claude Code 2.1.296, on a copy of the vault in the scratchpad): served, on claude-haiku-5-5. |
 | `--plugin-dir` loads the working copy for one session. | Seen in the live check, 2026-12-04 (`claude -p` with Claude Code 2.1.296, on a copy of the vault in the scratchpad), with the installed plugin turned off through `--settings`. The debug log names the loaded copy `obsidian-vault@inline`. With only `CLAUDE_PLUGIN_OPTION_VAULT` set, the plugin's tool server was missing from the session's server list; with `--settings` also giving `pluginConfigs` the `vault` option under `obsidian-vault@inline` and `obsidian-vault`, it was connected. One run each. The runner gives the option under `obsidian-vault@inline` alone, and in the pilot (2026-12-04) the on arm's `vault-lookup` subagents made 31 `search` calls, none refused. |
 | `claude -p --settings '{"enabledPlugins":{"obsidian-vault@obsidian-vault":false}}'` turns the plugin off for one run. | Seen in a probe, 2026-12-04 (`claude -p` on Haiku): the init event listed no vault plugin and no vault server, while the user's other plugins loaded. The runner's off arm leaves out user settings instead (`--setting-sources project,local`), and a probe the same day saw it start with only the built-in plugins, no MCP server and no hook. In another, one run, the model reported the user's own CLAUDE.md under that flag, so it likely loads in both arms. |
-| The plugin-on arm can point at a bench vault and run its working `tools/`. | Seen in part, in the pilot (2026-12-04): with `--plugin-dir` on the bench copy and `--settings` giving its `vault` option, the on arm scored 10.9 of 12 on the post-training tasks the copy's notes answer, against 2.6 off. Read, not seen: sessions run the copy's tools as last committed (`.live/`, AGENTS.md, Layout), so a try's uncommitted `tools/` still needs the launcher override (§2, The paid arm must run the try), which isn't built. |
+| The plugin-on arm can point at a bench vault and run its working `tools/`. | Seen in part, in the pilot (2026-12-04): with `--plugin-dir` on the bench copy and `--settings` giving its `vault` option, the on arm scored 10.9 of 12 on the post-training tasks the copy's notes answer, against 2.6 off. Read, not seen: sessions run the copy's tools as last committed (`.live/`, AGENTS.md, Layout), so a try's uncommitted `tools/` needs the launcher override (§2, The paid arm must run the try). Built 2026-12-05 and seen with `node` stand-ins for `claude`; whether `VAULT_WORKING_TOOLS` set for a `claude -p` run reaches its hooks and tool server is a guess until a paid run. |
 | `claude plugin eval` keeps each case's reply in its result JSON. | Unknown: `claude plugin eval --help` promises none. Moot since Q2 chose `claude -p` (§9). |
 | The frontmatter parser reads a block list of maps holding a quoted regex. | Seen: `test/facts.test.mjs`'s parser test passes. |
 | Their regexes behave the same in JavaScript. | Seen 2026-12-04: every regex in `consistency.py` compiles under `giu`, and on a copy of LihFolk's notes ours flags their 95 mentions and 2 more, which their substring home match excuses (§1, Measured). |

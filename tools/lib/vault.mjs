@@ -31,6 +31,8 @@ export const DEFAULTS = {
   compile: { maxBytes: 16_384 },
   queue: { sweepAfterHours: 12 },
   pages: { maxOfferChars: 4000, entityAfterRules: 3, rollupAfterRules: 3 },
+  // Empty means ~/.vault-bench (lib/bench.mjs).
+  bench: { privateDir: '' },
 };
 // domains holds one setting of its own beside the domains it maps.
 export const DOMAIN_SETTINGS = { suggestAfterProjects: 2 };

@@ -9,34 +9,17 @@ import { vaultPath, readJson, writeJson, writeText, config } from './lib/vault.m
 import { ranker } from './lib/search.mjs';
 import { UsageError } from './lib/input.mjs';
 import { escapeRegExp, SLUG } from './lib/rules.mjs';
+import { rng, shuffle, mean, SPLITS, splitFile, splitTasks, setVersion, pairedBound } from './lib/bench.mjs';
 
 const USAGE = `usage: node tools/bench.mjs blind <set> [--runs <dir>]
        node tools/bench.mjs report <set> [--runs <dir>]
-       node tools/bench.mjs score <set> --level find [--limit <n>] [--shuffle-keys] [--verbose]
-A set is a path to its JSON, or a name in bench/sets/; its runs are in bench/runs/<name>/ unless --runs names a folder.`;
+       node tools/bench.mjs split <set> [--seed <n>] [--holdout <share>] [--confirm <share>]
+       node tools/bench.mjs score <set> [--split search|holdout|confirm] --level find [--limit <n>] [--shuffle-keys] [--verbose]
+       node tools/bench.mjs score <set> --level answer --runs <dir>
+A set is a path to its JSON, or a name in bench/sets/; its runs are in bench/runs/<name>/ unless --runs names a folder.
+split deals a set's tasks into search, holdout and confirm in the bench folder outside the vault; with --split, <set>
+is the name it split.`;
 
-// mulberry32: small, seeded and the same on every machine.
-function rng(seed) {
-  let a = [...String(seed)].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 2654435761) >>> 0, 1779033703);
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffle(xs, rand) {
-  const out = [...xs];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
-
-const mean = xs => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
 const median = xs => {
   const s = [...xs].sort((a, b) => a - b);
   const m = s.length >> 1;
@@ -76,13 +59,31 @@ function exactProblem(it) {
 }
 const keyProblem = set => set.tasks.flatMap(t => t.answer_key.map(exactProblem).filter(Boolean).map(p => `${t.id}: ${p}`))[0] ?? null;
 
-function loadSet(arg) {
-  const file = /[\\/]|\.json$/.test(arg) ? path.resolve(arg) : vaultPath('bench', 'sets', `${arg}.json`);
-  if (!fs.existsSync(file)) throw new UsageError(`no set at ${file}`);
+// A split's file is named for its split, so it carries its set's name in meta, which blind's shuffle is seeded with.
+function loadSet(arg, split) {
+  const named = /[\\/]|\.json$/.test(arg);
+  if (split && named) throw new UsageError('with --split, the set is the name split was given, not a path');
+  const file = split ? splitFile(arg, split) : named ? path.resolve(arg) : vaultPath('bench', 'sets', `${arg}.json`);
+  if (!fs.existsSync(file)) throw new UsageError(`no set at ${file}${split ? `; run node tools/bench.mjs split first` : ''}`);
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   const tasks = Array.isArray(raw) ? raw : raw.tasks;
   if (!Array.isArray(tasks)) throw new Error(`${file} holds no tasks`);
-  return { name: path.basename(file, '.json'), tasks };
+  return { name: raw.meta?.name ?? path.basename(file, '.json'), tasks, meta: raw.meta ?? {} };
+}
+
+// Writes the three splits and never replaces one: a split redrawn after a climb read its search tasks would mix them
+// into the holdout. It prints counts only, so the held-out tasks stay out of the session that ran it.
+function split(set, { seed, holdout, confirm }) {
+  const files = SPLITS.map(s => [s, splitFile(set.name, s)]);
+  const there = files.filter(([, f]) => fs.existsSync(f));
+  if (there.length) throw new UsageError(`${there.map(([, f]) => f).join(', ')} already there; a set is split once. Give a new set a new name.`);
+  const parts = splitTasks(set.tasks, { seed, holdout, confirm });
+  const meta = { ...set.meta, name: set.name, version: setVersion(set.tasks), seed };
+  for (const [s, f] of files) {
+    writeJson(f, { meta: { ...meta, split: s }, tasks: parts[s] });
+  }
+  const small = SPLITS.filter(s => s !== 'search' && parts[s].length < 50);
+  return `${set.name}: ${SPLITS.map(s => `${s} ${parts[s].length}`).join(', ')} tasks, in ${path.dirname(files[0][1])}${small.length ? `. ${small.join(' and ')} under 50 tasks; see Size in §2 of docs/design-quality.md` : ''}`;
 }
 
 const runsDir = (set, values) => (values.runs ? path.resolve(values.runs) : vaultPath('bench', 'runs', set.name));
@@ -467,7 +468,8 @@ function gradeRows(dir) {
   return gradeFiles(dir).map(f => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l)));
 }
 
-function summarize(set, { key, blind: blinded, graders, usage = {} }) {
+// Each run and task's grades, and the median task score of its graders.
+function graded(set, { key, blind: blinded, graders }) {
   const tasks = new Map(set.tasks.map(t => [t.id, t]));
   const responses = new Map(blinded.map(b => [b.id, b.responses]));
   const per = new Map();
@@ -487,7 +489,12 @@ function summarize(set, { key, blind: blinded, graders, usage = {} }) {
   // A run and task no grader scored would count as 0 and pull its arm down unseen.
   const missing = set.tasks.flatMap(t => (key[t.id] ? Object.values(key[t.id]).filter(run => !per.has(`${run}\n${t.id}`)).map(run => `${run} ${t.id}`) : [`${t.id} (not blinded)`]));
   if (missing.length) throw new UsageError(`no grade for ${missing.sort().join(', ')}; grade them before the report.`);
-  const med = new Map([...per].map(([k, e]) => [k, median(e.scores)]));
+  return { per, med: new Map([...per].map(([k, e]) => [k, median(e.scores)])) };
+}
+
+function summarize(set, { key, blind: blinded, graders, usage = {} }) {
+  const tasks = new Map(set.tasks.map(t => [t.id, t]));
+  const { per, med } = graded(set, { key, blind: blinded, graders });
   const runs = [...new Set([...per.values()].map(e => e.run))].sort();
   const arms = [...new Set(runs.map(r => r.replace(/_r\d+$/, '')))].sort();
   const total = set.tasks.reduce((s, t) => s + t.points, 0);
@@ -569,6 +576,59 @@ function report(set, dir) {
   return text;
 }
 
+// The held-out score of one climb try, from a graded runs folder that bench/run.mjs score fills: the try's answers as
+// arm on, the baseline's cached answers as base and the plugin-off arm's as off, graded together so a grader's drift
+// hits all three alike. The score is the lower bound of the paired interval on each task's share, on less base; the
+// baseline scored against itself is 0. Lift, on less off, is a metric.
+function scoreAnswer(set, dir) {
+  const key = readJson(path.join(dir, '_key.json'), null);
+  const blinded = readJson(path.join(dir, 'blind.json'), null);
+  if (!key || !blinded) return { valid: false, reason: `no _key.json or blind.json in ${dir}` };
+  const problem = keyProblem(set);
+  if (problem) return { valid: false, reason: problem };
+  const graders = gradeRows(dir);
+  if (!graders.length) return { valid: false, reason: `no grade_<grader>.jsonl in ${dir}` };
+  let g;
+  try { g = graded(set, { key, blind: blinded, graders }); } catch (e) {
+    if (e instanceof UsageError) return { valid: false, reason: e.message };
+    throw e;
+  }
+  const runs = Object.values(key[set.tasks[0].id] ?? {});
+  const armRuns = arm => runs.filter(r => r.replace(/_r\d+$/, '') === arm);
+  const absent = ['on', 'base', 'off'].filter(a => !armRuns(a).length);
+  if (absent.length) return { valid: false, reason: `no ${absent.join(' or ')} runs in ${dir}` };
+  const share = (arm, t) => mean(armRuns(arm).map(r => g.med.get(`${r}\n${t.id}`) ?? 0)) / t.points;
+  const pairs = (a, b) => set.tasks.map(t => ({ points: t.points, d: share(a, t) - share(b, t), category: t.category ?? 'none' }));
+  const gain = pairedBound(pairs('on', 'base'));
+  const lift = pairs('on', 'off');
+  const weighted = xs => xs.reduce((s, r) => s + r.points * r.d, 0) / (xs.reduce((s, r) => s + r.points, 0) || 1);
+  const categories = [...new Set(lift.map(r => r.category))].sort();
+  const wrong = armRuns('on').map(r => set.tasks.reduce((s, t) => {
+    const e = g.per.get(`${r}\n${t.id}`);
+    return e ? s + t.answer_key.filter((_, i) => median(e.items.map(x => x[i])) === -1).length : s;
+  }, 0));
+  const usage = readJson(path.join(dir, 'usage.json'), {}) ?? {};
+  const used = f => mean(armRuns('on').map(r => usage[r]?.[f] ?? 0));
+  const round3 = x => Math.round(x * 1000) / 1000;
+  return {
+    valid: true,
+    score: round3(gain.lo),
+    metrics: {
+      tasks: set.tasks.length,
+      runs: armRuns('on').length,
+      gain: round3(gain.mean),
+      gain_hi: round3(gain.hi),
+      lift: round3(weighted(lift)),
+      base_lift: round3(weighted(pairs('base', 'off'))),
+      ...Object.fromEntries(categories.map(c => [`lift_${c}`, round3(weighted(lift.filter(r => r.category === c)))])),
+      wrong_items: round2(mean(wrong)),
+      seconds: Math.round(used('seconds')),
+      tokens: Math.round(used('tokens')),
+      cost: round2(used('cost')),
+    },
+  };
+}
+
 // The share of tasks whose top results hold text matching every exact item of their key: what search alone finds,
 // with no model. --shuffle-keys scores each task's keys against the results of the task half the set away, to measure
 // chance matches: a set lists tasks on one subject together, so the next task's results often hold the same terms.
@@ -603,7 +663,15 @@ function scoreFind(set, { limit = 3, shuffleKeys = false } = {}) {
   };
 }
 
-const OPTIONS = { runs: { type: 'string' }, level: { type: 'string' }, limit: { type: 'string' }, 'shuffle-keys': { type: 'boolean' }, verbose: { type: 'boolean' }, help: { type: 'boolean' } };
+const OPTIONS = {
+  runs: { type: 'string' }, level: { type: 'string' }, limit: { type: 'string' }, split: { type: 'string' }, seed: { type: 'string' }, holdout: { type: 'string' },
+  confirm: { type: 'string' }, 'shuffle-keys': { type: 'boolean' }, verbose: { type: 'boolean' }, help: { type: 'boolean' },
+};
+const share = (name, given, fallback) => {
+  const x = given === undefined ? fallback : Number(given);
+  if (!(x >= 0 && x < 1)) throw new UsageError(`--${name} is a share of the tasks, from 0 up to 1.`);
+  return x;
+};
 
 function main(argv) {
   let args;
@@ -611,11 +679,24 @@ function main(argv) {
   const { values, positionals: [cmd, setArg, ...rest] } = args;
   if (values.help) return USAGE;
   if (!setArg || rest.length) throw new UsageError(USAGE);
-  const set = loadSet(setArg);
+  if (values.split !== undefined && !(cmd === 'score' && SPLITS.includes(values.split))) throw new UsageError(`--split is for score, and one of ${SPLITS.join(', ')}.`);
+  const set = loadSet(setArg, values.split);
   if (cmd === 'blind') return blind(set, runsDir(set, values));
   if (cmd === 'report') return report(set, runsDir(set, values));
+  if (cmd === 'split') {
+    const seed = values.seed === undefined ? 7 : Number(values.seed);
+    if (!Number.isInteger(seed)) throw new UsageError('--seed is a whole number.');
+    const holdout = share('holdout', values.holdout, 1 / 3);
+    const confirm = share('confirm', values.confirm, 1 / 3);
+    if (holdout + confirm >= 1) throw new UsageError('--holdout and --confirm leave no tasks to search.');
+    return split(set, { seed, holdout, confirm });
+  }
+  if (cmd === 'score' && values.level === 'answer') {
+    if (!values.runs) throw new UsageError('--level answer scores a graded runs folder, which --runs names; bench/run.mjs score fills one.');
+    return JSON.stringify(scoreAnswer(set, path.resolve(values.runs)));
+  }
   if (cmd === 'score') {
-    if (values.level !== 'find') throw new UsageError(`${USAGE}\nOnly --level find is built.`);
+    if (values.level !== 'find') throw new UsageError(`${USAGE}\n--level is find or answer.`);
     const limit = values.limit === undefined ? 3 : Number(values.limit);
     if (!Number.isInteger(limit) || limit < 1) throw new UsageError('--limit is a whole number above 0.');
     const { rows, ...result } = scoreFind(set, { limit, shuffleKeys: values['shuffle-keys'] });

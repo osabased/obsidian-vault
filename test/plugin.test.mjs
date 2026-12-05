@@ -149,6 +149,30 @@ test('the launcher says what is wrong with the vault folder', t => {
   assert.ok(!cached.exists('.state/sessions'), 'the vault in the plugins folder ran no hook');
 });
 
+test('with VAULT_WORKING_TOOLS=1 the launcher runs the hook from tools/ and makes no .live copy', t => {
+  const v = makeVault(t);
+  const refused = launch('session-start', { vault: v.root, input: startInput(v) });
+  assert.match(refused.stderr, /is not a git clone/, 'without it, a vault with no commit runs nothing');
+  const r = launch('session-start', { vault: v.root, input: startInput(v), env: { VAULT_WORKING_TOOLS: '1' } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /^Vault/);
+  assert.ok(v.exists('.state/sessions'));
+  assert.ok(!v.exists('.live'));
+
+  // bench/run.mjs score reads a .live copy that comes back as the override not reaching a session, so a committed vault,
+  // where the launcher would otherwise make one, must stay without it too.
+  const committed = makeVault(t);
+  committed.checkout();
+  const sid = sessionId();
+  const env = { VAULT_WORKING_TOOLS: '1' };
+  assert.equal(launch('session-start', { vault: committed.root, input: startInput(committed, sid), env }).code, 0);
+  const prompted = launch('prompt', { vault: committed.root, input: JSON.stringify({ session_id: sid, cwd: committed.project, prompt: 'hi', hook_event_name: 'UserPromptSubmit' }), env });
+  assert.equal(prompted.code, 0, prompted.stderr);
+  assert.ok(!committed.exists('.live'), 'a committed vault gets no .live copy either');
+  assert.equal(launch('session-start', { vault: committed.root, input: startInput(committed) }).code, 0);
+  assert.ok(committed.exists('.live'), 'without it, the same vault gets one');
+});
+
 test("the launcher makes .live's copy from the vault's last commit, without what isn't committed", t => {
   const v = makeVault(t);
   v.checkout();

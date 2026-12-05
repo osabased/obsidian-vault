@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { makeVault, pageNote as page } from './fixture.mjs';
+import { makeVault, cleanEnv, pageNote as page } from './fixture.mjs';
 import { readTurn } from '../bench/turn.mjs';
 
 const SET = {
@@ -515,4 +516,197 @@ test("the runner refuses an arm that isn't on or off, and more than 10 at once, 
     assert.equal(r.status, 2, `${flag}: ${r.stdout}${r.stderr}`);
     assert.match(r.stderr, new RegExp(flag.slice(2)));
   }
+});
+
+// A vault whose bench folder outside it is a temp folder, so a split or a cached run never reaches ~/.vault-bench.
+const privateVault = t => {
+  const priv = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-bench-private-'));
+  t.after(() => fs.rmSync(priv, { recursive: true, force: true }));
+  return { v: makeVault(t, { config: { bench: { privateDir: priv } } }), priv };
+};
+const task = (id, category, extra = {}) => ({ id, category, points: 2, prompt: `What about ${id}?`, answer_key: [`${id} is good.`], ...extra });
+
+test('split deals each category across the splits the same way for a seed, writes them outside the vault, and never redraws one', t => {
+  const { v, priv } = privateVault(t);
+  const tasks = ['a', 'b', 'c'].flatMap(c => [1, 2, 3].map(i => task(`${c}${i}`, c)));
+  v.write('bench/sets/s.json', JSON.stringify({ meta: { categories: ['a', 'b', 'c'] }, tasks }));
+  const r = v.run('bench.mjs', ['split', 's']);
+  assert.equal(r.code, 0, r.stderr);
+  for (const x of tasks) assert.doesNotMatch(r.stdout, new RegExp(x.prompt.replace('?', '\\?')), 'it prints counts, never a task');
+  const split = s => JSON.parse(fs.readFileSync(path.join(priv, 'splits', 's', `${s}.json`), 'utf8'));
+  const parts = ['search', 'holdout', 'confirm'].map(split);
+  for (const p of parts) assert.deepEqual(p.tasks.map(x => x.category).sort(), ['a', 'b', 'c'], `${p.meta.split} holds one task of each category`);
+  assert.deepEqual(parts.flatMap(p => p.tasks.map(x => x.id)).sort(), tasks.map(x => x.id).sort());
+  assert.equal(parts[1].meta.name, 's');
+  assert.match(r.stdout, /holdout and confirm under 50 tasks/);
+  const again = v.run('bench.mjs', ['split', 's']);
+  assert.equal(again.code, 2);
+  assert.match(again.stderr, /already there; a set is split once/);
+
+  const { v: w, priv: other } = privateVault(t);
+  w.write('bench/sets/s.json', JSON.stringify({ tasks }));
+  w.run('bench.mjs', ['split', 's']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(other, 'splits', 's', 'holdout.json'), 'utf8')).tasks, parts[1].tasks, 'the same seed deals the same way');
+});
+
+test('score --split reads only the split it is given, from the bench folder outside the vault', t => {
+  const { v, priv } = privateVault(t);
+  const write = (s, tasks) => {
+    fs.mkdirSync(path.join(priv, 'splits', 's'), { recursive: true });
+    fs.writeFileSync(path.join(priv, 'splits', 's', `${s}.json`), JSON.stringify({ meta: { name: 's', split: s }, tasks }));
+  };
+  const exact = (id, word) => task(id, 'a', { prompt: word, answer_key: [{ text: word, exact: word }] });
+  write('search', [exact('S1', 'zebra')]);
+  write('holdout', [exact('H1', 'yak'), exact('H2', 'yak')]);
+  v.write('bench/sets/s.json', JSON.stringify({ tasks: [exact('X1', 'zebra'), exact('X2', 'zebra'), exact('X3', 'zebra')] }));
+  v.write('wiki/glim/code/yak.md', page({ kind: 'concept', body: ['The yak lives high up.'] }));
+  const tasks = s => lastLine(v.run('bench.mjs', ['score', 's', '--split', s, '--level', 'find']).stdout);
+  assert.deepEqual([tasks('search').metrics.tasks, tasks('search').score], [1, 0]);
+  assert.deepEqual([tasks('holdout').metrics.tasks, tasks('holdout').score], [2, 1]);
+  const missing = v.run('bench.mjs', ['score', 's', '--split', 'confirm', '--level', 'find']);
+  assert.equal(missing.code, 2);
+  assert.match(missing.stderr, /no set at .*confirm\.json; run node tools\/bench\.mjs split first/);
+  assert.equal(v.run('bench.mjs', ['score', 's', '--split', 'nope', '--level', 'find']).code, 2);
+  assert.equal(v.run('bench.mjs', ['blind', 's', '--split', 'search']).code, 2, '--split is for score alone');
+});
+
+test('the paired bound is the weighted mean when every task moves alike, and falls below it when the same mean has spread', async () => {
+  const { pairedBound } = await import('../tools/lib/bench.mjs');
+  const same = pairedBound([{ points: 3, d: 0.5 }, { points: 1, d: 0.5 }, { points: 2, d: 0.5 }]);
+  assert.deepEqual(same, { mean: 0.5, lo: 0.5, hi: 0.5 });
+  assert.equal(pairedBound([{ points: 3, d: 1 }, { points: 1, d: 0 }]).mean, 0.75, 'weighted by points');
+  const rows = Array.from({ length: 20 }, (_, i) => ({ points: 1, d: i % 2 }));
+  const spread = pairedBound(rows);
+  assert.equal(spread.mean, 0.5);
+  assert.ok(spread.lo < 0.4 && spread.hi > 0.6, `${spread.lo}-${spread.hi}`);
+  assert.deepEqual(pairedBound([]), { mean: 0, lo: 0, hi: 0 });
+});
+
+// Stands in for claude -p. An answer is GOOD when the on arm runs a plugin whose tools/QUALITY says good and the hooks
+// would run its working tools; a grader gives each item 1 for a GOOD response. Each call is logged by kind. A bench vault
+// holding MAKE_LIVE gets a .live folder, as a session that ran its last commit would leave.
+const FAKE_CLAUDE = `import fs from 'node:fs';
+import path from 'node:path';
+const args = process.argv.slice(2);
+let prompt = '';
+process.stdin.setEncoding('utf8');
+for await (const c of process.stdin) prompt += c;
+const plugin = args.includes('--plugin-dir') ? args[args.indexOf('--plugin-dir') + 1] : null;
+const model = args[args.indexOf('--model') + 1];
+let text;
+let kind;
+if (prompt.includes('Answer key, in order:')) {
+  kind = 'grade';
+  const id = /^Task (\\S+) \\(/m.exec(prompt)[1];
+  const items = prompt.split('Answer key, in order:\\n')[1].split('\\n\\n')[0].split('\\n').length;
+  const responses = [...prompt.matchAll(/--- Response (R\\d+) ---\\n([\\s\\S]*?)(?=\\n\\n---)/g)];
+  text = responses.map(([, label, r]) => JSON.stringify({ task: id, label, items: Array(items).fill(r.includes('GOOD') ? 1 : 0), outside_penalty: 0 })).join('\\n');
+} else {
+  kind = plugin ? 'on' : 'off';
+  let good = false;
+  try { good = fs.readFileSync(path.join(plugin, 'tools', 'QUALITY'), 'utf8') === 'good' && process.env.VAULT_WORKING_TOOLS === '1'; } catch {}
+  if (plugin && fs.existsSync(path.join(plugin, 'MAKE_LIVE'))) fs.mkdirSync(path.join(plugin, '.live'), { recursive: true });
+  text = good ? 'A GOOD answer.' : 'A plain answer.';
+}
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ kind, model }) + '\\n');
+console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } }));
+console.log(JSON.stringify({ type: 'result', subtype: 'success', result: text, total_cost_usd: 0.01, duration_ms: 2000, usage: { input_tokens: 100 } }));
+`;
+
+function climbRig(t) {
+  const { v, priv } = privateVault(t);
+  for (const f of ['run.mjs', 'turn.mjs', 'grading.md']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
+  const bench = makeVault(t, { under: priv });
+  const tasks = [task('T1', 'a'), task('T2', 'b'), task('T3', 'a', { points: 4 })];
+  fs.mkdirSync(path.join(priv, 'splits', 's'), { recursive: true });
+  const holdout = path.join(priv, 'splits', 's', 'holdout.json');
+  fs.writeFileSync(holdout, JSON.stringify({ meta: { name: 's', split: 'holdout' }, tasks }));
+  const fake = path.join(priv, 'claude.mjs');
+  fs.writeFileSync(fake, FAKE_CLAUDE);
+  const log = path.join(priv, 'calls.jsonl');
+  const env = { ...cleanEnv({ VAULT_BENCH_CLAUDE: fake, FAKE_LOG: log }) };
+  delete env.VAULT_WORKING_TOOLS;
+  const score = (...extra) => {
+    fs.writeFileSync(log, '');
+    const r = spawnSync(process.execPath, [v.at('bench', 'run.mjs'), 'score', 's', '--split', 'holdout', '--level', 'answer', '--vault', bench.root, '--runs', '2', '--budget', '5', ...extra], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(bench.exists('.state/bench-score.lock'), false, 'the lock is gone once the score ends');
+    const calls = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+    return { line: lastLine(r.stdout), calls: kind => calls.filter(c => c.kind === kind).length, stdout: r.stdout };
+  };
+  return { v, bench, priv, holdout, tasks, score, env };
+}
+
+test('score --level answer runs the try from the bench vault, caches the off arm and the baseline, and scores the paired bound', t => {
+  const { v, bench, holdout, tasks, score } = climbRig(t);
+  const first = score();
+  assert.equal(first.stdout.trim().split('\n').length, 1, 'stdout is the one line autoresearch reads');
+  assert.equal(first.line.valid, true, JSON.stringify(first.line));
+  assert.equal(first.line.score, 0, 'the baseline scored against itself');
+  assert.deepEqual([first.line.metrics.baseline, first.line.metrics.off_cached, first.line.metrics.lift], [1, 0, 0]);
+  assert.deepEqual([first.calls('on'), first.calls('off'), first.calls('grade')], [6, 6, 3]);
+
+  bench.write('tools/STALE', 'from an older try');
+  v.write('tools/QUALITY', 'good');
+  const better = score();
+  assert.equal(bench.exists('tools/QUALITY'), true, 'the try reached the bench vault');
+  assert.equal(bench.exists('tools/STALE'), false, 'what the try lacks is gone from it');
+  assert.equal(better.line.score, 1);
+  assert.deepEqual([better.line.metrics.baseline, better.line.metrics.off_cached, better.line.metrics.lift, better.line.metrics.base_lift], [0, 1, 1, 0]);
+  assert.deepEqual([better.calls('on'), better.calls('off')], [6, 0], 'the off arm came from the cache');
+
+  const haiku = score('--model', 'haiku');
+  assert.deepEqual([haiku.line.metrics.baseline, haiku.line.metrics.off_cached, haiku.calls('off')], [1, 0, 6], 'another model answers again');
+
+  fs.writeFileSync(holdout, JSON.stringify({ meta: { name: 's', split: 'holdout' }, tasks: tasks.map(x => (x.id === 'T1' ? { ...x, prompt: 'Changed?' } : x)) }));
+  const changed = score();
+  assert.deepEqual([changed.line.metrics.baseline, changed.calls('off')], [1, 6], 'a changed task answers again');
+  assert.equal(bench.exists('.state/bench-score.lock'), false);
+});
+
+test('score refuses a run it cannot keep within bounds before it calls anything', t => {
+  const { v, bench, priv } = climbRig(t);
+  const run = (...args) => spawnSync(process.execPath, [v.at('bench', 'run.mjs'), 'score', ...args], { env: cleanEnv({ VAULT_BENCH_CLAUDE: path.join(priv, 'claude.mjs'), FAKE_LOG: path.join(priv, 'calls.jsonl') }), encoding: 'utf8' });
+  const cases = [
+    [['s', '--split', 'holdout', '--level', 'answer', '--vault', bench.root], /needs --budget/],
+    [['s', '--split', 'all', '--level', 'find', '--vault', bench.root], /--split is one of/],
+    [['s', '--split', 'holdout', '--level', 'find', '--vault', v.root], /never the user's vault/],
+    [['s', '--split', 'holdout', '--level', 'find', '--vault', makeVault(t).root], /--vault is outside .*; score replaces the plugin's folders/],
+    [['s', '--split', 'search', '--level', 'find', '--vault', bench.root], /no set at .*search\.json/],
+  ];
+  for (const [args, msg] of cases) {
+    const r = run(...args);
+    assert.equal(r.status, 2, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, msg);
+  }
+  bench.write('.state/bench-score.lock', String(process.pid));
+  const locked = run('s', '--split', 'holdout', '--level', 'find', '--vault', bench.root);
+  assert.equal(locked.status, 2);
+  assert.match(locked.stderr, new RegExp(`says score ${process.pid} is running against this bench vault`));
+  assert.equal(bench.read('.state/bench-score.lock'), String(process.pid), 'a live score keeps its lock');
+
+  const gone = spawnSync(process.execPath, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' }).stdout.trim();
+  bench.write('.state/bench-score.lock', gone);
+  const taken = run('s', '--split', 'holdout', '--level', 'find', '--vault', bench.root);
+  assert.equal(taken.status, 0, taken.stderr);
+  assert.match(taken.stderr, new RegExp(`taking over .* from score ${gone}, which is no longer running`));
+  assert.equal(bench.exists('.state/bench-score.lock'), false);
+});
+
+test("score lets go of its lock when it fails, and calls a run invalid when a session ran the bench vault's last commit", t => {
+  const { v, bench, env, score } = climbRig(t);
+  const find = () => spawnSync(process.execPath, [v.at('bench', 'run.mjs'), 'score', 's', '--split', 'holdout', '--level', 'find', '--vault', bench.root], { env, encoding: 'utf8' });
+  const real = fs.readFileSync(v.at('tools', 'bench.mjs'), 'utf8');
+  v.write('tools/bench.mjs', 'process.exit(3);\n');
+  const broken = find();
+  assert.equal(broken.status, 1, broken.stderr);
+  assert.match(broken.stderr, /bench\.mjs score exited 3/);
+  assert.equal(bench.exists('.state/bench-score.lock'), false);
+  v.write('tools/bench.mjs', real);
+  assert.equal(find().status, 0, 'the next score is not refused');
+
+  bench.write('MAKE_LIVE', '1');
+  const line = score().line;
+  assert.equal(line.valid, false);
+  assert.match(line.reason, /came back during the on arm, so VAULT_WORKING_TOOLS didn't reach/);
 });
