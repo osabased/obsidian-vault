@@ -195,6 +195,16 @@ test('the edit hook refuses an edit to vault.local.json', t => {
   assert.match(denied(v.edit(sessionId(), 'Edit', { file_path: v.at('vault.local.json'), old_string: 'a', new_string: 'b' })) ?? '', /vault\.local\.json/);
 });
 
+test('a vault-folder session may add topics to a domain in vault.local.json, and nothing else', t => {
+  const v = makeVault(t, { local: { reading: { title: 'Reading', vaultOnly: true, topics: ['solvers'] } } });
+  const text = v.read('vault.local.json');
+  const editLocal = (from, to, cwd = v.root) => denied(v.edit(sessionId(), 'Write', { file_path: v.at('vault.local.json'), content: text.replace(from, to) }, { cwd }));
+  assert.equal(editLocal(/"solvers"\s*\]/, `"solvers", "proofs"]`), null);
+  assert.match(editLocal(/"solvers"\s*\]/, ']') ?? '', /vault\.local\.json/, 'removing a topic');
+  assert.match(editLocal('"Reading"', '"Reads"') ?? '', /vault\.local\.json/, 'changing another key');
+  assert.match(editLocal(/"solvers"\s*\]/, `"solvers", "proofs"]`, v.project) ?? '', /vault\.local\.json/, 'from a project session');
+});
+
 test('a folder\'s domains are the nearest marker folder\'s and the paths that hold it, each with its project root', async t => {
   const v = makeVault(t, { domains: { alpha: ALPHA, beta: BETA } });
   const root = folder(t, ['alpha.project', 'beta.project', 'pkg/beta.project']);

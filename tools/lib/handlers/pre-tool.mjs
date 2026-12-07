@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import { config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder, guarded, asksFirst, holdsSubagents, isManual, manualNote } from '../vault.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder, guarded, asksFirst, holdsSubagents, isManual, manualNote, writesAtOnce } from '../vault.mjs';
 import { journal, undoneAsLeft } from '../changes.mjs';
 import { shortName } from '../agents.mjs';
 import { routesOf, routesFor } from '../reach.mjs';
@@ -13,12 +14,41 @@ import { extension } from '../ext.mjs';
 import { rootOutside } from '../versions.mjs';
 import { mark, marked, markMany, markShown, markPages, duePages, agentKey, keyHash, sessionHits, turnStart, registry, proposeDomains } from '../sessions.mjs';
 
-function vaultGuard(rel, file, cwd, inVault) {
+const withoutTopics = json => (isMap(json) && isMap(json.domains)
+  ? { ...json, domains: Object.fromEntries(Object.entries(json.domains).map(([d, v]) => [d, isMap(v) ? { ...v, topics: undefined } : v])) }
+  : json);
+const topicList = (json, d) => (Array.isArray(json.domains[d]?.topics) ? json.domains[d].topics : []);
+
+// A domain's topics name the folders its pages sit in, so a session in the vault folder that grows a domain by a folder
+// may add the folder's topic to that domain's list, where the domain writes domains on its own. Every other change to
+// the file stays the user's, or the `domain` and `autonomy` tools'.
+function addsTopicsOnly(event, file, cwd, inVault) {
+  if (!inVault || !event.after || !fs.existsSync(toPosix(file, cwd))) return false;
+  let before;
+  let after;
+  try {
+    const text = plainText(fs.readFileSync(toPosix(file, cwd), 'utf8'));
+    before = JSON.parse(text);
+    after = JSON.parse(event.after(text));
+  } catch { return false; }
+  if (!isMap(before?.domains) || !isMap(after?.domains)) return false;
+  if (!isDeepStrictEqual(JSON.parse(JSON.stringify(withoutTopics(before))), JSON.parse(JSON.stringify(withoutTopics(after))))) return false;
+  const changed = Object.keys(after.domains).filter(d => !isDeepStrictEqual(topicList(before, d), topicList(after, d)));
+  return changed.length > 0 && changed.every(d => {
+    const was = topicList(before, d);
+    const now = after.domains[d].topics;
+    return Array.isArray(now) && now.every(x => typeof x === 'string' && x.trim()) && new Set(now).size === now.length
+      && was.every(x => now.includes(x)) && writesAtOnce(d, 'domains', { subagent: Boolean(event.agent) });
+  });
+}
+
+function vaultGuard(event, rel, file, cwd, inVault) {
   if (!vaultOwn(rel)) return null;
   const low = rel.toLowerCase();
   if (low === 'active.md' || low === 'index.md') {
     return `${rel} is generated from the notes. ${inVault ? 'Edit the notes instead, then run `node tools/build.mjs`.' : "Outside the vault folder, rules and pages change only through the vault's `propose` tool."}`;
   }
+  if (low === 'vault.local.json' && addsTopicsOnly(event, file, cwd, inVault)) return null;
   if (low === 'vault.local.json') return `${rel} holds the user's own settings, such as their domains, autonomy setting and privacy allow ids, and this machine's project folders. The vault's \`domain\` and \`autonomy\` tools write it once the user agrees; otherwise leave it to the user.`;
   if (low === 'decisions.md') return `${rel} is generated from the picks in raw/picks/. Record picks with tools/pick.mjs instead.`;
   if (low === 'queue.md') return `${rel} is generated from the entries in raw/queue/. Use tools/queue.mjs instead.`;
@@ -307,7 +337,7 @@ export async function preTool(event) {
   const cwd = cwdOf(event);
   if (t?.namespace === 'file') {
     const rel = vaultRel(t.path, cwd);
-    const why = vaultGuard(rel, t.path, cwd, vaultSession(event, cwd)) ?? (wikiNote(rel) ? wikiNoteGuards(event, rel, t.path, cwd) : null);
+    const why = vaultGuard(event, rel, t.path, cwd, vaultSession(event, cwd)) ?? (wikiNote(rel) ? wikiNoteGuards(event, rel, t.path, cwd) : null);
     if (why) return { deny: why };
     if (vaultOwn(rel)) return null;
   }
