@@ -430,11 +430,15 @@ test('an exact holding a backspace, as JSON makes of \\b, is refused before anyt
 });
 
 // The runner copied into the vault. No claude is on PATH, so a run that got past its flags would fail its calls rather
-// than spend.
+// than spend. It gets a temp folder of its own, so a check on what it leaves there doesn't see another test run's folders.
 function runnerIn(v) {
   for (const f of ['run.mjs', 'turn.mjs']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'path'));
-  return (...args) => spawnSync(process.execPath, [v.at('bench', 'run.mjs'), ...args], { env: { ...env, PATH: v.at('bench') }, encoding: 'utf8' });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['path', 'tmp', 'temp', 'tmpdir'].includes(k.toLowerCase())));
+  const tmp = v.at('tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const runner = (...args) => spawnSync(process.execPath, [v.at('bench', 'run.mjs'), ...args], { env: { ...env, PATH: v.at('bench'), TMP: tmp, TEMP: tmp, TMPDIR: tmp }, encoding: 'utf8' });
+  runner.tmp = tmp;
+  return runner;
 }
 
 test('the runner refuses a flag it doesn\'t know or a count that isn\'t one, before it calls anything', t => {
@@ -663,7 +667,7 @@ test('lifts prints the paired bound of each pair of arms from one graded folder,
   const uneven = runner('lifts', 's', '--aa', 'nope');
   assert.equal(uneven.status, 2);
   assert.match(uneven.stderr, /--aa splits an arm's runs in three/);
-  assert.equal(fs.readdirSync(os.tmpdir()).some(f => f.startsWith('vault-bench-lifts-') && fs.readdirSync(path.join(os.tmpdir(), f)).length), false, 'no relabelled copy is left behind');
+  assert.equal(fs.readdirSync(runner.tmp).some(f => f.startsWith('vault-bench-lifts-') && fs.readdirSync(path.join(runner.tmp, f)).length), false, 'no relabelled copy is left behind');
 });
 
 // A vault whose bench folder outside it is a temp folder, so a split or a cached run never reaches ~/.vault-bench.

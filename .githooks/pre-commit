@@ -17,7 +17,13 @@ if git diff --cached --name-only | grep -qE '^((tools|test|hooks|mcp|agents|benc
     exit 1
   fi
   oxlint --deny-warnings tools hooks mcp test bench setup.mjs || exit 1
-  node --test --test-reporter=dot "test/*.test.mjs" || exit 1
+  # Only the test files the change can reach run here (test/affected.mjs says how it picks them); the whole suite,
+  # node test/affected.mjs --all, runs before a merge to main and refreshes the map the selection reads.
+  if [ -f test/affected.mjs ]; then
+    node test/affected.mjs || exit 1
+  else
+    node --test --test-reporter=dot "test/*.test.mjs" || exit 1
+  fi
 fi
 node tools/build.mjs || exit 1
 gen="active.md index.md decisions.md queue.md"
