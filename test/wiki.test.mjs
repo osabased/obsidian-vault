@@ -73,6 +73,23 @@ test('lint warns on a footnote that names no source, one cited but never written
   assert.ok(found.every(f => f.level === 'warn' && f.file === 'wiki/glim/lit-types.md'));
 });
 
+test('lint reports a footnote id defined twice, as a source or a label', async t => {
+  const v = makeVault(t);
+  v.write('raw/refs/shop.png', 'png');
+  v.write('wiki/glim/lit-types.md', page({
+    kind: 'concept', body: [
+      'One.[^a] Two.[^m]', '',
+      '[^a]: raw/refs/shop.png · dated 2026-09-30', '[^a]: https://example.com/x',
+      '[^m]: measured 2026-01-01 · by hand', '[^m]: rule of thumb',
+    ],
+  }));
+  const found = await lintFound(v, /defined twice/);
+  assert.deepEqual(found.map(f => [f.level, f.msg]).sort(), [
+    ['error', 'footnote [^a] is defined twice; a reader sees only the first. Give the second its own id and cite that'],
+    ['error', 'footnote [^m] is defined twice; a reader sees only the first. Give the second its own id and cite that'],
+  ]);
+});
+
 test('lint warns on a page no other note links, except a topic page or a note with an error', async t => {
   const v = makeVault(t);
   v.write('wiki/glim/code.md', page({ kind: 'topic', body: ['See [[lit-types]] and [the store](../glim/source-store.md).', '', '## Rules'] }));
