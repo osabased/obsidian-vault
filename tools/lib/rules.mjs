@@ -4,10 +4,13 @@ import v8 from 'node:v8';
 import { parse, yamlQuote } from './frontmatter.mjs';
 import { validGlob, overlapping, entryParts, globListProblems } from './glob.mjs';
 import { config, vaultPath, shortHash, libStamp, toPosix, today, inside, plural, isVaultOnly, memo, readJson, statePath, logError, isMap, rulesOn } from './vault.mjs';
-import { cachedNotes, cleanFromGit, noteStats } from './cache.mjs';
+import { cachedNotes, cleanFromGit, noteStats, cachedFiles, entryBody } from './cache.mjs';
 import { SEMVER, SCHEMES, fitOf, checkedFit, movedOnFrom, projectVersions, rootOutside, osvPackage, compareFor, comparable, compareSemver } from './versions.mjs';
 import { checkDeadline } from './deadline.mjs';
 import { stripTldr } from './tldr.mjs';
+import { FENCES, heading, splitSections, leadPattern, linkSpans, digest, ruleLines, DIGESTED, sectionTargets } from './digest.mjs';
+
+export { leadPattern };
 
 export const LIST_FIELDS = ['applies_to', 'triggers', 'keywords', 'tools'];
 // Slugs and domains take lowercase letters, modifier letters (ー, 々, ʻ), letters of scripts with no case (CJK and the
@@ -38,7 +41,11 @@ export const topicError = topic => {
   const t = normTopic(topic);
   return !t || KEBAB.test(t) ? null : `topic ${t} must be lowercase-kebab-case, since it names the note's folder: use ${t.replace(/[^\p{L}\p{Nd}\p{M}]+/gu, '-').replace(/^-|-$/g, '') || 'ui-design'}.`;
 };
-const nfc = s => String(s).normalize('NFC');
+// Most names are plain ASCII, which NFC leaves as it is, and a hook at tens of thousands of notes normalizes each.
+const nfc = s => {
+  const t = String(s);
+  return /[\u0080-￿]/.test(t) ? t.normalize('NFC') : t;
+};
 const HEAD = [
   '# Rules',
   "Follow these unless the user's current request or the project's own instructions say otherwise. If an edit is refused with rules, apply them and retry the edit.",
@@ -47,7 +54,11 @@ const HEAD = [
 export const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export const byKey = ([a], [b]) => cmp(a, b);
 
+// A plain lowercase ASCII path or key, the most common reference by far, comes back as the rest would make it.
+const PLAIN_KEY = /^(?:wiki\/)?([a-z0-9_-][a-z0-9_/-]*?)(?:\.md)?$/;
 export function toKey(ref) {
+  const plain = typeof ref === 'string' && PLAIN_KEY.exec(ref);
+  if (plain && plain[1] !== 'wiki/') return plain[1];
   let s = String(ref).trim().replace(/^`+|`+$/g, '').trim().replace(/\.+$/, '');
   // An unquoted [[link]] in the frontmatter reads as a list in a list, which leaves [link].
   const link = s.match(/^\[\[?([^\]|#]+)[^\]]*\]\]?$/);
@@ -70,12 +81,29 @@ export function parsedFile(rel) {
   try { return parse(fs.readFileSync(vaultPath(...rel.split('/')), 'utf8')); } catch { return null; }
 }
 
+// A build looks up each source once per citation, thousands of times for one file at thousands of notes, so inside
+// withDiskMemo each path is looked up once. Nothing it runs may write the files it looks up.
+let diskMemo = null;
+export function withDiskMemo(fn) {
+  if (diskMemo) return fn();
+  diskMemo = new Map();
+  try { return fn(); } finally { diskMemo = null; }
+}
+
 // A file's or folder's path from the vault root as the disk spells it, so each has one spelling, with its stat; null
 // when there's nothing at the path.
 export function diskRel(ref) {
+  if (!diskMemo) return diskRelNow(ref);
+  if (!diskMemo.has(ref)) diskMemo.set(ref, diskRelNow(ref));
+  return diskMemo.get(ref);
+}
+function diskRelNow(ref) {
   try {
+    // A footnote's #locator makes most lookups miss, and a stat that misses throws nothing, where realpath's error costs more than the call.
+    const stat = fs.statSync(vaultPath(ref), { throwIfNoEntry: false });
+    if (!stat) return null;
     const real = fs.realpathSync.native(vaultPath(ref));
-    return { rel: path.relative(rootOnDisk(), real).split(path.sep).join('/'), stat: fs.statSync(real) };
+    return { rel: path.relative(rootOnDisk(), real).split(path.sep).join('/'), stat };
   } catch {
     return null;
   }
@@ -119,20 +147,27 @@ const asList = v => (v === null || v === undefined ? [] : Array.isArray(v) ? v.f
 // Obsidian writes a list-type property as a list even when it holds one link.
 const single = v => (Array.isArray(v) && v.length === 1 ? v[0] : v);
 
-export const leadPattern = name => `^[ \\t]*(?:\\*\\*)?${name}(?::\\*\\*|\\*\\*:|:)`;
-
-function field(lead, name) {
-  const m = lead.match(new RegExp(`${leadPattern(name)}[ \\t]*(.*)$`, 'm'));
-  return m ? m[1].trim() : '';
-}
-
 export const parseNote = (text, rel) => noteFrom(parse(text), rel);
 
-// The build writes a page's TL;DR block, so every reader of body sees the page without it, its lines blank.
-function noteFrom({ data, body: text, bodyLine = 1, ok, errors }, rel) {
-  const { body, tldr, span } = stripTldr(text);
+// A note from the cache reads its body only when something asks for it: most hooks never do, and bodies are most of the
+// cache. Each note of one read shares its getter, so the body is read once; a spread of a note reads it. On the read
+// itself the body isn't enumerable, so loadNotes spreads the read without reading it.
+function setBody(v) { Object.defineProperty(this, 'body', { value: v, writable: true, configurable: true, enumerable: true }); }
+const lazyBody = (note, get, enumerable = true) => Object.defineProperty(note, 'body', { configurable: true, enumerable, get, set: setBody });
+const once = load => {
+  let body;
+  return () => (body ??= load());
+};
+// What digest() read from a note's body, for the note it was read for alone, so a copy with another body reads its own.
+const digests = new WeakMap();
+
+// The build writes a page's TL;DR block, so every reader of body sees the page without it, its lines blank. A note
+// from the cache comes with its block already taken out, in tldrSpan, and with its digest; one whose body the cache kept
+// apart comes without it, and load reads it.
+export function noteFrom({ data, body: text, bodyLine = 1, ok, errors, ...given }, rel, load) {
+  const { body, tldr, span } = 'tldrSpan' in given ? { body: text, tldr: given.tldr, span: given.tldrSpan } : stripTldr(text);
   const parts = nfc(rel).replace(/^wiki\//i, '').replace(/\.md$/i, '').split('/');
-  const lead = body.split(/^## /m)[0];
+  const lines = given.digest ?? ruleLines(body);
   const successor = single(data.superseded_by);
   const before = single(data.moved_from);
   const note = {
@@ -163,11 +198,13 @@ function noteFrom({ data, body: text, bodyLine = 1, ok, errors }, rel) {
     topic: typeof data.topic === 'string' ? normTopic(data.topic) : '',
     summary: typeof data.summary === 'string' ? data.summary.trim() : '',
     superseded_by: typeof successor === 'string' && successor.trim() ? toKey(successor) : null,
-    do: field(lead, 'Do'),
-    not: field(lead, 'Not'),
-    because: field(lead, 'Because'),
+    do: lines.do,
+    not: lines.not,
+    because: lines.because,
   };
   for (const f of LIST_FIELDS) note[f] = asList(data[f]);
+  if (typeof body !== 'string' && load) lazyBody(note, once(load), false);
+  if (given.digest) digests.set(note, given.digest);
   return note;
 }
 
@@ -323,15 +360,57 @@ function checkNote(n) {
   return errs;
 }
 
-const parsed = (_rel, text) => parse(text);
-// The cache keeps what parsed() read, in cache.mjs's shape, so a change to either, or to frontmatter.mjs, makes it read
-// every note again.
-const stamp = () => shortHash(`${libStamp('frontmatter.mjs', 'cache.mjs')}\0${parsed}`);
+// The cache keeps the body with its TL;DR block taken out, so a note and the cache share one copy of it. A string cut
+// from a text holds all of it in V8, and the digest's links are cut from a copy of the body with its code taken out, so
+// the whole read is copied: otherwise a note read afresh holds its file's text and that copy too, gigabytes at 25,000
+// notes.
+const parsed = (rel, text) => {
+  const note = parse(text);
+  const { body, tldr, span } = stripTldr(note.body);
+  return structuredClone({ ...note, body, tldr, tldrSpan: span, digest: digest(body, rel) });
+};
+// The cache keeps what parsed() read, in cache.mjs's shape, so a change to either, or to frontmatter.mjs, tldr.mjs or
+// digest.mjs, makes it read every note again.
+const stamp = () => shortHash(`${libStamp('frontmatter.mjs', 'cache.mjs', 'tldr.mjs', 'digest.mjs')}\0${parsed}`);
+// A body file the cache lost, as a write another hook made at once can, is read from the note, as the cache would.
+const bodyFromFile = rel => {
+  try { return stripTldr(parse(fs.readFileSync(vaultPath(...rel.split('/')), 'utf8')).body).body; } catch { return ''; }
+};
+
+// What noteFrom read from each note's text, by its hash, while a note of an earlier loadNotes in this process still holds
+// it, so a second load costs neither the reading nor a second copy of each body. Each note holds its read under BASE.
+const BASE = Symbol('read');
+const reads = new Map();
+const readOf = e => {
+  const was = reads.get(e.rel);
+  const kept = was?.h === e.h ? was.ref.deref() : undefined;
+  if (kept) return kept;
+  const read = noteFrom(e.note, e.rel, () => entryBody(e) ?? bodyFromFile(e.rel));
+  reads.set(e.rel, { h: e.h, ref: new WeakRef(read) });
+  return read;
+};
+// What is worked out from a note's body alone is kept with its read, so each later load's note finds it, unless the note
+// is a copy with another body or path.
+const bodyGetter = n => Object.getOwnPropertyDescriptor(n, 'body')?.get;
+export const sameRead = n => {
+  const r = n[BASE];
+  if (!r || r.rel !== n.rel) return n;
+  const got = bodyGetter(r);
+  return (got ? got === bodyGetter(n) : r.body === n.body) ? r : n;
+};
 
 // The notes under wiki/<domain>/ for each domain given, or every note in wiki/. pre is noteStats() of the same domains.
 export function loadNotes(domains, pre) {
   const notes = cachedNotes(domains ?? null, parsed, stamp(), pre)
-    .map(e => ({ ...noteFrom(e.note, e.rel), saved: e.m, size: e.s, seen: e.seen, clean: e.clean, contentHash: e.h }));
+    .map(e => {
+      checkDeadline();
+      const read = readOf(e);
+      const n = { ...read, [BASE]: read, saved: e.m, size: e.s, seen: e.seen, clean: e.clean, contentHash: e.h };
+      const get = bodyGetter(read);
+      if (get) lazyBody(n, get);
+      if (digests.has(read)) digests.set(n, digests.get(read));
+      return n;
+    });
   // A key names one note, so two notes in two folders of a domain with one name would each answer for the other.
   const rels = new Map();
   for (const n of notes) rels.set(n.key, [...(rels.get(n.key) ?? []), n.rel]);
@@ -706,6 +785,8 @@ export function scopeTopics(scope, notes) {
   return [...new Set(scope.flatMap(d => all.get(d) ?? []))];
 }
 
+// A background lookup costs the main agent a call to start it and another to read its reply.
+const FOREGROUND = 'in the foreground (run_in_background: false)';
 const WHY_CHECK = 'even when you think you know: the vault holds the names, limits and rules that memory gets wrong.';
 
 // A session whose agent has the plugin's lookup agent, named by lookup, asks it, which keeps the pages out of the
@@ -714,7 +795,7 @@ const WHY_CHECK = 'even when you think you know: the vault holds the names, limi
 export function indexNote(topics, lookup = null) {
   if (!topics.length) return '';
   const read = `read \`${toPosix(vaultPath('index.md'))}\` and the pages it lists, or call the vault's \`search\` tool`;
-  const check = lookup ? `ask the \`${lookup}\` agent, ${WHY_CHECK} Read a page yourself only to edit it; without that agent, ${read}.` : `${read}, ${WHY_CHECK}`;
+  const check = lookup ? `ask the \`${lookup}\` agent ${FOREGROUND}, ${WHY_CHECK} Read a page yourself only to edit it; without that agent, ${read}.` : `${read}, ${WHY_CHECK}`;
   return [
     `Vault: \`${toPosix(vaultPath())}\` is the user's knowledge base, on ${joinList(topics, 'and')}. Before you answer or write code on one of these topics, ${check}`,
     `File a useful answer that draws on the vault back as a page, as \`${toPosix(vaultPath('reference', 'notes.md'))}\` says under Pages.`,
@@ -723,7 +804,7 @@ export function indexNote(topics, lookup = null) {
 
 // Session start's line reaches the agent once, and benchmark sessions told only there still answered single-prompt tasks
 // from memory, so each typed prompt repeats the trigger.
-export const lookupNudge = lookup => `Vault: if this request touches one of the vault's topics, ask the \`${lookup}\` agent before you answer, ${WHY_CHECK}`;
+export const lookupNudge = lookup => `Vault: if this request touches one of the vault's topics, ask the \`${lookup}\` agent ${FOREGROUND} before you answer, ${WHY_CHECK}`;
 
 export function renderActive(rules) {
   const out = [
@@ -746,23 +827,35 @@ export const linkTo = (key, rel = rulePath(key)) => `[[${rel.replace(/\.md$/i, '
 // Obsidian writes a bare [[slug]] when no other note has that name, and the tools write a note's path from the vault
 // root. A key, or a path through a folder of the domain the note isn't in, still names the note, and so does the key
 // a note had before a move.
+// Most loads resolve nothing, so the maps are made at the first call.
 export function resolver(notes) {
-  const bySlug = new Map();
-  for (const n of notes) bySlug.set(n.slug, bySlug.has(n.slug) ? null : n.key);
-  const byPath = new Map(notes.map(n => [toKey(n.rel), n.key]));
-  const known = notesByKey(notes);
-  const current = k => known.get(k)?.key ?? k;
-  return k => byPath.get(k) ?? (k.includes('/') ? current(keyOf(k)) : bySlug.get(k) ?? k);
+  let maps;
+  const memo = new Map();
+  const made = () => {
+    if (maps) return maps;
+    const bySlug = new Map();
+    for (const n of notes) bySlug.set(n.slug, bySlug.has(n.slug) ? null : n.key);
+    return (maps = { bySlug, byPath: new Map(notes.map(n => [toKey(n.rel), n.key])), known: notesByKey(notes) });
+  };
+  const resolve = k => {
+    const { bySlug, byPath, known } = made();
+    const at = byPath.get(k);
+    if (at !== undefined) return at;
+    if (!k.includes('/')) return bySlug.get(k) ?? k;
+    const key = keyOf(k);
+    return known.get(key)?.key ?? key;
+  };
+  // One target is linked from many notes, so each is resolved once.
+  return k => {
+    if (!memo.has(k)) memo.set(k, resolve(k));
+    return memo.get(k);
+  };
 }
 
-// An unclosed fence runs to the end of the note. A fence line with words after it opens a fence but never closes one.
-const FENCES = /^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1(?:`*|~*)[ \t]*\r?$|(?![\s\S]))/gm;
-
-const heading = s => s.split(/\r?\n/)[0].trim();
 // Lint and the index each read a note's sections several ways, so each body is split once.
 const split = new WeakMap();
 const sections = n => {
-  if (!split.has(n)) split.set(n, n.body.replace(FENCES, '').split(/^## /m));
+  if (!split.has(n)) split.set(n, splitSections(n.body));
   return split.get(n);
 };
 // The body with each fenced code block blanked to spaces, so its lines keep their numbers but hold no markup.
@@ -791,21 +884,8 @@ export function headingsOf(body) {
   });
   return found.map((h, i) => ({ ...h, end: found.slice(i + 1).find(x => x.level <= h.level)?.line ?? lines.length }));
 }
-// Inside a table Obsidian escapes the alias pipe as \|. A markdown link that starts with ./ or ../ is read from the
-// note's folder and any other from the vault root, so each comes back as its path from the vault root.
-// Each link comes with where its path starts and its path as written.
-const linkSpans = (text, rel) => [
-  ...[...text.matchAll(/\[\[([^\]]*)\]\]/g)].map(m => {
-    const raw = m[1].split(/\\?[|#]/)[0];
-    return { at: m.index + 2, raw, rest: m[1].slice(raw.length), target: raw.trim(), wiki: true };
-  }),
-  ...[...text.matchAll(/\]\(([^()\s]+\.md)(?:#[^()\s]*)?\)/gi)].filter(m => !/^[a-z][\w+.-]*:/i.test(m[1])).map(m => ({
-    at: m.index + 2, raw: m[1], target: /^\.\.?\//.test(m[1]) ? path.posix.join(path.posix.dirname(rel), m[1]) : m[1],
-  })),
-];
-const targets = (text, rel) => linkSpans(text, rel).map(s => s.target);
-
-export const linksUnder = (n, title) => targets(sections(n).slice(1).find(s => heading(s) === title) ?? '', n.rel).map(toKey);
+// The cache's digest answers for the sections it read, so a hook reads no body for them.
+export const linksUnder = (n, title) => ((DIGESTED.includes(title) && digests.get(n)?.links[title]) || sectionTargets(sections(n), title, n.rel)).map(toKey);
 
 const sectionNamed = (n, title) => sections(n).slice(1).find(s => heading(s).toLowerCase() === title.toLowerCase()) ?? '';
 export const hasSection = (n, title) => sectionNamed(n, title) !== '';
@@ -948,22 +1028,28 @@ export const QUOTED = ['evidence', 'you said'];
 // Fences and quoted sections are blanked rather than cut, so an offset into what the checks read is one into the body,
 // and lint --fix can change what a check found in place.
 const blank = s => s.replace(/[^\n]/g, ' ');
-const prose = new WeakMap();
-export const proseBody = n => {
-  if (!prose.has(n)) {
-    const parts = unfenced(n.body).split(/^(?=## )/m);
-    prose.set(n, parts.map(s => (s.startsWith('## ') && QUOTED.includes(heading(s.slice(3)).toLowerCase()) ? blank(s) : s)).join(''));
-  }
-  return prose.get(n);
-};
-const unquotedText = new WeakMap();
-export const unquoted = n => {
-  if (!unquotedText.has(n)) unquotedText.set(n, proseBody(n).replace(/`[^`\n]*`/g, blank));
-  return unquotedText.get(n);
+// Neither text is kept: each is another copy of the body, which at tens of thousands of notes passes the heap. What is
+// read from them is kept instead, each string once however many notes name it, and as a copy of its own, since a string
+// cut from a text can hold all of that text.
+export const proseBody = n => unfenced(n.body).split(/^(?=## )/m)
+  .map(s => (s.startsWith('## ') && QUOTED.includes(heading(s.slice(3)).toLowerCase()) ? blank(s) : s)).join('');
+const unquotedOf = prose => prose.replace(/`[^`\n]*`/g, blank);
+export const unquoted = n => unquotedOf(proseBody(n));
+
+const interned = new Map();
+const own = s => {
+  if (typeof s !== 'string') return s;
+  if (!interned.has(s)) interned.set(s, structuredClone(s));
+  return interned.get(s);
 };
 
 export const noteLinkSpans = n => linkSpans(unquoted(n), n.rel);
-export const noteLinks = n => noteLinkSpans(n).map(s => s.target);
+const linksOf = new WeakMap();
+export const noteLinks = n => {
+  const r = sameRead(n);
+  if (!linksOf.has(r)) linksOf.set(r, noteLinkSpans(n).map(s => own(s.target)));
+  return linksOf.get(r);
+};
 export const linkedKeys = (n, resolve) => noteLinks(n).map(t => resolve(toKey(t)));
 
 // Each edit parses the text it's given afresh, so the edits to one file apply one after another, and an edit for a link
@@ -1000,10 +1086,12 @@ export function relink(rel, picks, note) {
 export const CITATION = /\[\^([^\]\s]+)\]/g;
 const footnotesOf = new WeakMap();
 export function footnotes(n) {
-  if (footnotesOf.has(n)) return footnotesOf.get(n);
+  const r = sameRead(n);
+  if (footnotesOf.has(r)) return footnotesOf.get(r);
+  const prose = proseBody(n);
   const defs = [];
   const labels = [];
-  for (const m of proseBody(n).matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)) {
+  for (const m of prose.matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)) {
     const label = trustLabel(m[2]);
     if (label) {
       labels.push({ id: m[1], ...label });
@@ -1017,9 +1105,11 @@ export function footnotes(n) {
       base: hash < 0 ? target : target.slice(0, hash), fragment: hash < 0 ? null : target.slice(hash + 1),
     });
   }
-  const citations = [...unquoted(n).replace(/^\[\^[^\]\s]+\]:/gm, '').matchAll(CITATION)].map(m => m[1]);
-  footnotesOf.set(n, { defs, labels, cited: new Set(citations), citations });
-  return footnotesOf.get(n);
+  const citations = [...unquotedOf(prose).replace(/^\[\^[^\]\s]+\]:/gm, '').matchAll(CITATION)].map(m => m[1]);
+  const owned = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, own(v)]));
+  const read = { defs: defs.map(owned), labels: labels.map(owned), citations: citations.map(own) };
+  footnotesOf.set(r, { ...read, cited: new Set(read.citations) });
+  return footnotesOf.get(r);
 }
 
 function trustLabel(text) {
@@ -1087,9 +1177,34 @@ export const sourceOf = s => (typeof s.data.source === 'string' ? s.data.source 
 // /ingest saves a web page as a file whose frontmatter gives its url, and saves it again when it changes. A file that
 // can't be read gives none.
 export function savedUrl(rel) {
-  const url = rel.endsWith('.md') ? parsedFile(rel)?.data.url : null;
+  const url = rel.endsWith('.md') ? frontmatterOf(rel)?.url : null;
   return isUrl(url) ? url : null;
 }
+
+// A file's frontmatter as parse gives it, without its body, read from its head, since a saved page can run to megabytes
+// below it; null when it can't be read. The head's last line may be cut short, so it is left out, and a head that holds no
+// closing line is read whole.
+const HEAD_BYTES = 65536;
+export function parsedHead(rel) {
+  const file = vaultPath(...rel.split('/'));
+  const fields = ({ data, ok, errors }) => ({ data, ok, errors });
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(HEAD_BYTES);
+    const n = fs.readSync(fd, buf, 0, HEAD_BYTES, 0);
+    const text = buf.toString('utf8', 0, n);
+    if (n < HEAD_BYTES) return fields(parse(text));
+    if (text.replace(/^﻿/, '').split(/\r?\n/, 1)[0].trim() !== '---') return fields(parse(''));
+    const head = parse(text.slice(0, text.lastIndexOf('\n') + 1));
+    return fields(head.ok ? head : parse(fs.readFileSync(file, 'utf8')));
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+export const frontmatterOf = rel => parsedHead(rel)?.data ?? null;
 
 // One web page however a note spells it: without its #fragment or a trailing slash, and with its host in lowercase.
 export function normUrl(u) {
@@ -1105,27 +1220,62 @@ export function normUrl(u) {
 // The sources a page draws on, each once however it's named, a file saved from a web page as that page's URL: the ones
 // its footnotes cite and the sources of the source pages it links. The source pages it draws on are the ones it links
 // and the ones whose source a footnote cites, not every page on a source it reached through a link.
+let urlStamp;
+const URL_STAMP = () => (urlStamp ??= libStamp('frontmatter.mjs', 'rules.mjs'));
 export function citedSources(notes, resolve) {
+  const itemOf = memo(ref => (isUrl(ref) ? {} : sourceItem(ref)));
   // Pages cite the same few files over and over, and each lookup asks the disk.
   const urls = new Map();
+  let urlOf = savedUrl;
   const idOf = memo(ref => {
-    const { bundle, rel } = isUrl(ref) ? {} : sourceItem(ref);
-    if (rel && !urls.has(rel)) urls.set(rel, savedUrl(bundle ? `${bundle}/source.md` : rel));
+    const { bundle, rel } = itemOf(ref);
+    if (rel && !urls.has(rel)) urls.set(rel, urlOf(bundle ? `${bundle}/source.md` : rel));
     const url = rel ? urls.get(rel) : isUrl(ref) ? ref : null;
     return url ? normUrl(url) : rel ?? ref;
   });
+  // Each locator on one file is a target of its own, and most name no file, so a target with a # is first looked for in
+  // its folder's listing, read once a folder, and only one found there costs a realpath.
+  const names = folderNames();
+  const fold = process.platform === 'win32' || process.platform === 'darwin';
+  const lower = memo(dir => new Set([...names(dir)].map(x => x.toLowerCase())));
+  const listed = ref => {
+    const parts = ref.split(/[\\/]/);
+    const base = parts.pop();
+    const dir = parts.join('/');
+    return names(dir).has(base) || (fold && lower(dir).has(base.toLowerCase()));
+  };
+  const fileOf = memo(ref => (ref.includes('#') && !listed(ref) ? null : rawFile(ref)));
   const defIds = new Map();
   const defId = d => {
-    if (!defIds.has(d.target)) defIds.set(d.target, idOf(locate(d).base));
+    if (!defIds.has(d.target)) defIds.set(d.target, idOf(locate(d, fileOf).base));
     return defIds.get(d.target);
   };
+  // Each saved file's url, once read, is kept by its size and mtime, since opening hundreds of files costs more than the
+  // rest of the index together.
+  const rels = new Set();
+  const want = ref => {
+    const { bundle, rel } = itemOf(ref);
+    if (rel) rels.add(bundle ? `${bundle}/source.md` : rel);
+  };
+  for (const n of notes) {
+    checkDeadline();
+    if (isSourcePage(n)) want(sourceOf(n));
+    for (const d of footnotes(n).defs) if (d.target) want(locate(d, fileOf).base);
+  }
+  const saved = cachedFiles([...rels].filter(r => r.endsWith('.md')), rel => ({ url: savedUrl(rel) }), URL_STAMP(), v => v !== null && typeof v === 'object', '.urls');
+  urlOf = rel => (saved.has(rel) ? saved.get(rel).url : savedUrl(rel));
   const idAt = new Map(notes.filter(isSourcePage).map(n => [n.key, idOf(sourceOf(n))]));
+  const order = new Map([...idAt.keys()].map((k, i) => [k, i]));
+  const keysOf = new Map();
+  for (const [k, id] of idAt) keysOf.set(id, [...(keysOf.get(id) ?? []), k]);
+  const linkKey = memo(t => resolve(toKey(t)));
   return n => {
     const cited = new Set(footnotes(n).defs.flatMap(d => (d.target ? [defId(d)] : [])));
-    const linked = new Set(linkedKeys(n, resolve).filter(k => idAt.has(k)));
+    const linked = new Set(noteLinks(n).map(linkKey).filter(k => idAt.has(k)));
+    const pages = [...new Set([...linked, ...[...cited].flatMap(id => keysOf.get(id) ?? [])])].sort((a, b) => order.get(a) - order.get(b));
     return {
       sources: new Set([...cited, ...[...linked].map(k => idAt.get(k))]),
-      pages: new Set([...idAt].flatMap(([k, id]) => (linked.has(k) || cited.has(id) ? [k] : []))),
+      pages: new Set(pages),
     };
   };
 }
@@ -1150,6 +1300,7 @@ function refPages(notes, resolve) {
   const refs = new Map();
   const add = (rule, page) => refs.set(rule, (refs.get(rule) ?? new Set()).add(page));
   for (const n of notes) {
+    checkDeadline();
     if (n.type === 'page') for (const k of linksUnder(n, 'Rules')) add(resolve(k), n.key);
     else if (n.type === 'rule') for (const k of linksUnder(n, 'Examples').map(resolve)) if (pages.has(k)) add(n.key, k);
   }
@@ -1157,6 +1308,7 @@ function refPages(notes, resolve) {
 }
 
 function indexLine(n, refs, sources, link) {
+  checkDeadline();
   if (n.type === 'page') {
     const [why] = noteErrors(n);
     return `- ${link(n.key)} · ${kindLabel(n.kind)}${isOpen(n) ? '' : ' · closed'}${sources(n)}${why ? ` · not valid: ${why}` : ''} · ${n.summary ? clip(n.summary, 150) : '(no summary)'}`;

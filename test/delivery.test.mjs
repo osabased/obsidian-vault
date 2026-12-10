@@ -476,7 +476,7 @@ test('an unmapped MCP call with no rule on its name passes, and a mapped call wi
 test("the topics line tells every session and subagent to check the vault before working on a topic, so no CLAUDE.md snippet is needed", t => {
   const v = makeVault(t, { presets: ['glim'] });
   const SEARCH = /Vault: `[^`]*` is the user's knowledge base, on [^\n]*\. Before you answer or write code on one of these topics, read `[^`]*index\.md` and the pages it lists, or call the vault's `search` tool, even when you think you know: the vault holds the names, limits and rules that memory gets wrong\./;
-  const LOOKUP = /Vault: `[^`]*` is the user's knowledge base, on [^\n]*\. Before you answer or write code on one of these topics, ask the `obsidian-vault:vault-lookup` agent, even when you think you know: the vault holds the names, limits and rules that memory gets wrong\. Read a page yourself only to edit it; without that agent, read `[^`]*index\.md` and the pages it lists, or call the vault's `search` tool\./;
+  const LOOKUP = /Vault: `[^`]*` is the user's knowledge base, on [^\n]*\. Before you answer or write code on one of these topics, ask the `obsidian-vault:vault-lookup` agent in the foreground \(run_in_background: false\), even when you think you know: the vault holds the names, limits and rules that memory gets wrong\. Read a page yourself only to edit it; without that agent, read `[^`]*index\.md` and the pages it lists, or call the vault's `search` tool\./;
   const sid = sessionId();
   // A Claude Code session has the plugin's lookup agent; its subagents can't start one, so they search.
   assert.match(v.startSession(sid).hookSpecificOutput.additionalContext, LOOKUP);
@@ -486,7 +486,7 @@ test("the topics line tells every session and subagent to check the vault before
 
 test('each typed prompt in a domain session repeats the lookup trigger, unless it names pages to read', t => {
   const v = makeVault(t, { presets: ['glim'] });
-  const NUDGE = /^Vault: if this request touches one of the vault's topics, ask the `obsidian-vault:vault-lookup` agent before you answer, even when you think you know: the vault holds the names, limits and rules that memory gets wrong\.$/;
+  const NUDGE = /^Vault: if this request touches one of the vault's topics, ask the `obsidian-vault:vault-lookup` agent in the foreground \(run_in_background: false\) before you answer, even when you think you know: the vault holds the names, limits and rules that memory gets wrong\.$/;
   v.write('wiki/glim/code/strict-mode.md', pageNote({ kind: 'concept', keywords: ['strict'], summary: "'On strict mode.'" }));
   const sid = sessionId();
   v.startSession(sid);

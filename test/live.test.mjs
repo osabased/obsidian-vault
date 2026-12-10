@@ -128,6 +128,33 @@ test('a build that waited on the lock makes the copy of the commit HEAD names on
   assert.equal(v.current(), v.git('rev-parse', 'HEAD:tools'));
 });
 
+test('a session start runs the copy of the commit HEAD names however git keeps HEAD, and never a remembered tree of another commit', async t => {
+  const v = gitVault(t);
+  const { liveTools } = await import(LIVE);
+  const runs = label => {
+    const tree = v.git('rev-parse', 'HEAD:tools');
+    assert.equal(liveTools(v.repo, { fix: 'x', refresh: true }), v.live(tree), label);
+    assert.equal(liveTools(v.repo, { fix: 'x', refresh: true }), v.live(tree), `${label}, from memory`);
+  };
+  fs.writeFileSync(v.source, 'one\n');
+  v.git('add', '.');
+  v.git('commit', '-q', '-m', 'one');
+  runs('a branch');
+  v.quiet('two\n', 'two');
+  runs('a new commit');
+  const first = v.git('branch', '--show-current');
+  v.git('pack-refs', '--all');
+  assert.ok(!fs.existsSync(path.join(v.repo, '.git', 'refs', 'heads', first)));
+  runs('a packed ref');
+  v.git('checkout', '-q', '-b', 'side', 'HEAD~1');
+  runs('another branch');
+  v.git('checkout', '-q', '--detach', 'HEAD');
+  runs('a detached HEAD');
+  fs.writeFileSync(path.join(v.repo, '.state', 'live-tree.json'), JSON.stringify({ commit: v.git('rev-parse', 'HEAD'), tree: 'a'.repeat(40) }));
+  v.git('checkout', '-q', first);
+  runs('a remembered tree of a commit HEAD has left');
+});
+
 test('post-commit fails loudly when it can\'t make the copy, where a session keeps the old one', async t => {
   const v = gitVault(t);
   fs.writeFileSync(v.source, 'one\n');

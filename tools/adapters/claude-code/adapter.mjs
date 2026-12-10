@@ -29,10 +29,15 @@ export const consent = 'prompt';
 export const mcp = {
   client: 'claude-code', minVersion: '2.1.295', markerSince: '2.1.246',
   marker: { 'anthropic/requiresUserInteraction': true },
+  // Loads a tool with the session instead of behind ToolSearch: https://code.claude.com/docs/en/mcp
+  upfront: { 'anthropic/alwaysLoad': true },
   call: meta => meta?.['claudecode/toolUseId'] ?? null, thread: () => null,
 };
 // A plugin's server is named mcp__plugin_<plugin>_<server>, and one added with claude mcp add mcp__<server>.
 export const vaultMatcher = '^mcp__(?:plugin_obsidian-vault_vault|vault)__[a-z]+$';
+// The tool that starts a subagent was Task before Claude Code renamed it Agent.
+export const lookupMatcher = '^(?:Agent|Task)$';
+export const readMatcher = '^Read$';
 export const vaultTool = name => /^mcp__(?:plugin_obsidian-vault_vault|vault)__([a-z]+)$/.exec(name)?.[1] ?? null;
 
 export const identifiers = [
@@ -105,12 +110,21 @@ export function events(hook, input) {
       return tool ? [{ session: base.session, subagent: base.agent ?? null, cwd: base.cwd, tool, call: input.tool_use_id, args: input.tool_input }] : [];
     }
     case 'subagent-start': return [{ ...base, agentType: input.agent_type }];
+    case 'lookup-call': {
+      const t = input.tool_input ?? {};
+      const lookup = capabilities.lookupAgent;
+      return [lookup, lookup.split(':').at(-1)].includes(t.subagent_type) && typeof t.prompt === 'string' ? [{ ...base, questions: t.prompt, args: t }] : [];
+    }
+    case 'read-call': {
+      const file = input.tool_input?.file_path;
+      return typeof file === 'string' && file ? [{ ...base, path: file }] : [];
+    }
     case 'stop': return [base];
     default: throw new Error(`no hook ${hook}`);
   }
 }
 
-const EVENT_NAMES = { 'session-start': 'SessionStart', prompt: 'UserPromptSubmit', edit: 'PreToolUse', 'vault-call': 'PreToolUse', stop: 'Stop', 'subagent-start': 'SubagentStart' };
+const EVENT_NAMES = { 'session-start': 'SessionStart', prompt: 'UserPromptSubmit', edit: 'PreToolUse', 'vault-call': 'PreToolUse', stop: 'Stop', 'subagent-start': 'SubagentStart', 'lookup-call': 'PreToolUse', 'read-call': 'PreToolUse' };
 
 // Stop's additionalContext continues the turn. The gate markers alone keep it to one continuation per file, so
 // stop_hook_active is not consulted: a file a continuation writes still gets its rules, and Claude Code ends the turn
@@ -119,6 +133,10 @@ const EVENT_NAMES = { 'session-start': 'SessionStart', prompt: 'UserPromptSubmit
 export function output(hook, results) {
   const denies = results.flatMap(r => (r?.deny ? [r.deny] : []));
   if (denies.length) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denies.join('\n\n') } };
+  // updatedInput replaces the whole input, and with no decision auto mode can deny the changed call
+  // (https://code.claude.com/docs/en/hooks, read 2026-12-08). Only the lookup agent's call gets one, which asks no permission.
+  const update = results.find(r => r?.update)?.update;
+  if (update) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: update } };
   const context = results.flatMap(r => (r?.context ? [r.context] : []));
   // A notice is for the user, who sees systemMessage; the agent doesn't.
   const notice = results.flatMap(r => (r?.notice ? [r.notice] : []));

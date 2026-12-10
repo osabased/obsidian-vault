@@ -10,6 +10,7 @@ import {
   vaultFile, loadNotes, noteErrors, ruleText, ruleTextParts, liveRules, knownDomain, alwaysSize, isUrl, validDay, validLabel, normTopic, topicError, topicNotes, rawFile, toKey, resolver, linksUnder, noteLinks, byTopic, isTopicPage, isSourcePage, PAGE_KINDS, joinList,
   hasSection, sectionLines, footnotes, youSaid, linkedKeys, clip, citedSources, evidenceQuotes, keyOf, noteFolder, notePlace, KEBAB, linkTo, maxChars, bundleOf, locate,
   filled, isMap, sourceItem, escapeRegExp, authoredByUser, rebase, diskRel, parseNote, isUserPage, parsedFile, notTextError, manifestNames, isRetired, packageId, editBody, relink, comparedKeys, PACKAGE_SHAPE, notesByKey,
+  proseBody, headingsOf,
 } from './rules.mjs';
 import { hasFormat, reachOf, compileFor } from './compile.mjs';
 import { setField } from './frontmatter.mjs';
@@ -25,8 +26,8 @@ import { saidIn, quoteTexts, userPageTexts } from './quotes.mjs';
 import { loadExtractor } from './extractors.mjs';
 import { CLOSING, kindsThat } from './queue.mjs';
 import {
-  KINDS, LOCATORS, hashFile, lineCount, clockTime, parseLocator, anchorsIn, derivedAnchors, manifestLine, sourceProblems, refSources,
-  sourceChains, noteCitations, knowledgeDays, newerCopies, copyStem, sourceIds,
+  KINDS, LOCATORS, hashFile, lineCount, clockTime, parseLocator, anchorsIn, derivedAnchors, manifestLine, sourceProblems, refSources, cachedHashes, plainFiles,
+  sourceChains, noteCitations, knowledgeDays, newerCopies, copyStem, sourceIds, alsoSaved,
 } from './sources.mjs';
 
 export const tally = found => {
@@ -88,6 +89,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
   let inbox;
   const inboxRow = id => (inbox ??= new Map(proposalRows().map(r => [r.id, r]))).get(id);
   const unchecked = [];
+  const shape = pageShape();
 
   for (const n of notes) {
     if (n.depth === 1) add('error', n.rel, 'notes go in wiki/<domain>/');
@@ -105,6 +107,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
     lintLinks(n, noteAt, named, md, add);
     if (n.type === 'page') {
       lintPage(n, () => watched(n), add);
+      lintShape(n, shape, add);
       lintFootnotes(n, { lines, anchors }, add);
       lintSaid(n, { typedIn, inboxRow, unchecked }, add);
     }
@@ -147,13 +150,14 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
   lintSourcePages(notes, chains, add);
   lintFacts(notes, add);
   lintOrphans(notes, resolve, add);
+  lintDuplicates(notes.filter(n => n.type === 'page'), shape.duplicateShare, add);
   lintPicks(add);
   lintPackages(notes, resolve, add);
   lintInbox(add);
   lintQueue(add);
   lintSources(add, chains);
   lintManifestCase(add);
-  lintBundles(add, hashOf);
+  lintBundles(add);
   lintDerived(add, hashOf, lintExtractors(add));
   lintPrivacy(add);
   lintReach(add);
@@ -428,6 +432,9 @@ export function lintConfig(add) {
   if (isMap(c.domains) && c.domains.suggestAfterProjects !== undefined && !aboveZero(c.domains.suggestAfterProjects, true)) {
     bad(['domains', 'suggestAfterProjects'], 'domains.suggestAfterProjects must be a whole number of projects above 0');
   }
+  for (const [f, [ok, what]] of Object.entries(SHAPE_LIMITS)) {
+    if (isMap(c.lint) && c.lint[f] !== undefined && !ok(c.lint[f])) bad(['lint', f], `lint.${f} must be ${what}`);
+  }
   if (isMap(c.knowledge) && c.knowledge.movedOn !== undefined && c.knowledge.movedOn !== 'major') bad(['knowledge', 'movedOn'], 'knowledge.movedOn must be major, the only policy so far');
   for (const [d, x] of domainEntries(c.domains)) {
     if (x?.feeds !== undefined) add('warn', fileOf('domains', d, 'feeds'), `${d}.feeds does nothing yet: no feed parser ships, so refresh reads no feeds`);
@@ -512,6 +519,145 @@ function lintOrphans(notes, resolve, add) {
   }
 }
 
+// The defaults sit at the edge of this vault's pages on 2026-12-09 (505 pages, before the texture pages became digests):
+// the 37 over 40,000 characters were all tables of VFX data, against 12,162 at the 90th percentile; a section runs to
+// the next heading of any level, as a lookup cuts it (sectionsOf in excerpts.mjs), and was 2,344 at the 95th percentile
+// and 3,628 at the 99th.
+const PAGE_SHAPE = { maxPageChars: 40_000, maxSectionChars: 6000, minCitedShare: 0.1, duplicateShare: 0.6 };
+const share = x => typeof x === 'number' && x >= 0 && x <= 1;
+const SHAPE_LIMITS = {
+  maxPageChars: [x => aboveZero(x, true), 'a whole number of characters above 0'],
+  maxSectionChars: [x => aboveZero(x, true), 'a whole number of characters above 0'],
+  minCitedShare: [share, 'a share from 0 to 1'],
+  duplicateShare: [x => share(x) && x > 0, 'a share above 0, up to 1'],
+};
+const pageShape = () => {
+  const set = config().lint;
+  return Object.fromEntries(Object.entries(PAGE_SHAPE).map(([f, d]) => [f, SHAPE_LIMITS[f][0](set[f]) ? set[f] : d]));
+};
+
+// One line more or less swings a short page's share, so the share is read only from this many claim lines up.
+const MIN_CLAIM_LINES = 8;
+const CITED_KINDS = ['concept', 'guide', 'synthesis'];
+const NO_CLAIMS = new Set(['rules', 'sources', 'see also', 'related', 'checklist', 'docs read']);
+const CITES = /\[\^[^\]\s]+\]|\[\[[^\]\n]+\]\]|\]\([^)\s]+\)|https?:\/\//;
+// A table row is data, which the size checks send to raw/refs/, so only prose lines with some words count as claims.
+function claimLines(n) {
+  let under = '';
+  const out = [];
+  for (const line of proseBody(n).split(/\r?\n/)) {
+    const t = line.trim();
+    const h = /^#{1,6}[ \t]+(.*)$/.exec(t);
+    if (h) under = h[1].trim().toLowerCase();
+    else if (!NO_CLAIMS.has(under) && !/^(?:\||>|\[\^[^\]\s]+\]:|<!--)/.test(t) && (t.match(/\p{L}/gu)?.length ?? 0) >= 20) out.push(t);
+  }
+  return out;
+}
+
+// A page an agent can't read whole, a section a lookup can't show whole, and claims an agent can't trace. A page over the
+// size limit gets only that warning, since moving its data out changes the rest.
+function lintShape(n, shape, add) {
+  const size = n.body.length;
+  if (size > shape.maxPageChars) {
+    add('warn', n.rel, `the page is ${size} characters, over the ${shape.maxPageChars} characters an agent should read in one go (lint.maxPageChars). Split it into pages by subject, or move its data, such as long tables and lists of values, to a source under raw/refs/ and cite it`);
+    return;
+  }
+  const lines = n.body.split(/\r?\n/);
+  const heads = headingsOf(n.body);
+  const cuts = [0, ...heads.map(h => h.line), lines.length];
+  const long = [];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const length = lines.slice(cuts[i], cuts[i + 1]).join('\n').length;
+    if (length > shape.maxSectionChars) long.push({ length, heading: i ? heads[i - 1].text : 'the text before the first heading' });
+  }
+  if (long.length) {
+    const top = long.sort((a, b) => b.length - a.length)[0];
+    const which = long.length > 1 ? `the largest, "${top.heading}", at ${top.length}` : `"${top.heading}", at ${top.length}`;
+    add('warn', n.rel, `${plural(long.length, 'section')} ${long.length > 1 ? 'are' : 'is'} over ${shape.maxSectionChars} characters (lint.maxSectionChars), ${which}. A lookup shows an agent a page's sections, cut at every heading, so split each under headings of its own, or move its data to a source under raw/refs/`);
+  }
+  if (!CITED_KINDS.includes(n.kind) || isUserPage(n)) return;
+  const claims = claimLines(n);
+  if (claims.length < MIN_CLAIM_LINES) return;
+  const cited = claims.filter(l => CITES.test(l)).length;
+  if (cited / claims.length >= shape.minCitedShare) return;
+  add('warn', n.rel, `${cited} of its ${claims.length} claim lines cite a source or link a note (${Math.floor((100 * cited) / claims.length)}%, under the ${Math.round(100 * shape.minCitedShare)}% lint.minCitedShare asks). Cite each claim a source backs with a footnote naming it, or label it measured, rule of thumb or unverified`);
+}
+
+// Two pages that say the same thing split what a session learns between them, and a lookup spends its room on both.
+// Each page is read as its runs of five words, and two pages compared by the share of their runs they have in common
+// (Jaccard). A bottom-k sketch, the 128 smallest hashes of each page's runs, picks the pairs to compare, and the pair's
+// full runs decide, since the sketch's estimate is off by several points near the limit. On this vault on 2026-12-09 no
+// two pages of 50 runs or more shared over 49% of their runs: the texture digest pages of one category share their
+// template, so the default sits above them.
+const RUN = 5;
+const SKETCH = 128;
+const MIN_RUNS = 50;
+// A run in more pages than this is a stock phrase or a template's, which says nothing about any two of them, and would
+// make the pairs to count grow with the square of the vault.
+const COMMON_RUN = 100;
+const fnv = w => {
+  let h = 2166136261;
+  for (let i = 0; i < w.length; i++) h = Math.imul(h ^ w.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+// MurmurHash3's finalizer, so runs that differ in one word land far apart in the range the sketch samples.
+const mix = h => {
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+};
+function sketchOf(n) {
+  const words = (proseBody(n).toLowerCase().replace(/\[\[[^\]\n]*\]\]|\]\([^)\n]*\)/g, ' ').match(/[\p{L}\p{N}]+/gu) ?? []).map(fnv);
+  const runs = new Set();
+  for (let i = 0; i + RUN <= words.length; i++) {
+    let h = 0;
+    for (let j = i; j < i + RUN; j++) h = mix(h ^ words[j]);
+    runs.add(h);
+  }
+  const all = Uint32Array.from(runs).sort();
+  return { n, runs: all.length, all, sketch: all.slice(0, SKETCH) };
+}
+// Over two sorted arrays of runs, the share in both of the smallest `limit` runs of the two together: from the
+// sketches, a bottom-k estimate of their Jaccard, and from the full runs, the Jaccard itself.
+function jaccard(a, b, limit = Infinity) {
+  let i = 0, j = 0, both = 0, seen = 0;
+  for (; seen < limit && (i < a.length || j < b.length); seen++) {
+    if (j >= b.length || (i < a.length && a[i] < b[j])) i++;
+    else if (i >= a.length || b[j] < a[i]) j++;
+    else { both++; i++; j++; }
+  }
+  return seen ? both / seen : 0;
+}
+function lintDuplicates(pages, most, add) {
+  const sketches = pages.map(sketchOf).filter(s => s.runs >= MIN_RUNS);
+  const holding = new Map();
+  sketches.forEach((s, i) => {
+    for (const h of s.sketch) {
+      if (holding.has(h)) holding.get(h).push(i);
+      else holding.set(h, [i]);
+    }
+  });
+  const shared = new Map();
+  for (const at of holding.values()) {
+    if (at.length < 2 || at.length > COMMON_RUN) continue;
+    for (let a = 0; a < at.length; a++) for (let b = a + 1; b < at.length; b++) shared.set(at[a] * sketches.length + at[b], (shared.get(at[a] * sketches.length + at[b]) ?? 0) + 1);
+  }
+  const found = [];
+  for (const [pair, count] of shared) {
+    const [a, b] = [sketches[Math.floor(pair / sketches.length)], sketches[pair % sketches.length]];
+    // Pages at the threshold have about that share of the smaller sketch in common, so half of it is a safe floor.
+    if (count < (most * Math.min(a.sketch.length, b.sketch.length)) / 2) continue;
+    if (jaccard(a.sketch, b.sketch, SKETCH) < most - 0.15) continue;
+    const j = jaccard(a.all, b.all);
+    if (j < most) continue;
+    const [small, big] = a.runs <= b.runs ? [a.n, b.n] : [b.n, a.n];
+    found.push([small, big, j]);
+  }
+  for (const [small, big, j] of found.sort((x, y) => x[0].rel.localeCompare(y[0].rel))) {
+    add('warn', small.rel, `its text repeats ${big.key}'s: ${Math.round(100 * j)}% of the two pages' runs of five words are in both (lint.duplicateShare is ${Math.round(100 * most)}%). If they cover one subject, merge them into one page and link to it; if not, cut the repeated text from one`);
+  }
+}
+
 // A locator is checked against the source only when the source can say: lines in a text file, pages and times in derived text.
 function lintFootnotes(n, { lines, anchors }, add) {
   const { defs, labels, cited } = footnotes(n);
@@ -579,7 +725,9 @@ function lintManifestCase(add) {
   }
 }
 
-function lintBundles(add, hashOf) {
+function lintBundles(add) {
+  const plain = plainFiles();
+  const isFile = rel => plain(path.posix.dirname(rel)).has(path.posix.basename(rel)) || Boolean(rawFile(rel));
   for (const dir of refSources().bundles) {
     const rel = `${dir}/source.md`;
     const parsed = parsedFile(rel);
@@ -591,6 +739,8 @@ function lintBundles(add, hashOf) {
     }
     for (const msg of parsed.errors) add('warn', rel, msg);
     for (const msg of sourceProblems(data, { bundle: true })) add('warn', rel, msg);
+    const listed = (Array.isArray(data.sha256) ? data.sha256 : []).map(manifestLine).filter(e => e && isFile(`${dir}/${e.file}`));
+    const hashes = cachedHashes(listed.map(e => `${dir}/${e.file}`));
     if (data.commit == null && data.sha256 == null) add('warn', rel, "no commit or sha256. A bundle's source.md pins the folder with a commit, or a sha256 line for each file");
     else if (data.commit != null && data.url == null && data.repo == null) add('warn', rel, 'a commit needs a url or repo. Say where the folder came from');
     if (data.sha256 != null && !Array.isArray(data.sha256)) add('warn', rel, "sha256 must be a list of '<64 hex>  <path>' lines, as sha256sum writes them");
@@ -601,8 +751,8 @@ function lintBundles(add, hashOf) {
       }
       const entry = manifestLine(line);
       if (!entry) add('warn', rel, `sha256 line "${clip(line, 100)}" isn't '<64 hex>  <path in the folder>', as sha256sum writes it`);
-      else if (!rawFile(`${dir}/${entry.file}`)) add('warn', rel, `sha256 lists ${entry.file}, which isn't a file in the folder`);
-      else if (![null, entry.hash].includes(hashOf(`${dir}/${entry.file}`))) add('warn', rel, `${entry.file} doesn't match its sha256 line in source.md`);
+      else if (!isFile(`${dir}/${entry.file}`)) add('warn', rel, `sha256 lists ${entry.file}, which isn't a file in the folder`);
+      else if (![undefined, entry.hash].includes(hashes.get(`${dir}/${entry.file}`))) add('warn', rel, `${entry.file} doesn't match its sha256 line in source.md`);
     }
   }
 }
@@ -798,6 +948,10 @@ function lintPage(n, watched, add) {
     }
     if (dated != null && !validDay(dated)) add('error', n.rel, 'source_date must be a date as YYYY-MM-DD');
     else if (dated > today()) add('error', n.rel, `source_date ${dated} is in the future`);
+    if (n.data.also != null && !Array.isArray(n.data.also)) add('error', n.rel, 'also must be a list of the other saves of this source under raw/refs/');
+    for (const a of alsoSaved(n)) {
+      if (!a.startsWith('raw/refs/') || sourceItem(a).rel !== a) add('error', n.rel, `also names ${a}, which is no file under raw/refs/. List the other saves of this source by their paths from the vault root`);
+    }
   }
   if (!n.topic && !isUserPage(n)) add('warn', n.rel, 'no topic. Give it one, so the index lists it with the rules on its topic');
   if (!n.summary && !isUserPage(n)) add('warn', n.rel, 'no summary. Give it one line, so the index says what the page holds');
@@ -810,7 +964,7 @@ function lintPage(n, watched, add) {
     const set = fields.filter(f => n.data[f] != null);
     if (set.length) add('warn', n.rel, `${joinList(set, 'and')} ${set.length > 1 ? 'are' : 'is'} for ${owner}. ${instead}`);
   };
-  if (!isSourcePage(n)) misplaced(['source', 'source_date'], 'source pages', 'Cite a source with a footnote instead');
+  if (!isSourcePage(n)) misplaced(['source', 'source_date', 'also'], 'source pages', 'Cite a source with a footnote instead');
   if (n.applies_to?.length && isVaultOnly(n.domain)) {
     add('warn', n.rel, `${n.domain} is vault-only, so no edit brings this page up. Give it keywords instead`);
   }
@@ -1022,7 +1176,8 @@ function codeErrors(rel, src) {
     if (!relative && !spec.startsWith('node:') && isBuiltin(spec)) errors.push(`imports '${spec}'; name built-ins with node:, as in 'node:${spec}'`);
     else if (!relative && !(spec.startsWith('node:') && isBuiltin(spec))) errors.push(`imports '${spec}'; tools/ uses only Node's built-in modules`);
     const mod = spec.replace(/^node:/, '');
-    if (mod === 'child_process' && rel !== 'lib/git.mjs') errors.push('imports node:child_process; only lib/git.mjs runs another program, git, and hooks call only changedFiles from it');
+    // An extractor runs only when extract.mjs calls it, never in a hook, and reading a binary takes a program like pdftotext.
+    if (mod === 'child_process' && rel !== 'lib/git.mjs' && !/^ext\/extractors\/[^/]+\.mjs$/.test(rel)) errors.push('imports node:child_process; only lib/git.mjs and the extractors in ext/extractors/ run another program, and hooks call only changedFiles from lib/git.mjs');
     if (quiet && NETWORK.includes(mod)) errors.push(`imports node:${mod}; hooks, lib/ and ext/ stay off the network`);
   }
   // Hooks run what lib/ and ext/ export, so a module there that hands on more of lib/git.mjs reaches a hook too.

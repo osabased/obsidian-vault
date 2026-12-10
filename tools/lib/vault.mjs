@@ -18,7 +18,7 @@ export const vaultPath = (...xs) => path.join(ROOT, ...xs);
 export const toolsPath = (...xs) => path.join(import.meta.dirname, '..', ...xs);
 
 export const DEFAULTS = {
-  delivery: { maxRulesPerEdit: 3, maxRuleChars: 300, maxKnowledgeRuleChars: 600, maxBlockChars: 1200, maxPromptExcerpts: 3, maxPages: 3, maxContextChars: 8000, activeMaxLines: 60, activeMaxBytes: 4096, settleSeconds: 60, tidyMaxMarkers: 2000 },
+  delivery: { maxRulesPerEdit: 3, maxRuleChars: 300, maxKnowledgeRuleChars: 600, maxBlockChars: 1200, maxPromptExcerpts: 3, maxPages: 3, promptExcerpts: 0, lookupExcerpts: 24000, lookupSeed: true, maxContextChars: 8000, activeMaxLines: 60, activeMaxBytes: 4096, settleSeconds: 60, tidyMaxMarkers: 2000 },
   knowledge: { staleAfterDays: 180, checkAfterDays: 14, movedOn: 'major' },
   refresh: { timeoutSeconds: 20, maxBytes: 5_000_000 },
   docSets: { manifests: ['llms.txt'] },
@@ -30,7 +30,7 @@ export const DEFAULTS = {
   privacy: { allow: [] },
   compile: { maxBytes: 16_384 },
   queue: { sweepAfterHours: 12 },
-  pages: { maxOfferChars: 4000, entityAfterRules: 3, rollupAfterRules: 3 },
+  pages: { maxOfferChars: 4000, entityAfterRules: 3, rollupAfterRules: 3, unusedAfterDays: 30 },
   // Empty means ~/.vault-bench (lib/bench.mjs).
   bench: { privateDir: '' },
 };
@@ -79,7 +79,7 @@ export function declaredDomains({ shared, local, merged }) {
 }
 
 export const aboveZero = (x, whole = false) => typeof x === 'number' && (whole ? Number.isInteger(x) : Number.isFinite(x)) && x > 0;
-export const POSITIVE = [['queue', 'sweepAfterHours', false], ['pages', 'maxOfferChars', true], ['pages', 'entityAfterRules', true], ['pages', 'rollupAfterRules', true]];
+export const POSITIVE = [['queue', 'sweepAfterHours', false], ['pages', 'maxOfferChars', true], ['pages', 'entityAfterRules', true], ['pages', 'rollupAfterRules', true], ['pages', 'unusedAfterDays', true]];
 
 // Paths differ per machine, so only vault.local.json's count.
 let loaded;
@@ -367,6 +367,10 @@ export function readJsonSafe(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; }
 }
 
+export async function readJsonSafeAsync(file) {
+  try { return JSON.parse((await fs.promises.readFile(file, 'utf8')).replace(/^\uFEFF/, '')); } catch { return null; }
+}
+
 const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // Windows refuses a rename while another process (Obsidian, antivirus) briefly holds the file.
@@ -404,8 +408,20 @@ export function recordWrites(fn) {
   }
 }
 
+// The notes the search index should look at again, as "<ms>\t<rel>" lines, for when no index watcher is running. A
+// mark is a hint, so a write that fails is ignored.
+export const PENDING_FILE = () => path.join(ROOT, '.state', 'index', 'pending');
+export function markPending(rel) {
+  if (process.env.VAULT_INDEX === '0' || !/^wiki\/.+\.md$/i.test(rel)) return;
+  try {
+    fs.mkdirSync(path.dirname(PENDING_FILE()), { recursive: true });
+    fs.appendFileSync(PENDING_FILE(), `${Date.now()}\t${rel}\n`);
+  } catch {}
+}
+
 export function writeText(file, text) {
   noteBefore(file);
+  markPending(path.relative(ROOT, file).split(path.sep).join('/'));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text);
@@ -441,6 +457,16 @@ export function removeFile(file) {
   noteBefore(file);
   retry(() => fs.rmSync(file, { force: true }));
 }
+
+// Bookkeeping files in .state/ that a change row must never hold, such as the search index's: a tool run that records
+// its writes would otherwise read a whole database into its journal.
+export function writeState(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text);
+  try { retry(() => fs.renameSync(tmp, file)); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+}
+export const removeState = file => retry(() => fs.rmSync(file, { force: true }));
 
 // Only for a folder the tools keep for themselves, such as a clone in .sources/.
 export const removeDir = dir => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
@@ -504,6 +530,47 @@ export function readJsonl(file, missing = []) {
   });
 }
 
+// Which notes a session was served or opened, a row a hook or tool call, so /lint can tell the pages that earn their place
+// from dead weight; the session markers can't, since tidy prunes them with their session. A note goes by its key, a saved
+// source by its path. A vault-folder session's row says so, since upkeep and review open pages there. The rows are a
+// hint, as markPending's lines are, so a write that fails is dropped rather than cost the hook.
+const usageDir = () => path.join(ROOT, '.state', 'usage');
+export function recordUse(via, keys, { vault = false } = {}) {
+  const list = [...new Set(keys)].filter(k => typeof k === 'string' && k);
+  if (!list.length) return;
+  try {
+    const at = today();
+    appendJsonl(path.join(usageDir(), `${at.slice(0, 7)}.jsonl`), [{ at, via, keys: list, ...(vault && { vault: true }) }]);
+  } catch {}
+}
+// The rows of the months from since's on, and the day the first row outside the vault folder was recorded, '' when none
+// was: rows from this folder start before a commit brings the hooks to project sessions, and would start the clock early.
+export function usageRows(since = '') {
+  let files = [];
+  try { files = fs.readdirSync(usageDir()).filter(f => /^\d{4}-\d\d\.jsonl$/.test(f)).sort(); } catch {}
+  let first = '';
+  for (const f of files) {
+    first = readJsonl(path.join(usageDir(), f)).filter(r => !r.vault && typeof r.at === 'string').map(r => r.at).sort()[0] ?? '';
+    if (first) break;
+  }
+  const rows = files.filter(f => f.slice(0, 7) >= since.slice(0, 7)).flatMap(f => readJsonl(path.join(usageDir(), f)))
+    .filter(r => typeof r.at === 'string' && r.at >= since && Array.isArray(r.keys));
+  return { first, rows };
+}
+// Drops the usage months that end a month before the unusedAfterDays window opens. The earliest row outside the vault
+// folder stays, alone in its month's file, since usageRows starts the window's clock from it.
+export function pruneUsage() {
+  const cut = today(new Date(Date.now() - (config().pages.unusedAfterDays + 31) * 864e5)).slice(0, 7);
+  let files = [];
+  try { files = fs.readdirSync(usageDir()).filter(f => /^\d{4}-\d\d\.jsonl$/.test(f) && f.slice(0, 7) < cut).sort(); } catch {}
+  if (!files.length) return;
+  const clock = files.flatMap(f => readJsonl(path.join(usageDir(), f))).filter(r => !r.vault && typeof r.at === 'string')
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))[0];
+  const keep = clock && files.includes(`${clock.at.slice(0, 7)}.jsonl`) ? `${clock.at.slice(0, 7)}.jsonl` : null;
+  if (keep) writeText(path.join(usageDir(), keep), `${JSON.stringify(clock)}\n`);
+  for (const f of files) if (f !== keep) fs.rmSync(path.join(usageDir(), f), { force: true });
+}
+
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export const memo = f => {
@@ -556,6 +623,22 @@ export function filesIn(dir, ext = '', rel = '') {
   });
 }
 
+// filesIn with every folder's listing asked for at once, which a hook starts before parsing notes and awaits after.
+export async function filesInAsync(dir, ext = '', rel = '') {
+  let entries;
+  try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+  const subs = await Promise.all(entries.map(e => {
+    if (e.name.startsWith('.') || e.name === 'node_modules' || LEFTOVER.test(e.name)) return [];
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) return filesInAsync(path.join(dir, e.name), ext, r);
+    return e.name.endsWith(ext) ? [r] : [];
+  }));
+  return subs.flat();
+}
+
 // By `at`, not by file, so rows read the same whichever clone's file holds them.
 const atOf = r => String(r?.at ?? '');
 const byAt = (a, b) => (atOf(a) < atOf(b) ? -1 : atOf(a) > atOf(b) ? 1 : 0);
@@ -603,10 +686,10 @@ export function logError(name, e) {
 }
 
 // A hook section that fails, like a line built from a malformed config, costs its own result, not the rest of the hook.
-// Running out of time is the hook's failure, not the section's, so that error goes on up.
+// Running out of time is the hook's failure, not the section's, so that error goes on up, as does running out of a budget.
 export function guarded(name, fn, fallback = '') {
   try { return fn(); } catch (e) {
-    if (e?.code === 'EDEADLINE') throw e;
+    if (e?.code === 'EDEADLINE' || e?.code === 'EBUDGET') throw e;
     logError(name, e);
     return fallback;
   }

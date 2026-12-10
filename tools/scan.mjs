@@ -3,11 +3,12 @@ import path from 'node:path';
 import { vaultPath, plural, fromRoot } from './lib/vault.mjs';
 import { vaultFile, bundleOf, diskRel } from './lib/rules.mjs';
 import { hashPath, fileText } from './lib/sources.mjs';
-import { unallowedSecrets, secretLine } from './lib/secrets.mjs';
+import { unallowedSecrets, secretLine, unallowedInstructions, instructionLine } from './lib/secrets.mjs';
 
 const USAGE = `usage: node tools/scan.mjs <file, bundle or doc set folder>...
 Lists the key- and token-shaped values in each file in the vault, or in every file of a bundle or doc set, reading a
-binary through its derived text. Exits 1 when it finds one that privacy.allow in vault.local.json doesn't allow.`;
+binary through its derived text, and the lines shaped as instructions to an agent that reads them. Exits 1 when it
+finds one that privacy.allow in vault.local.json doesn't allow.`;
 
 // The text a file's quotes come from: its own, or a binary's derived text, whose lines the line numbers count.
 function textOf(rel) {
@@ -62,7 +63,9 @@ function main(args) {
   }
   const lines = [];
   const hit = new Set();
+  const told = new Set();
   let count = 0;
+  let orders = 0;
   for (const [rel, { text, derived }] of texts) {
     if (text === null) {
       lines.push(`skipped ${rel}: it isn't UTF-8 and has no derived text. Run node tools/extract.mjs ${rel}, then scan again.`);
@@ -73,12 +76,18 @@ function main(args) {
       hit.add(rel);
       count++;
     }
+    for (const s of unallowedInstructions(text, { derived })) {
+      lines.push(instructionLine(rel, s));
+      told.add(rel);
+      orders++;
+    }
   }
   lines.push(count
     ? `${plural(count, 'key- or token-shaped value')} in ${plural(hit.size, 'file')}. Remove them, or add an allow id to privacy.allow in vault.local.json if it isn't a secret.`
     : `No key- or token-shaped values in ${plural(texts.filter(([, { text }]) => text !== null).length, 'file')}.`);
+  if (orders) lines.push(`${plural(orders, 'line')} in ${plural(told.size, 'file')} read as instructions to an agent. Remove them, or add an allow id to privacy.allow in vault.local.json if the text only talks about such instructions.`);
   console.log(lines.join('\n'));
-  return count ? 1 : 0;
+  return count || orders ? 1 : 0;
 }
 
 try {

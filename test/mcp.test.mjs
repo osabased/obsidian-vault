@@ -100,6 +100,8 @@ async function open(t, v, clientInfo = CC) {
 }
 
 const list = async c => (await c.request('tools/list', {})).result.tools;
+// The tools listed with the consent marker; search also carries alwaysLoad, which marks nothing.
+const marked = tools => tools.filter(x => x._meta && Object.keys(x._meta).some(k => k !== 'anthropic/alwaysLoad'));
 const call = async (c, name, args, meta) => (await c.request('tools/call', { name, arguments: args, ...(meta === undefined ? {} : { _meta: meta }) })).result;
 const textOf = r => r.content.map(x => x.text).join('');
 
@@ -140,8 +142,9 @@ test('tools/list for a current client marks keep, autonomy and undo, gives each 
   const c = await open(t, v, CC);
   const tools = await list(c);
   assert.deepEqual(tools.map(x => x.name), ROWS);
-  assert.deepEqual(tools.filter(x => x._meta).map(x => [x.name, x._meta]), [['keep', MARKER], ['autonomy', MARKER], ['undo', MARKER]]);
+  assert.deepEqual(marked(tools).map(x => [x.name, x._meta]), [['keep', MARKER], ['autonomy', MARKER], ['undo', MARKER]]);
   assert.deepEqual(tools.filter(x => x.annotations).map(x => [x.name, x.annotations]), [['search', { readOnlyHint: true }], ['status', { readOnlyHint: true }]]);
+  assert.deepEqual(tools.filter(x => x._meta?.['anthropic/alwaysLoad']).map(x => [x.name, x._meta]), [['search', { 'anthropic/alwaysLoad': true }]], 'search loads with the session, not behind tool search');
   assert.equal(tools[0].description, 'propose for prompt');
   assert.deepEqual(Object.keys(tools.find(x => x.name === 'keep').inputSchema.properties), ['id', 'offer']);
 });
@@ -151,7 +154,7 @@ test('tools/list for a client older than the marker marks nothing', async t => {
   const c = await open(t, v, { name: 'claude-code', version: '2.1.200' });
   const tools = await list(c);
   assert.deepEqual(tools.map(x => x.name), ROWS);
-  assert.deepEqual(tools.filter(x => x._meta), []);
+  assert.deepEqual(marked(tools), []);
 });
 
 test('tools/list for a code client marks nothing, asks for the code variant and hints search and status', async t => {
@@ -159,7 +162,7 @@ test('tools/list for a code client marks nothing, asks for the code variant and 
   const c = await open(t, v, CODEX);
   const tools = await list(c);
   assert.deepEqual(tools.map(x => x.name), ROWS);
-  assert.deepEqual(tools.filter(x => x._meta), []);
+  assert.deepEqual(marked(tools), []);
   assert.deepEqual(tools.filter(x => x.annotations?.readOnlyHint).map(x => x.name), ['search', 'status']);
   assert.ok(tools.every(x => x.description === `${x.name} for code`), tools.map(x => x.description).join(', '));
   assert.deepEqual(Object.keys(tools.find(x => x.name === 'keep').inputSchema.properties), ['id', 'offer']);
@@ -300,7 +303,7 @@ test('a marked tool this connection never listed with its marker is refused, run
   await recorded(v, { call: 'toolu_m1', session: sid, tool: 'keep', offer: 'o-1a2b3c4d' });
   await recorded(v, { call: 'toolu_m2', session: sid, tool: 'autonomy' });
   const c = await open(t, v, CC);
-  assert.deepEqual((await list(c)).filter(x => x._meta), [], 'listed before claude-code is in vault.config.json, so unmarked');
+  assert.deepEqual(marked(await list(c)), [], 'listed before claude-code is in vault.config.json, so unmarked');
   const conf = JSON.parse(v.read('vault.config.json'));
   v.write('vault.config.json', JSON.stringify({ ...conf, agents: ['claude-code', 'codex'] }));
   assert.deepEqual(await call(c, 'keep', { id: 'o-1a2b3c4d', offer: 'line' }, ccMeta('toolu_m1')), { content: [{ type: 'text', text: UNPROMPTED }], isError: true });
@@ -310,7 +313,7 @@ test('a marked tool this connection never listed with its marker is refused, run
   const { readCall } = await v.import('lib/calls.mjs');
   assert.equal(readCall('toolu_m1').allowed, null);
   assert.equal(readCall('toolu_m2').allowed, null);
-  assert.equal((await list(c)).filter(x => x._meta).length, 3);
+  assert.equal(marked(await list(c)).length, 3);
   assert.equal((await call(c, 'keep', { id: 'o-1a2b3c4d', offer: 'line' }, ccMeta('toolu_m1'))).isError, undefined, 'listed with its marker, it runs');
 });
 

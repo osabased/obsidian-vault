@@ -74,7 +74,7 @@ export function sourceTexts(rel) {
 
 // The image types a quote may meet, wider than the sheets pick.mjs takes, so a .gif quote is told it is an image rather
 // than to run extract, which no extractor answers.
-const IMAGES = /\.(?:png|jpe?g|webp|gif|bmp|tiff?)$/i;
+export const IMAGES = /\.(?:png|jpe?g|webp|gif|bmp|tiff?)$/i;
 
 // What a quote from a file under raw/ is checked against: { texts }, or { why } when there is nothing to check it
 // against. A binary is read through its derived text without the anchor lines, so a quote may run across a page break.

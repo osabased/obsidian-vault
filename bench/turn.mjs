@@ -14,5 +14,14 @@ export function readTurn(out) {
       for (const b of e.message.content) if (b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) texts.push(b.text);
     }
   }
-  return result && { ...result, text: texts.length ? texts.join('\n\n') : result.result ?? '' };
+  return result && { ...result, text: texts.length ? texts.join('\n\n') : result.result ?? '', tokens: tokensOf(result) };
+}
+
+// The last result event's `usage` is its last model call alone, while `modelUsage` sums every call of the run, the
+// subagents' too, as `total_cost_usd` does.
+function tokensOf(r) {
+  const models = r.modelUsage && typeof r.modelUsage === 'object' ? Object.values(r.modelUsage) : [];
+  if (models.length) return models.reduce((s, m) => s + (m.inputTokens ?? 0) + (m.outputTokens ?? 0) + (m.cacheReadInputTokens ?? 0) + (m.cacheCreationInputTokens ?? 0), 0);
+  const u = r.usage ?? {};
+  return (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
 }

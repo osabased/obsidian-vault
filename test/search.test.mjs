@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { parse } from '../tools/lib/frontmatter.mjs';
 import { toolNamed } from '../tools/mcp/tools.mjs';
 import * as claudeCode from '../tools/adapters/claude-code/adapter.mjs';
-import { makeVault, ruleNote, pageNote as page } from './fixture.mjs';
+import { makeVault, ruleNote, pageNote as page, sha256, cleanEnv } from './fixture.mjs';
 
 const search = (v, ...args) => v.run('search.mjs', args);
 // Each result starts with its rank and key, so the keys in order are the ranking.
@@ -31,7 +34,7 @@ test("a rule's Do line counts less than its keywords", t => {
   assert.deepEqual(ranked(search(v, 'zebra')), ['glim/beta', 'glim/alpha']);
 });
 
-test('a result gives its kind, topic, summary or Do line, path and the line that matched', t => {
+test('a result gives its kind, topic, summary or Do line, path, and the section that holds the words', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/lit-types.md', page({ kind: 'concept', summary: "'What the type checker does.'", body: ['Intro.', '', 'The checker runs in strict mode on save.'] }));
   v.write('wiki/glim/code/strict.md', ruleNote({ keywords: ['strict'], doLine: 'Start files with a purpose line.' }));
@@ -45,7 +48,11 @@ test('a result gives its kind, topic, summary or Do line, path and the line that
     '2. glim/lit-types · concept page · topic code',
     '   What the type checker does.',
     `   ${path('wiki/glim/code/lit-types.md')}`,
-    '   > The checker runs in strict mode on save.',
+    '',
+    'Intro.',
+    '',
+    'The checker runs in strict mode on save.',
+    '',
     '',
   ].join('\n'));
 });
@@ -98,6 +105,33 @@ test('--raw also searches the text under raw/refs/, and the filters leave it out
   assert.deepEqual(ranked(search(v, 'shop', '--raw', '--kind', 'concept')), ['glim/shop']);
 });
 
+test('--raw searches a binary source through its derived text', t => {
+  const v = makeVault(t);
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from([0xff, 0xfe, 0x00])]);
+  v.write('raw/refs/paper.pdf', pdf);
+  v.write(`derived/${sha256(pdf)}.md`, ['---', 'kind: pdf', 'extractor: fixture', "extractor_version: '1'", 'source: raw/refs/paper.pdf', '---', '[p. 1]', 'The goldfish stuck to a window screen.', ''].join('\n'));
+  const r = search(v, 'goldfish window', '--raw');
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(ranked(r), ['raw/refs/paper.pdf']);
+  assert.doesNotMatch(r.stdout, /\[p\. 1\]/);
+});
+
+// A cache bucket keeps only the files its last call named, so a --raw search sharing lint's would drop the hashes of a
+// bundle's files and the next lint would hash them all again.
+test("--raw keeps its hashes apart from lint's, so a search drops none of lint's", t => {
+  const v = makeVault(t);
+  v.write('raw/refs/paper.pdf', Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from([0xff, 0xfe, 0x00])]));
+  const files = ['a.bin', 'b.bin'].map(f => `raw/refs/kit/${f}`);
+  files.forEach((f, i) => v.write(f, Buffer.from([0xff, 0x00, i])));
+  v.write('raw/refs/kit/source.md', ['---', 'url: https://example.com/kit', 'fetched: 2026-10-01', 'sha256:', ...files.map(f => `  - '${sha256(fs.readFileSync(v.at(...f.split('/'))))}  ${f.slice('raw/refs/kit/'.length)}'`), '---', ''].join('\n'));
+  v.run('lint.mjs', []);
+  const lintHashes = () => Object.keys(JSON.parse(fs.readFileSync(v.at('.state', 'cache', '.hashes.json'), 'utf8')).notes ?? {}).sort();
+  const before = lintHashes();
+  assert.deepEqual(before, files);
+  assert.equal(search(v, 'anything', '--raw').code, 0);
+  assert.deepEqual(lintHashes(), before);
+});
+
 test('--limit caps the results and says how many more matched', t => {
   const v = makeVault(t);
   for (const s of ['aa', 'bb', 'cc']) v.write(`wiki/glim/code/${s}.md`, page({ kind: 'concept', body: ['Gizmo.'] }));
@@ -120,7 +154,7 @@ test('a bad call prints the usage and exits 2, and --help lists the filters', t 
 });
 
 // Text enough to put a note past the size --note prints whole, so it lists its sections.
-const filler = 'Filler words. '.repeat(120);
+const filler = 'Filler words. '.repeat(1200);
 // A page with sections at two levels, a heading-shaped line inside a code fence, and a footnote cited above its section.
 const easing = (extra = []) => page({
   kind: 'concept', topic: 'motion', summary: "'How fades ease.'", extra,
@@ -138,14 +172,14 @@ test('--note lists a note\'s sections with their size in tokens, after a head li
   assert.equal(r.code, 0, r.stderr);
   const out = r.stdout.split('\n');
   assert.deepEqual(out.slice(0, 2), ['glim/easing · concept page · topic motion', `   ${at(v, 'wiki/glim/motion/easing.md')}`]);
-  assert.deepEqual(out.slice(2, -1).map(l => l.replace(/~\d+ tok$/, '~N tok')), ['(top) · ~N tok', '  ## Easing basics · ~N tok', '    ### Curves · ~N tok', '  ## Timing · ~N tok']);
+  assert.deepEqual(out.slice(2, -1).map(l => l.replace(/~[\d.]+k? tok$/, '~N tok')), ['(top) · ~N tok', '  ## Easing basics · ~N tok', '    ### Curves · ~N tok', '  ## Timing · ~N tok']);
   // The slug alone finds the note when only one note has it.
   assert.equal(search(v, '--note', 'easing').stdout, r.stdout);
 });
 
-test('a rule over 400 tokens lists (top), which holds its Do, Not and Because lines, before its sections', t => {
+test('a rule over 4000 tokens lists (top), which holds its Do, Not and Because lines, before its sections', t => {
   const v = makeVault(t);
-  const examples = Array.from({ length: 60 }, (_, i) => `- Example ${i + 1}: a fade that runs a little too long and hides the button under it.`);
+  const examples = Array.from({ length: 200 }, (_, i) => `- Example ${i + 1}: a fade that runs a little too long and hides the button under it.`);
   const rule = ruleNote({ doLine: 'Keep fades under 200 ms.', notLine: 'Fade a whole screen.', because: 'Long fades hide the controls.' });
   v.write('wiki/glim/code/fades.md', rule.replace('## Examples\n', `## Examples\n${examples.join('\n')}\n`));
   const list = search(v, '--note', 'glim/fades');
@@ -157,10 +191,30 @@ test('a rule over 400 tokens lists (top), which holds its Do, Not and Because li
 
 test('a section\'s size counts its subsections, in tens of tokens below a thousand and in thousands past it', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/motion/long.md', page({ kind: 'concept', topic: 'motion', body: ['## Big', '', 'x'.repeat(4400), '', '## Small', '', 'Short.'] }));
+  v.write('wiki/glim/motion/long.md', page({ kind: 'concept', topic: 'motion', body: ['## Big', '', 'x'.repeat(16400), '', '## Small', '', 'Short.'] }));
   const r = search(v, '--note', 'glim/long');
-  assert.match(r.stdout, /^ {2}## Big · ~1\.1k tok$/m);
+  assert.match(r.stdout, /^ {2}## Big · ~4\.1k tok$/m);
   assert.match(r.stdout, /^ {2}## Small · ~10 tok$/m);
+});
+
+test('the three best results print the section holding the most of the words, cut past 1200 tokens, with its footnotes', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/motion/easing.md', easing());
+  const r = search(v, 'ease', 'entries');
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /\n\n## Easing basics\n\nEase out for entries\.\[\^1\]\n\[\^1\]: measured 2026-10-02 · timed in a trace\n/);
+  assert.ok(!r.stdout.includes('Use cubic curves.'), r.stdout);
+  // One word of two is too few to stand for the question.
+  v.write('wiki/glim/motion/drift.md', page({ kind: 'concept', topic: 'motion', body: ['## Drift', '', 'Entries drift.'] }));
+  assert.ok(!search(v, 'drift', 'zebra').stdout.includes('## Drift'));
+  v.write('wiki/glim/motion/huge.md', page({ kind: 'concept', topic: 'motion', body: ['## Huge zebra', '', ...Array.from({ length: 400 }, (_, i) => `zebra line ${i} of the long section`)] }));
+  const big = search(v, 'huge', 'zebra').stdout;
+  assert.match(big, /\n\[… section continues; read it with note and heading\]\n/);
+  assert.ok(Buffer.byteLength(big) / 4 < 1300, String(Buffer.byteLength(big)));
+  // Past the third result, and with --raw, a result keeps its one line.
+  for (const n of [1, 2, 3, 4]) v.write(`wiki/glim/motion/z${n}.md`, page({ kind: 'concept', topic: 'motion', keywords: ['zebra', 'huge'], body: ['Zebra huge one.'] }));
+  const many = search(v, 'huge', 'zebra').stdout;
+  assert.equal(many.split('\n\n').length - 1, 3 * 2, many);
 });
 
 test('--note with --heading prints the first section whose heading holds the words, to the next heading of its level or higher', t => {
@@ -260,7 +314,7 @@ test('--note finds a moved note by the key it had before the move', t => {
   assert.match(search(v, '--note', 'other/old').stdout, /^glim\/new · rule/);
 });
 
-test('--note prints a note under 400 tokens whole after its head line, and lists a longer one\'s sections', t => {
+test('--note prints a note under 4000 tokens whole after its head line, and lists a longer one\'s sections', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/rule.md', ruleNote({ doLine: 'Paint zebra.', notLine: 'Paint stripes.', because: 'Zebras.' }));
   const short = search(v, '--note', 'glim/rule');
@@ -274,11 +328,11 @@ test('--note prints a note under 400 tokens whole after its head line, and lists
   assert.equal(v.run('search.mjs', ['--json'], { input: { note: 'glim/rule', heading: null } }).stdout, short.stdout);
   v.write('wiki/glim/code/code.md', page({ kind: 'concept', body: ['    code line', '', 'Tail.'] }));
   assert.match(search(v, '--note', 'glim/code').stdout, /\n\n {4}code line\n\nTail\.\n$/);
-  // At 400 tokens the note lists its sections.
-  v.write('wiki/glim/code/under.md', page({ kind: 'concept', body: ['x'.repeat(1599)] }));
-  assert.match(search(v, '--note', 'glim/under').stdout, /\n\nx{1599}\n$/);
-  v.write('wiki/glim/code/edge.md', page({ kind: 'concept', body: ['x'.repeat(1600)] }));
-  assert.match(search(v, '--note', 'glim/edge').stdout, /\n\(top\) · ~400 tok\n$/);
+  // At 4000 tokens the note lists its sections.
+  v.write('wiki/glim/code/under.md', page({ kind: 'concept', body: ['x'.repeat(15999)] }));
+  assert.match(search(v, '--note', 'glim/under').stdout, /\n\nx{15999}\n$/);
+  v.write('wiki/glim/code/edge.md', page({ kind: 'concept', body: ['x'.repeat(16000)] }));
+  assert.match(search(v, '--note', 'glim/edge').stdout, /\n\(top\) · ~4\.0k tok\n$/);
 });
 
 test('--note lists the text above the first heading as (top), and headings at every level', t => {
@@ -434,7 +488,7 @@ test('comments are hidden from what search prints and ranks, as Obsidian hides t
 
 test('sizes round up to the next unit, --help wins over the other options, and a basis that is no basis earns no trust', t => {
   const v = makeVault(t);
-  v.write('wiki/glim/code/edge.md', page({ kind: 'concept', body: ['## Big', '', 'x'.repeat(3975), '', '## Small', '', 'S.'] }));
+  v.write('wiki/glim/code/edge.md', page({ kind: 'concept', body: ['## Big', '', 'x'.repeat(3975), '', '## Small', '', 'S.', '', '## Rest', '', filler] }));
   assert.match(search(v, '--note', 'glim/edge').stdout, /^ {2}## Big · ~1\.0k tok$/m);
   const help = search(v, '--help', '--heading', 'x');
   assert.equal(help.code, 0, help.stderr);
@@ -457,4 +511,181 @@ test('a blank filter or limit on the command line counts as not given, as it doe
     assert.equal(r.code, 0, `${flag}: ${r.stderr}`);
     assert.deepEqual(ranked(r), ['glim/zebra'], flag);
   }
+});
+
+const ON = { env: { VAULT_INDEX: '1' } };
+test('with the index built, search ranks as it does in memory, and sees a note the vault writes before any rebuild', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/fade-easing.md', page({ kind: 'concept', summary: "'How fades ease.'" }));
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Motion on screens.'" }));
+  v.write('wiki/glim/code/layout-grid.md', page({ kind: 'concept', body: ['Cards sit on a grid. Easing is out of scope here.'] }));
+  const built = v.run('index-watch.mjs', ['--build'], ON);
+  assert.equal(built.code, 0, built.stderr);
+  assert.ok(fs.readdirSync(v.at('.state', 'index')).some(f => /^index-.+\.db$/.test(f)));
+  const memory = search(v, 'easing grid');
+  const indexed = v.run('search.mjs', ['easing grid'], ON);
+  assert.equal(indexed.code, 0, indexed.stderr);
+  assert.equal(indexed.stdout, memory.stdout);
+  // The index served: a same-size edit that keeps the file's old mtime is one only a stat could miss.
+  const file = v.at('wiki', 'glim', 'code', 'motion.md');
+  fs.utimesSync(file, new Date(Date.now() - 3600e3), new Date(Date.now() - 3600e3));
+  v.run('index-watch.mjs', ['--build'], ON);
+  const { mtime } = fs.statSync(file);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('easing', 'zqzqzq'));
+  fs.utimesSync(file, mtime, mtime);
+  assert.deepEqual(ranked(search(v, 'zqzqzq')), ['glim/motion']);
+  assert.deepEqual(ranked(v.run('search.mjs', ['zqzqzq'], ON)), []);
+  // A note added after the build is found from the listing; no watcher runs here.
+  v.write('wiki/glim/code/grid-gaps.md', page({ kind: 'concept', keywords: ['grid'], summary: "'Gaps between cards.'" }));
+  assert.ok(ranked(v.run('search.mjs', ['grid'], ON)).includes('glim/grid-gaps'));
+});
+
+test('with the index built, a search of raw/refs/ ranks as it does in memory, and leaves out a copy a newer one replaces', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/fade-easing.md', page({ kind: 'concept', summary: "'How fades ease.'" }));
+  v.write('raw/refs/easing-guide.md', ['---', 'url: https://example.com/e', 'fetched: 2026-01-01', '---', '', 'Easing curves and the grid.'].join('\n'));
+  v.write('raw/refs/easing-guide.0a1b2c3d.md', ['---', 'url: https://example.com/e', 'fetched: 2026-02-01', "replaces: 'raw/refs/easing-guide.md'", '---', '', 'Easing curves, newer.'].join('\n'));
+  v.write('raw/refs/grid-notes.md', ['---', 'url: https://example.com/g', 'fetched: 2026-01-01', '---', '', 'A grid of cards, with easing.'].join('\n'));
+  const memory = search(v, 'easing grid', '--raw');
+  const built = v.run('index-watch.mjs', ['--build'], ON);
+  assert.equal(built.code, 0, built.stderr);
+  const indexed = v.run('search.mjs', ['easing grid', '--raw'], ON);
+  assert.equal(indexed.stdout, memory.stdout);
+  assert.match(indexed.stdout, /raw\/refs\/easing-guide\.0a1b2c3d\.md/);
+  assert.doesNotMatch(indexed.stdout, /raw\/refs\/easing-guide\.md /);
+  assert.doesNotMatch(v.run('search.mjs', ['easing grid'], ON).stdout, /raw\/refs/, 'without raw, sources stay out');
+});
+
+test('the watcher builds the generated files once the notes stop changing', async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  const watching = v.runAsync('index-watch.mjs', [], { ...ON, timeout: 60e3 });
+  const until = async (ok, what) => {
+    for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
+    assert.fail(`timed out waiting for ${what}`);
+  };
+  try {
+    await until(() => v.exists('index.md') && v.read('index.md').includes('wiki/glim/code/motion'), 'the first build');
+    v.write('wiki/glim/code/zebra-gaps.md', page({ kind: 'concept', summary: "'Gaps between zebras.'" }));
+    await until(() => v.read('index.md').includes('zebra-gaps'), 'a build after the new note');
+  } finally {
+    // The vault is removed after the test, which Windows refuses while the watcher holds its files.
+    v.run('index-watch.mjs', ['--stop'], ON);
+    await watching;
+  }
+});
+
+test('the watcher indexes a source saved under raw/refs/ after it started', async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  v.write('raw/refs/old-guide.md', ['---', 'url: https://example.com/o', 'fetched: 2026-01-01', '---', '', 'Nothing here.'].join('\n'));
+  const watching = v.runAsync('index-watch.mjs', [], { ...ON, timeout: 60e3 });
+  const until = async (ok, what) => {
+    for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
+    assert.fail(`timed out waiting for ${what}`);
+  };
+  // Read the index itself: a search with no index ranks in memory and would find the source anyway.
+  const indexed = rel => {
+    const dir = v.at('.state', 'index');
+    const dbs = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^index-.+\.db$/.test(f)) : [];
+    return dbs.some(f => {
+      const db = new DatabaseSync(path.join(dir, f), { readOnly: true });
+      try { return !!db.prepare('select 1 from notes where rel = ?').get(rel); } catch { return false; } finally { db.close(); }
+    });
+  };
+  const found = () => indexed('raw/refs/new-guide.md');
+  try {
+    await until(() => indexed('raw/refs/old-guide.md'), 'the first build');
+    v.write('raw/refs/new-guide.md', ['---', 'url: https://example.com/n', 'fetched: 2026-01-01', '---', '', 'The zqwarp flag.'].join('\n'));
+    await until(found, 'the new source in the index');
+  } finally {
+    v.run('index-watch.mjs', ['--stop'], ON);
+    await watching;
+  }
+});
+
+test('VAULT_INDEX=0 turns the index off: --build refuses and nothing is written', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'] }));
+  const r = v.run('index-watch.mjs', ['--build']);
+  assert.equal(r.code, 1);
+  assert.ok(!fs.existsSync(v.at('.state', 'index')) || !fs.readdirSync(v.at('.state', 'index')).some(f => f.endsWith('.db')));
+});
+
+test('with no watcher running, a search sees a note edited after the index was built, as a stat finds it', async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Motion.'" }));
+  v.run('index-watch.mjs', ['--build'], ON);
+  // Past the window in which a note indexed just after its save is checked again anyway.
+  await new Promise(r => setTimeout(r, 2500));
+  const file = v.at('wiki', 'glim', 'code', 'motion.md');
+  fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8').replace('easing', 'zqzqzq')}\nMore text.\n`);
+  assert.deepEqual(ranked(v.run('search.mjs', ['zqzqzq'], ON)), ['glim/motion']);
+  assert.deepEqual(ranked(v.run('search.mjs', ['easing'], ON)), []);
+});
+
+test('a note renamed only in case is one note in the index, on a file system that ignores case too', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/Motion.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Motion.'" }));
+  v.run('index-watch.mjs', ['--build'], ON);
+  fs.renameSync(v.at('wiki', 'glim', 'code', 'Motion.md'), v.at('wiki', 'glim', 'code', 'motion.md'));
+  assert.deepEqual(ranked(v.run('search.mjs', ['easing'], ON)), ['glim/motion']);
+  v.run('index-watch.mjs', ['--build'], ON);
+  assert.deepEqual(ranked(v.run('search.mjs', ['easing'], ON)), ['glim/motion'], 'after a full build too');
+});
+
+test("a hook's catch-up of the index stops at its budget and ranks in memory, and a call with time catches up", t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Motion.'" }));
+  v.run('index-watch.mjs', ['--build'], ON);
+  for (let i = 0; i < 20; i++) v.write(`wiki/glim/code/zq-${i}.md`, page({ kind: 'concept', keywords: ['zqwarp'], summary: `'Warp ${i}.'` }));
+  // In a process of its own, which holds the index open until it exits.
+  const lib = name => JSON.stringify(pathToFileURL(v.at('tools', 'lib', name)).href);
+  const inHook = (timeout, body) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+    `const { indexRanker } = await import(${lib('index.mjs')}); const d = await import(${lib('deadline.mjs')}); d.armDeadline(); ${body}`,
+  ], { cwd: v.root, env: cleanEnv({ VAULT_INDEX: '1', VAULT_HOOK_TIMEOUT: timeout }) }).toString());
+  assert.equal(inHook('0.001', 'console.log(JSON.stringify(indexRanker()));'), null, 'a hook with no time left ranks in memory');
+  const out = inHook('100000', `const late = d.withBudget(0, () => indexRanker()); const rank = indexRanker();
+    console.log(JSON.stringify({ late, hits: rank && rank('zqwarp').hits.length }));`);
+  assert.equal(out.late, null, 'past its budget, the index does not serve');
+  assert.equal(out.hits, 20, 'with time, it catches up and serves');
+});
+
+test('the index ranks the sources of a vault whose pages name hundreds of them', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion.'" }));
+  v.write('raw/refs/zq-guide.md', ['---', 'url: https://example.com/z', 'fetched: 2026-01-01', '---', '', 'Zqwarp curves.'].join('\n'));
+  v.run('index-watch.mjs', ['--build'], ON);
+  const sources = [...Array.from({ length: 300 }, (_, i) => `raw/refs/other-${i}.md`), 'raw/refs/zq-guide.md'];
+  const lib = JSON.stringify(pathToFileURL(v.at('tools', 'lib', 'index.mjs')).href);
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e',
+    `const { indexRanker } = await import(${lib}); const rank = indexRanker({ pool: 40, sources: ${JSON.stringify(sources)} });
+    console.log(JSON.stringify(rank('zqwarp').hits.map(h => h.rel)));`,
+  ], { cwd: v.root, env: cleanEnv({ VAULT_INDEX: '1' }) }).toString();
+  assert.deepEqual(JSON.parse(out), ['raw/refs/zq-guide.md']);
+});
+
+test('--limit above the pool the index ranks shows as many results as the in-memory ranker', t => {
+  const v = makeVault(t);
+  for (let i = 0; i < 410; i++) v.write(`wiki/glim/code/n${i}.md`, page({ kind: 'concept', keywords: ['easing'], summary: `'Note ${i}.'` }));
+  v.run('index-watch.mjs', ['--build'], ON);
+  const indexed = v.run('search.mjs', ['easing', '--limit', '405'], ON).stdout;
+  assert.equal(ranked({ stdout: indexed }).length, 405);
+  assert.match(indexed, /5 more matched/);
+});
+
+test('a build deletes index files of other versions a day old, and a search trims a pending file grown past its cap', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'] }));
+  const old = v.at('.state', 'index', 'index-0123456789abcdef.db');
+  v.write('.state/index/index-0123456789abcdef.db', '');
+  const dayAgo = new Date(Date.now() - 25 * 3600e3);
+  fs.utimesSync(old, dayAgo, dayAgo);
+  const pending = v.at('.state', 'index', 'pending');
+  v.write('.state/index/pending', `${Date.now() - 3600e3}\twiki/glim/code/motion.md\n`.repeat(40000));
+  assert.ok(fs.statSync(pending).size > 1 << 20);
+  assert.equal(v.run('search.mjs', ['easing'], ON).code, 0);
+  assert.ok(!fs.existsSync(pending) || fs.statSync(pending).size < 1 << 10, 'the marks older than the window go');
+  v.run('index-watch.mjs', ['--build'], ON);
+  assert.ok(!fs.existsSync(old), 'the old version is deleted');
 });

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeVault, cleanEnv, ruleNote, pageNote as page, sourcePage, userTurn, sessionId, sectionOf, withFields, sha256 } from './fixture.mjs';
+import { makeVault, cleanEnv, ruleNote, pageNote as page, sourcePage, userTurn, sessionId, sectionOf, withFields, sha256, lintFound } from './fixture.mjs';
 
 
 test('review sources lists the files in raw/refs/ no source page names, and status lists them too', t => {
@@ -23,6 +23,19 @@ test('review sources lists the files in raw/refs/ no source page names, and stat
   ]);
 });
 
+test("a source page's also names the other saves of its source, so review sources leaves them out, and lint checks each exists", async t => {
+  const v = makeVault(t);
+  for (const f of ['raw/refs/named.md', 'raw/refs/named-again.md', 'raw/refs/blocked.md', 'raw/refs/other.md']) v.write(f, 'x');
+  const extra = ['also:', '  - raw/refs/named-again.md', '  - raw/refs/blocked.md'];
+  v.write('wiki/glim/source-named.md', page({ kind: 'source', extra: ['source: raw/refs/named.md', ...extra], body: ['## Rules'] }));
+  assert.equal(v.run('review.mjs', ['sources']).stdout, 'raw/refs/other.md\n');
+  assert.deepEqual((await lintFound(v, /also/)).map(f => f.msg), []);
+  v.write('wiki/glim/source-named.md', page({ kind: 'source', extra: ['source: raw/refs/named.md', 'also:', '  - raw/refs/gone.md'], body: ['## Rules'] }));
+  assert.deepEqual((await lintFound(v, /also/)).map(f => [f.level, f.msg]), [['error', 'also names raw/refs/gone.md, which is no file under raw/refs/. List the other saves of this source by their paths from the vault root']]);
+  v.write('wiki/glim/note.md', page({ kind: 'concept', extra: ['also:', '  - raw/refs/other.md'], body: ['A note.'] }));
+  assert.ok((await lintFound(v, /also is for source pages/)).length);
+});
+
 test('review sources says so when every source has a page, and takes no other arguments', t => {
   const v = makeVault(t);
   const done = { code: 0, stdout: 'Every file in raw/refs/ has a source page.\n', stderr: '' };
@@ -31,7 +44,7 @@ test('review sources says so when every source has a page, and takes no other ar
   v.write('wiki/glim/source-named.md', sourcePage({ source: 'raw/refs/named.md' }));
   assert.deepEqual(v.run('review.mjs', ['sources']), done);
   assert.equal(v.run('review.mjs', ['sources', 'raw/refs']).code, 2);
-  assert.deepEqual(v.run('review.mjs', []), { code: 2, stdout: '', stderr: 'usage: node tools/review.mjs status\n       node tools/review.mjs done\n       node tools/review.mjs upkeep\n       node tools/review.mjs upkeep-done\n       node tools/review.mjs sources\n       node tools/review.mjs found [session-id] < {"keys": [...], "what": "..."}\n' });
+  assert.deepEqual(v.run('review.mjs', []), { code: 2, stdout: '', stderr: 'usage: node tools/review.mjs status\n       node tools/review.mjs done\n       node tools/review.mjs upkeep\n       node tools/review.mjs upkeep-done\n       node tools/review.mjs unused\n       node tools/review.mjs sources\n       node tools/review.mjs found [session-id] < {"keys": [...], "what": "..."}\n' });
 });
 
 test('review sources leaves out the files other tools drop in raw/refs/, and links to folders', t => {
@@ -317,7 +330,7 @@ test('a copy whose lstat is refused is unreadable, as when its read is, and the 
   const { sourceChains } = await v.import('lib/sources.mjs');
   v.write('raw/refs/a.md', refsCopy('one'));
   v.write('raw/refs/b.md', refsCopy('two'));
-  for (const method of ['lstatSync', 'readFileSync']) {
+  for (const method of ['lstatSync', 'readFileSync', 'openSync']) {
     const orig = fs[method];
     t.mock.method(fs, method, function (p, ...rest) {
       if (path.basename(String(p)) === 'a.md') throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
@@ -366,7 +379,7 @@ test('a copy deleted from raw/refs/ leaves .refs.json, and a change to the code 
   assert.deepEqual([...sourceChains().chains.keys()], ['https://pkg.invalid/two']);
   assert.deepEqual(Object.keys(refsCache(v).notes), ['raw/refs/b.md']);
   const stamp = refsCache(v).stamp;
-  fs.appendFileSync(v.at('tools', 'lib', 'frontmatter.mjs'), '\n// another shape\n');
+  v.write('tools/lib/frontmatter.mjs', `${v.read('tools/lib/frontmatter.mjs')}\n// another shape\n`, { saved: null });
   // A process reads the code once, so the next process sees the change.
   const lib = pathToFileURL(v.at('tools', 'lib', 'sources.mjs')).href;
   execFileSync(process.execPath, ['--input-type=module', '-e', `(await import(${JSON.stringify(lib)})).sourceChains();`], { env: cleanEnv() });

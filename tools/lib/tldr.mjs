@@ -9,7 +9,7 @@ import { vaultPath, statePath, readJsonSafe, writeJson, rewriteText, readPlain, 
 import { headingsOf, unfenced, linksUnder, resolver, isLive, isUserPage, isSourcePage, isOpen, settledByTime } from './rules.mjs';
 import { codeStamp } from './cache.mjs';
 import { parse } from './frontmatter.mjs';
-import { remaining } from './deadline.mjs';
+import { remaining, checkBudget } from './deadline.mjs';
 
 export const START = '<!-- tldr:start -->';
 export const END = '<!-- tldr:end -->';
@@ -313,37 +313,45 @@ export function refreshTldrs(notes, { check = false } = {}) {
   const next = {};
   const pages = [];
   const waiting = [];
-  for (const n of notes.filter(getsTldr)) {
-    const dos = dosOf(n, byKey, resolve);
-    const hash = fingerprint(n.contentHash, dos);
-    if (!check && old[n.rel] === hash) {
-      next[n.rel] = hash;
-      continue;
-    }
-    if (!held(n) || performance.now() > until) {
-      waiting.push(n.rel);
-      continue;
-    }
-    const done = guarded('tldr', () => {
-      const file = vaultPath(...n.rel.split('/'));
-      // A page deleted since the notes were read has no block to write.
-      if (!fs.existsSync(file)) return true;
-      const layout = readPlain(file);
-      const clean = withoutTldr(layout.text);
-      const after = placeTldr(clean, renderTldr(clean, dos));
-      if (after === layout.text) next[n.rel] = hash;
-      else if (check) pages.push(n.rel);
-      else if (withoutTldr(after) !== clean || !after.startsWith(clean.slice(0, bodyStart(clean)))) logError('tldr', `refused to write ${n.rel}: the new text changes the page outside its TL;DR block`);
-      else {
-        const text = restore(after, layout);
-        rewriteText(file, text);
-        pages.push(n.rel);
-        next[n.rel] = fingerprint(shortHash(text), dos);
+  // A build stopped at its budget keeps the blocks it checked, so the next one starts past them.
+  let whole = false;
+  try {
+    for (const n of notes.filter(getsTldr)) {
+      checkBudget();
+      const dos = dosOf(n, byKey, resolve);
+      const hash = fingerprint(n.contentHash, dos);
+      if (!check && old[n.rel] === hash) {
+        next[n.rel] = hash;
+        continue;
       }
-      return true;
-    }, false);
-    if (!done) waiting.push(n.rel);
+      if (!held(n) || performance.now() > until) {
+        waiting.push(n.rel);
+        continue;
+      }
+      const done = guarded('tldr', () => {
+        const file = vaultPath(...n.rel.split('/'));
+        // A page deleted since the notes were read has no block to write.
+        if (!fs.existsSync(file)) return true;
+        const layout = readPlain(file);
+        const clean = withoutTldr(layout.text);
+        const after = placeTldr(clean, renderTldr(clean, dos));
+        if (after === layout.text) next[n.rel] = hash;
+        else if (check) pages.push(n.rel);
+        else if (withoutTldr(after) !== clean || !after.startsWith(clean.slice(0, bodyStart(clean)))) logError('tldr', `refused to write ${n.rel}: the new text changes the page outside its TL;DR block`);
+        else {
+          const text = restore(after, layout);
+          rewriteText(file, text);
+          pages.push(n.rel);
+          next[n.rel] = fingerprint(shortHash(text), dos);
+        }
+        return true;
+      }, false);
+      if (!done) waiting.push(n.rel);
+    }
+    whole = true;
+  } finally {
+    const kept = whole ? next : { ...old, ...next };
+    if (!check && JSON.stringify(kept) !== JSON.stringify(old)) writeJson(STATE(), kept);
   }
-  if (!check && JSON.stringify(next) !== JSON.stringify(old)) writeJson(STATE(), next);
   return { pages, waiting };
 }

@@ -70,6 +70,24 @@ test('it writes with writeText, and lint checks the result as it checks any bund
   assert.deepEqual((await bundleFound(v)).map(f => [f.file, f.msg]), [['raw/refs/lib/source.md', "b.txt doesn't match its sha256 line in source.md"]]);
 });
 
+test('lint keeps a bundle file\'s hash while its size and mtime hold, and hashes it again once either changes', async t => {
+  const v = withLib(t);
+  assert.equal(bundle(v, ['raw/refs/lib']).code, 0);
+  const b = v.at('raw', 'refs', 'lib', 'b.txt');
+  const old = new Date(Date.now() - 60e3);
+  fs.utimesSync(b, old, old);
+  assert.deepEqual(await bundleFound(v), []);
+  const kept = JSON.parse(fs.readFileSync(v.at('.state', 'cache', '.hashes.json'), 'utf8')).notes['raw/refs/lib/b.txt'];
+  assert.equal(kept.value, sha256('b\n'));
+  // Same size and mtime: the kept hash stands, so a byte swapped behind lint's back isn't read.
+  fs.writeFileSync(b, 'c\n');
+  fs.utimesSync(b, old, old);
+  assert.deepEqual(await bundleFound(v), []);
+  const later = new Date(Date.now() - 30e3);
+  fs.utimesSync(b, later, later);
+  assert.deepEqual((await bundleFound(v)).map(f => [f.file, f.msg]), [['raw/refs/lib/source.md', "b.txt doesn't match its sha256 line in source.md"]]);
+});
+
 test('a folder that holds a bundle, a doc set or a source.md of its own is refused, since it would swallow it', t => {
   const v = makeVault(t);
   v.write('raw/refs/kit/inner/a.txt', 'a\n');

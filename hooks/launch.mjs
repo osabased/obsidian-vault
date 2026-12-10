@@ -8,7 +8,7 @@ import { vaultFolder, liveTools, working, fail as failLine } from './live.mjs';
 // commit changed tools/, so a pull reaches the next session; the other hooks run often and use the copy current names.
 // The failures here print the line runHook prints, and exit 1, which Claude Code shows as a hook error while the call
 // goes ahead.
-const HOOKS = ['session-start', 'prompt', 'edit', 'stop', 'subagent-start', 'vault-call'];
+const HOOKS = ['session-start', 'prompt', 'edit', 'stop', 'subagent-start', 'vault-call', 'lookup-call', 'read-call'];
 const CONFIGURE = 'run claude plugin configure obsidian-vault@obsidian-vault';
 const [hook = '', timeout] = process.argv.slice(2);
 const fail = why => failLine(hook, why);

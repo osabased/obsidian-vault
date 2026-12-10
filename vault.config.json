@@ -1,6 +1,9 @@
 {
   "rules": false,
   "domains": {},
+  "extractors": [
+    "pdftotext"
+  ],
   "delivery": {
     "maxRulesPerEdit": 3,
     "maxRuleChars": 300,
@@ -16,6 +19,10 @@
   "lint": {
     "remindAfterDays": 14,
     "remindAfterNotes": 10,
-    "upkeep": true
+    "upkeep": true,
+    "maxPageChars": 40000,
+    "maxSectionChars": 6000,
+    "minCitedShare": 0.1,
+    "duplicateShare": 0.6
   }
 }

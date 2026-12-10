@@ -34,6 +34,21 @@ function run(file, args, { input = '', cwd, env, timeoutMs }) {
   });
 }
 
+// Unless VAULT_INDEX=0, the search index's watcher runs beside the server for the session, from the same copy of tools/.
+// It exits on its own once this process is gone, which on Windows doesn't end a child. A Node that can't load node:sqlite
+// without a flag gets none, which would only log the failure on each start.
+function watchIndex(copy, root) {
+  if (process.env.VAULT_INDEX === '0') return;
+  try { if (!process.getBuiltinModule?.('node:sqlite')) return; } catch { return; }
+  const script = path.join(copy, 'index-watch.mjs');
+  if (!fs.existsSync(script)) return;
+  try {
+    const child = spawn(process.execPath, [script, '--parent', String(process.pid)], { cwd: root, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => {});
+    child.unref();
+  } catch {}
+}
+
 async function launch() {
   if (!given) return fail(`no vault folder given; ${FIX}`);
   const root = vaultFolder(given);
@@ -43,6 +58,7 @@ async function launch() {
   if (!fs.existsSync(file)) return fail(`${file} does not exist; commit the vault's tools/, then start a new session`);
   // The server reads its own copy for as long as the session lasts, so a commit's rebuild keeps that copy until it exits.
   if (!working()) lease(copy);
+  watchIndex(copy, root);
   const { serve } = await import(pathToFileURL(file).href);
   await serve({ input: process.stdin, output: process.stdout, run });
 }

@@ -368,6 +368,33 @@ test("a page the build couldn't write gets its block from the next session start
   assert.match(v.read(rel), /tldr:start/);
 });
 
+test('a build stopped at its budget keeps the blocks it checked, so the next one starts past them', async t => {
+  const v = makeVault(t);
+  for (const name of ['first', 'second']) v.write(`wiki/glim/code/${name}.md`, page({ kind: 'concept', body: MISTAKES }));
+  setEnv(t, 'VAULT_HOOK_TIMEOUT', '100000');
+  const { loadNotes } = await v.import('lib/rules.mjs');
+  const { refreshTldrs } = await v.import('lib/tldr.mjs');
+  const { armDeadline, withBudget } = await v.import('lib/deadline.mjs');
+  armDeadline();
+  // The first page checked outlasts the budget, so the loop stops before the second.
+  let waited = false;
+  const slowed = loadNotes().map(n => {
+    const hash = n.contentHash;
+    return Object.defineProperty({ ...n }, 'contentHash', {
+      get() {
+        if (!waited) {
+          waited = true;
+          const end = performance.now() + 600;
+          while (performance.now() < end);
+        }
+        return hash;
+      },
+    });
+  });
+  assert.throws(() => withBudget(300, () => refreshTldrs(slowed)), e => e.code === 'EBUDGET');
+  assert.equal(Object.keys(JSON.parse(v.read('.state/tldr.json'))).length, 1, 'the page it reached is kept');
+});
+
 test('a page dated in the future gets its block once its text has held for settleSeconds', async t => {
   const v = makeVault(t, { config: { delivery: { settleSeconds: 1 } } });
   const rel = 'wiki/glim/code/saving.md';

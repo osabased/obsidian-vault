@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder, guarded, asksFirst, holdsSubagents, isManual, manualNote, writesAtOnce } from '../vault.mjs';
+import { markPending, config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder, guarded, recordUse, asksFirst, holdsSubagents, isManual, manualNote, writesAtOnce } from '../vault.mjs';
 import { journal, undoneAsLeft } from '../changes.mjs';
 import { shortName } from '../agents.mjs';
 import { routesOf, routesFor } from '../reach.mjs';
@@ -329,6 +329,7 @@ function refusal(event, hits, pages, written) {
   markMany('gate', sid, [...hits.map(h => h.id), ...pages.map(p => p.id), ...written]);
   markShown(sid, hits.slice(0, kept[0] + kept[1]).map(h => h.key));
   markPages(event, pages.slice(0, kept[2]), Infinity);
+  recordUse('pointer', pages.slice(0, kept[2]).map(h => h.key), { vault: inVaultFolder(event.cwd) });
   return text;
 }
 
@@ -339,6 +340,7 @@ export async function preTool(event) {
     const rel = vaultRel(t.path, cwd);
     const why = vaultGuard(event, rel, t.path, cwd, vaultSession(event, cwd)) ?? (wikiNote(rel) ? wikiNoteGuards(event, rel, t.path, cwd) : null);
     if (why) return { deny: why };
+    if (wikiNote(rel)) markPending(rel);
     if (vaultOwn(rel)) return null;
   }
   const { domains, hits: reach, matching } = scopeOf(event, t, cwd);

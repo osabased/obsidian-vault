@@ -6,7 +6,7 @@ import { filesIn, vaultPath, memo, config, shortHash, libStamp } from './vault.m
 import { cachedFiles } from './cache.mjs';
 import { checkDeadline } from './deadline.mjs';
 import {
-  isUrl, validDay, rawFile, bundleOf, bundleAbove, folderNames, isDocSet, manifestNames, filled, parsedFile, normUrl, evidenceSources, footnotes, locate, linkedKeys,
+  isUrl, validDay, rawFile, diskRel, bundleOf, bundleAbove, folderNames, isDocSet, manifestNames, filled, parsedFile, parsedHead, normUrl, evidenceSources, footnotes, locate, linkedKeys,
   isSourcePage, undelivered, resolver, cmp, isMap, joinList, clip, isRetired, sourceItem,
 } from './rules.mjs';
 
@@ -32,6 +32,12 @@ export function hashPath(file) {
 }
 
 export const hashFile = rel => hashPath(vaultPath(...rel.split('/')));
+
+// Each file's hash, or null where it can't be read for now. Hashing a 2.6 GB bundle took 8 s of every lint, and raw/ is
+// append-only, so a hash is kept while the file's size and mtime hold. A bucket keeps only the files its last call named,
+// so a caller asking for other files than lint's uses its own.
+export const cachedHashes = (rels, bucket = '.hashes') => cachedFiles(rels, rel => { try { return hashFile(rel); } catch { return null; } },
+  libStamp('sources.mjs', 'cache.mjs'), v => typeof v === 'string' && HEX64.test(v), bucket);
 
 // The bytes as text, or null when they aren't UTF-8 or hold a NUL, as a binary does.
 export function utf8Text(buf) {
@@ -198,11 +204,24 @@ export function sourceProblems(data, { body, bundle = false, rel, chains } = {})
 }
 
 // The loose files in raw/refs/ and the bundles, each bundle once as its folder.
+// The names of the plain files, not links, in a folder spelled as the disk spells it, each of which rawFile gives back as
+// it is: one realpath a folder instead of one a file, which at 30,000 files took most of lint's time. Empty for a folder
+// spelled otherwise.
+export const plainFiles = () => memo(dir => {
+  if (diskRel(dir)?.rel !== dir) return new Set();
+  try { return new Set(fs.readdirSync(vaultPath(...dir.split('/')), { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name)); } catch { return new Set(); }
+});
+
 export function refSources() {
   const loose = new Set();
   const bundles = new Set();
-  for (const f of filesIn(vaultPath('raw', 'refs'), '', 'raw/refs').filter(x => rawFile(x) === x)) {
-    const bundle = bundleOf(f);
+  const listed = folderNames();
+  const plainIn = plainFiles();
+  const bundleAt = memo(dir => bundleAbove(dir, listed));
+  for (const f of filesIn(vaultPath('raw', 'refs'), '', 'raw/refs')) {
+    const dir = path.posix.dirname(f);
+    if (!plainIn(dir).has(path.posix.basename(f))) continue;
+    const bundle = bundleAt(dir);
     (bundle ? bundles : loose).add(bundle ?? f);
   }
   return { loose: [...loose].sort(), bundles: [...bundles].sort() };
@@ -268,7 +287,7 @@ function ordered(rels, files) {
 const withReplaces = ({ data, ok, errors }, id) => ({ id, data, ok, errors, replacesFile: typeof data.replaces === 'string' ? rawFile(data.replaces) : null });
 
 const fileEntry = (rel, id) => {
-  const parsed = parsedFile(rel);
+  const parsed = parsedHead(rel);
   return parsed && withReplaces(parsed, id);
 };
 
@@ -318,7 +337,7 @@ export function sourceChains() {
   }
   const read = f => {
     if (rawFile(f) !== f) return null;
-    const parsed = parsedFile(f);
+    const parsed = parsedHead(f);
     if (!parsed) unreadable.push(f);
     return parsed && { data: parsed.data, ok: parsed.ok, errors: parsed.errors };
   };
@@ -408,6 +427,10 @@ export function sourceIds(chains) {
   };
   return { of, ofPage: n => of(n.data.source) };
 }
+
+// The other files under raw/refs/ a source page says hold its source: a second save of it, or one that saved an error
+// page. raw/ is append-only, so this is how a page covers a save that can't be removed.
+export const alsoSaved = n => (Array.isArray(n.data.also) ? n.data.also.filter(a => typeof a === 'string' && a) : []);
 
 // The copies later in a source's chain than place i that aren't a baseline, so a note citing copy i hasn't seen them.
 export const newerCopies = (chains, id, i) => chains.chains.get(id).slice(i + 1).filter(r => chains.files.get(r).data.baseline !== true);

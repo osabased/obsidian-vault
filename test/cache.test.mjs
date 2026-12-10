@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { makeVault, ruleNote, pageNote, sessionId, cleanEnv, denied, editFile as edit, prompt, lintFound, setEnv } from './fixture.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -66,16 +67,21 @@ test("the hooks walk only the session's domains and wiki/global/", t => {
   v.write('wiki/glim/code/gate.md', ruleNote({ applies_to: ['src/**'] }));
   v.write('wiki/global/code/word.md', ruleNote({ domain: 'global', keywords: ['zebra'] }));
   v.write('wiki/other/code/far.md', ruleNote({ domain: 'other', applies_to: ['**'] }));
-  const cached = () => (fs.existsSync(v.at('.state', 'cache')) ? fs.readdirSync(v.at('.state', 'cache')).sort() : []);
+  // Each domain's notes sit in a file per topic folder under .shards/<domain>/.
+  const shards = v.at('.state', 'cache', '.shards');
+  const cached = () => [
+    ...(fs.existsSync(v.at('.state', 'cache')) ? fs.readdirSync(v.at('.state', 'cache')).filter(f => f.endsWith('.json')) : []),
+    ...(fs.existsSync(shards) ? fs.readdirSync(shards).map(d => `${d}/`) : []),
+  ].sort();
   assert.ok(denied(edit(v, sessionId(), 'src/a.txt')));
   const sid = sessionId();
   prompt(v, sid, 'the zebra');
-  assert.deepEqual(cached(), ['glim.json', 'global.json']);
+  assert.deepEqual(cached(), ['glim/', 'global/']);
   // The first session start builds, which reads every note; the next, with nothing changed, walks its own domains.
   v.startSession(sessionId());
-  fs.rmSync(v.at('.state', 'cache', 'other.json'));
+  fs.rmSync(v.at('.state', 'cache', '.shards', 'other'), { recursive: true });
   v.startSession(sessionId());
-  assert.deepEqual(cached(), ['.built.json', 'glim.json', 'global.json']);
+  assert.deepEqual(cached(), ['.built.json', 'glim/', 'global/']);
 });
 
 test('session start builds only when a note changed since the last build', t => {
@@ -95,6 +101,34 @@ test('session start builds only when a note changed since the last build', t => 
   assert.ok(v.exists('index.md'), 'a deleted note builds again');
 });
 
+test('a session start whose build passes its budget goes on without it, and a later start builds once the notes change or an hour passes', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Mind the zebra.' }));
+  setEnv(t, 'VAULT_BUILD_BUDGET_MS', '0');
+  const r = v.startSession(sessionId());
+  assert.ok(!v.exists('index.md'), 'the build stopped at its budget');
+  assert.ok(!v.exists('.state/errors.log') || !/session-start/.test(v.read('.state/errors.log')), 'and the start did not fail');
+  assert.match(JSON.stringify(r), /zebra|glim/);
+  delete process.env.VAULT_BUILD_BUDGET_MS;
+  v.startSession(sessionId());
+  assert.ok(!v.exists('index.md'), 'a start on the same notes skips the build that stopped');
+  const stopped = v.at('.state', 'cache', '.stopped.json');
+  const hourAgo = new Date(Date.now() - 3601_000);
+  fs.utimesSync(stopped, hourAgo, hourAgo);
+  v.startSession(sessionId());
+  assert.match(v.read('index.md'), /wiki\/glim\/code\/word/, 'an hour on, a start tries again');
+  assert.ok(!fs.existsSync(stopped), 'and a finished build drops the record');
+
+  setEnv(t, 'VAULT_BUILD_BUDGET_MS', '0');
+  v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Feed the zebra.' }));
+  v.startSession(sessionId());
+  assert.doesNotMatch(v.read('index.md'), /Feed the zebra/);
+  delete process.env.VAULT_BUILD_BUDGET_MS;
+  v.write('wiki/glim/code/other.md', ruleNote({ keywords: ['yak'], doLine: 'Mind the yak.' }));
+  v.startSession(sessionId());
+  assert.match(v.read('index.md'), /Feed the zebra/, 'a changed note builds again');
+});
+
 test('a hook past its deadline stops and logs why', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/gate.md', ruleNote({ applies_to: ['src/**'] }));
@@ -107,12 +141,14 @@ test('a hook past its deadline stops and logs why', t => {
   assert.match(v.read('.state/errors.log'), /edit: Error: stopped at its deadline, 0\.0002 s before the 0\.001 s hook timeout/);
 });
 
-test('lint refuses node:child_process anywhere but lib/git.mjs', async t => {
+test('lint refuses node:child_process anywhere but lib/git.mjs and an extractor', async t => {
   const v = makeVault(t);
-  v.write('tools/lib/runner.mjs', "import { execFileSync } from 'node:child_process';\nexport const run = () => execFileSync('ls');\n");
+  const runner = "import { execFileSync } from 'node:child_process';\nexport const run = () => execFileSync('ls');\n";
+  for (const rel of ['tools/lib/runner.mjs', 'tools/ext/readers/runner.mjs', 'tools/ext/extractors/runner.mjs']) v.write(rel, runner);
   const { lint } = await v.import('lib/lint.mjs');
   const found = lint().filter(f => f.file.startsWith('tools/') && /child_process/.test(f.msg));
-  assert.deepEqual(found.map(f => [f.file, f.msg]), [['tools/lib/runner.mjs', 'imports node:child_process; only lib/git.mjs runs another program, git, and hooks call only changedFiles from it']]);
+  const msg = 'imports node:child_process; only lib/git.mjs and the extractors in ext/extractors/ run another program, and hooks call only changedFiles from lib/git.mjs';
+  assert.deepEqual(found.map(f => [f.file, f.msg]).sort(), [['tools/ext/readers/runner.mjs', msg], ['tools/lib/runner.mjs', msg]]);
 });
 
 test('lint refuses a hook that imports anything but changedFiles from lib/git.mjs, and network modules in ext/', async t => {
@@ -158,7 +194,32 @@ test('a domain folder stored NFD is walked by its NFC name in vault.config.json'
   const { loadNotes } = await v.import('lib/rules.mjs');
   assert.deepEqual(loadNotes([name]).map(n => n.key), [`${name}/word`]);
   assert.deepEqual(loadNotes().map(n => n.key), [`${name}/word`]);
-  assert.equal(fs.readdirSync(v.at('.state', 'cache')).length, 1, 'the scoped and the full walk share one cache file');
+  assert.equal(fs.readdirSync(v.at('.state', 'cache'), { recursive: true }).filter(f => f.endsWith('.json')).length, 1, 'the scoped and the full walk share one cache file');
+});
+
+test('a topic whose cache would pass the size cap is split into parts, which later calls read without rereading notes', async t => {
+  const v = makeVault(t);
+  for (let i = 0; i < 24; i++) v.write(`wiki/glim/code/r${i}.md`, ruleNote({ keywords: [`k${i}`], doLine: `Do ${i}. ${'word '.repeat(40)}` }));
+  setEnv(t, 'VAULT_SHARD_CHARS', '6000');
+  const { loadNotes } = await v.import('lib/rules.mjs');
+  const keys = loadNotes().map(n => n.key).sort();
+  assert.equal(keys.length, 24);
+  const dir = v.at('.state', 'cache', '.shards', 'glim');
+  const files = fs.readdirSync(dir).sort();
+  const parts = files.filter(f => f.endsWith('.json'));
+  assert.ok(parts.length > 1 && parts.every(f => /^code~\d+-\d+\.json$/.test(f)), files.join(', '));
+  assert.ok(files.every(f => /^code~\d+-\d+\.(json|[0-9a-f]+\.body)$/.test(f)), files.join(', '));
+  for (const f of parts) {
+    const { bodies } = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    const size = fs.statSync(path.join(dir, f)).size + (bodies ? fs.statSync(path.join(dir, bodies)).size : 0);
+    assert.ok(size <= 6000, `${f} and its bodies are within the cap`);
+  }
+  const times = parts.map(f => fs.statSync(path.join(dir, f)).mtimeMs);
+  await sleep(20);
+  assert.deepEqual(loadNotes().map(n => n.key).sort(), keys);
+  assert.deepEqual(parts.map(f => fs.statSync(path.join(dir, f)).mtimeMs), times, 'nothing was read again');
+  v.write('wiki/glim/code/r3.md', ruleNote({ keywords: ['k3'], doLine: 'Do three.' }));
+  assert.match(JSON.stringify(loadNotes().find(n => n.key === 'glim/r3')), /Do three./);
 });
 
 test('a note dated in the future is read once, not on every call', async t => {
@@ -166,17 +227,17 @@ test('a note dated in the future is read once, not on every call', async t => {
   v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'] }), { saved: new Date(Date.now() + 3600e3) });
   const { loadNotes } = await v.import('lib/rules.mjs');
   loadNotes();
-  const before = v.read('.state/cache/glim.json');
+  const before = v.read('.state/cache/.shards/glim/code.json');
   await sleep(20);
   loadNotes();
-  assert.equal(v.read('.state/cache/glim.json'), before);
+  assert.equal(v.read('.state/cache/.shards/glim/code.json'), before);
 });
 
 test('a cache that cannot be written leaves the hooks working, and is logged once', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/gate.md', ruleNote({ applies_to: ['src/**'], doLine: 'Gate it.' }));
   v.write('wiki/global/code/word.md', ruleNote({ domain: 'global', keywords: ['zebra'] }));
-  for (const b of ['glim', 'global']) fs.mkdirSync(v.at('.state', 'cache', `${b}.json`), { recursive: true });
+  for (const b of ['glim', 'global']) fs.mkdirSync(v.at('.state', 'cache', '.shards', b, 'code.json'), { recursive: true });
   const r = v.run('hooks/edit.mjs', [], {
     input: { session_id: sessionId(), cwd: v.project, hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(v.project, 'src', 'a.txt'), old_string: 'a', new_string: 'b' } },
     cwd: v.project,
@@ -230,16 +291,16 @@ test('a walk stopped at the deadline keeps the notes it read', async t => {
   // The third read arms the deadline, which has long passed, so the walk stops at the fourth note.
   const read = () => { if (++reads === 3) armDeadline(); return {}; };
   assert.throws(() => cachedNotes(['glim'], read, 'stamp'), /stopped at its deadline/);
-  assert.equal(Object.keys(JSON.parse(v.read('.state/cache/glim.json')).notes).length, 3);
+  assert.equal(Object.keys(JSON.parse(v.read('.state/cache/.shards/glim/code.json')).notes).length, 3);
 });
 
 test('a change to cache.mjs reads every note again', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'] }));
-  const stamp = () => JSON.parse(v.read('.state/cache/glim.json')).stamp;
+  const stamp = () => JSON.parse(v.read('.state/cache/.shards/glim/code.json')).stamp;
   prompt(v, sessionId(), 'the zebra');
   const before = stamp();
-  fs.appendFileSync(v.at('tools', 'lib', 'cache.mjs'), '\n// another shape\n');
+  v.write('tools/lib/cache.mjs', `${v.read('tools/lib/cache.mjs')}\n// another shape\n`, { saved: null });
   prompt(v, sessionId(), 'the zebra');
   assert.notEqual(stamp(), before);
 });
@@ -300,4 +361,68 @@ test('lint refuses more of lib/git.mjs than changedFiles in lib/ and ext/ too, r
     ['tools/lib/p-all.mjs', 'exports * from lib/git.mjs; hooks call only changedFiles from it'],
     ['tools/lib/p-wrap.mjs', 'imports fetchOrigin from lib/git.mjs; hooks call only changedFiles from it'],
   ]);
+});
+
+test("refStats changes when raw/refs gains or loses a file, the way a source changes in an append-only raw/", async t => {
+  const v = makeVault(t);
+  v.write('raw/refs/a.md', '---\nurl: https://example.com/a\nfetched: 2026-12-01\n---\nA');
+  const { refStats } = await v.import('lib/cache.mjs');
+  const before = refStats();
+  v.write('raw/refs/bundle/b.md', 'B');
+  assert.notEqual(refStats(), before, 'a new copy, even in a subfolder, counts as a change');
+  fs.rmSync(v.at('raw', 'refs', 'bundle'), { recursive: true });
+  assert.equal(refStats(), before);
+});
+
+const cacheFiles = v => fs.readdirSync(v.at('.state', 'cache'), { recursive: true }).map(f => v.at('.state', 'cache', f)).filter(f => fs.statSync(f).isFile());
+const THING = 'wiki/glim/code/the-thing.md';
+const thingPage = (said = 'quokka-lantern') => pageNote({ kind: 'synthesis', body: [`Why the thing, said only here: ${said}.`, '', '## Rules', '- [[wiki/glim/code/the-thing|the-thing]]'] });
+
+test('a hook served from the note cache reads no note body, so the cache files it parses hold none', t => {
+  const v = makeVault(t);
+  v.write(THING, ruleNote({ keywords: ['thingz'] }));
+  v.write('wiki/glim/code/thing-notes.md', thingPage());
+  const more = `More: ${v.at('wiki', 'glim', 'code', 'thing-notes.md').replace(/\\/g, '/')}`;
+  const input = () => ({ session_id: sessionId(), cwd: v.project, prompt: 'about thingz', hook_event_name: 'UserPromptSubmit' });
+  assert.ok(context(v.hook('prompt', input())).includes(more), 'the rule names the page its Rules section links it from');
+  const parsed = cacheFiles(v).filter(f => f.endsWith('.json'));
+  assert.ok(parsed.length);
+  for (const f of parsed) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /quokka-lantern/, `${f} holds a body`);
+  const log = v.at('reads.log');
+  const preload = pathToFileURL(path.join(import.meta.dirname, 'count-reads.mjs')).href;
+  const r = v.run('adapters/claude-code/hooks/prompt.mjs', [], { input: input(), cwd: v.project, env: { NODE_OPTIONS: `--import ${preload}`, READS_LOG: log, READS_MATCH: '/wiki/.*\\.md$|/\\.state/cache/.*\\.body$' } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(context(JSON.parse(r.stdout)).includes(more), r.stdout);
+  assert.equal(fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '', '', 'the hook read a body');
+});
+
+test('notes with empty bodies keep their cache entries when a note beside them changes', async t => {
+  const v = makeVault(t);
+  const bare = summary => ['---', 'domain: glim', 'type: page', 'kind: concept', 'topic: code', `summary: ${summary}`, '---', ''].join('\n');
+  v.write('wiki/glim/code/bare-a.md', bare('First.'));
+  v.write('wiki/glim/code/bare-b.md', bare('Second.'));
+  const { loadNotes } = await v.import('lib/rules.mjs');
+  loadNotes();
+  await sleep(20);
+  v.write('wiki/glim/code/bare-b.md', bare('Second, reworded.'));
+  loadNotes();
+  const { notes } = JSON.parse(v.read('.state/cache/.shards/glim/code.json'));
+  assert.deepEqual(Object.keys(notes).sort(), ['wiki/glim/code/bare-a.md', 'wiki/glim/code/bare-b.md']);
+  assert.equal(loadNotes().find(n => n.key === 'glim/bare-a').body, '');
+});
+
+test('a note from the cache reads its body when asked, a copy with another body links from its own, and a lost body file falls back to the note', async t => {
+  const v = makeVault(t);
+  v.write(THING, ruleNote({ keywords: ['thingz'] }));
+  v.write('wiki/glim/code/thing-notes.md', thingPage());
+  v.run('build.mjs');
+  const rules = await v.import('lib/rules.mjs');
+  const page = () => rules.loadNotes().find(n => n.key === 'glim/thing-notes');
+  assert.match(page().body, /quokka-lantern/);
+  assert.deepEqual(rules.linksUnder(page(), 'Rules'), ['glim/code/the-thing']);
+  const copy = { ...page(), body: '## Rules\n- [[glim/other]]\n' };
+  assert.deepEqual(rules.linksUnder(copy, 'Rules'), ['glim/other'], 'a copy with another body read the cached links');
+  const n = page();
+  for (const f of cacheFiles(v).filter(f => f.endsWith('.body'))) fs.rmSync(f);
+  assert.match(n.body, /quokka-lantern/, 'a note whose body file is gone reads its body from the note');
 });

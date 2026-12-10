@@ -251,7 +251,7 @@ Every holdout run is paid, so the money budget is agreed with the user before th
 - **A/A run:** the holdout scored a second time on the baseline gives the noise the gate must beat, as its `gain` and `gain_hi`. If it is as big as the gains expected, the set grows before any climb.
 - **Recompute:** the headline recomputes from the per-task lines.
 
-**The audit on `fresh-a` search, 2026-12-05** (two plugin-on runs of the same try a quarter hour apart, one run each, Sonnet; the bench vault unchanged between them; $16.77):
+**The audit on `fresh-a` search, 2026-12-05,** measured a vault that wasn't delivered: `score` ran without `--marker`, and none of the 106 sessions the bench vault recorded in that window reached a domain (their `.state/sessions/` entries have no `reach.domains`, read 2026-12-07). Its lift and proxy figures say nothing about the vault; its noise figures still hold. `run.mjs` now takes the marker from the bench vault's domains. The run (two plugin-on runs of the same try a quarter hour apart, one run each, Sonnet; the bench vault unchanged between them; $16.77):
 - **Ceiling:** `find` is 0.81, and covered tasks hit 38 of 40, so `find` doesn't start a climb on this set.
 - **Noise:** the second run against the first, graded by three graders and scored by `tools/bench.mjs`, gave `gain` −0.001 with its bound at −0.069 and `gain_hi` 0.067. A one-run try must gain about 7% of the points to pass the gate. Regrading the same answers moved a task's mean item score by 0.26 rms, against 0.21 between the two runs graded together, so most of that noise is the graders'; three graders cost about $2 a pass.
 - **Lift:** 0.10 of the points in the three-grader run (0.065 in the one-grader run), nearly all on post_training (0.18), with classic_gotcha 0.05 and practical 0.02. On search, the 42 `find` hits averaged 0.10 lift and the 9 misses −0.02, too few misses to settle the proxy check.
@@ -360,7 +360,7 @@ The bench vault's pages having no `keywords` stays below par: a prompt that name
 **Checks before review.**
 - **Tests in `test/search.test.mjs`, each seen red first:**
   - headings with sizes;
-  - a note under 400 tokens prints whole, one at 400 lists, both sides of the boundary;
+  - a note under 4000 tokens prints whole, one at 4000 lists, both sides of the boundary;
   - one section, cut at the right heading level;
   - a heading inside a code fence isn't one;
   - an unknown note, an ambiguous slug, and a missing heading each refuse with the list;

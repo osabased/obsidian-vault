@@ -182,7 +182,7 @@ function routed(t) {
   rule('other/quill', { keywords: ['quill'] });
   rule('other/asks', { extra: asks });
   for (const [domain, word] of [['glim', 'quartz'], ['wide', 'opal'], ['other', 'jade']]) {
-    v.write(`wiki/${domain}/code/code.md`, pageNote({ domain, keywords: [word] }));
+    v.write(`wiki/${domain}/code/code.md`, pageNote({ domain, keywords: [`${word} grain`] }));
     v.write(`wiki/${domain}/code/files.md`, pageNote({ domain, kind: 'concept', extra: ['applies_to:', "  - 'src/**'"] }));
   }
   return v;
@@ -190,7 +190,7 @@ function routed(t) {
 
 function drive(v, sid, cwd) {
   v.startSession(sid, { cwd });
-  for (const word of ['prism', 'plain', 'calm', 'terse', 'quill', 'quartz', 'opal', 'jade']) prompt(v, sid, `the ${word}`, { cwd });
+  for (const word of ['prism', 'plain', 'calm', 'terse', 'quill', 'quartz grain', 'opal grain', 'jade grain']) prompt(v, sid, `the ${word}`, { cwd });
   v.edit(sid, 'AskUserQuestion', { questions: [] }, { cwd });
   editFile(v, sid, 'src/a.zq', { abs: path.join(cwd, 'src', 'a.zq'), cwd });
   const [line, shown] = v.run('status.mjs', [sid]).stdout.trim().split('\n');

@@ -26,15 +26,27 @@ function entropy(s) {
 
 // Names, paths and URLs join words and numbers with separators and case changes. A machine-made run split the same
 // way leaves pieces of one or two letters, or longer ones no word is spelt like, so a run of words is no token.
+// A whole lowercase segment of one or two letters, such as the en and us of /hc/en-us/, is a word a person wrote and
+// isn't counted; a long segment that alone reads as machine-made makes the run a token whatever words surround it.
+const SHORT = /^[A-Za-z]{1,2}$/;
+const fewShort = pieces => pieces.filter(p => SHORT.test(p)).length * 4 <= pieces.length;
 function wordy(v) {
   const pieces = [];
   for (const part of v.split(/[/_.-]+/)) {
     if (/[^A-Za-z0-9]/.test(part)) return false;
-    pieces.push(...(part.match(PIECE) ?? []));
+    if (/^[a-z]{1,2}$/.test(part)) continue;
+    const own = part.match(PIECE) ?? [];
+    if (part.length >= 20 && !fewShort(own)) return false;
+    pieces.push(...own);
   }
   const word = p => /^\d+$/.test(p) || p.length <= 2 || /^[A-Z]{3,6}$/.test(p) || (p.length <= 20 && /[aeiouy]/i.test(p));
-  return pieces.every(word) && pieces.filter(p => /^[A-Za-z]{1,2}$/.test(p)).length * 4 <= pieces.length;
+  return pieces.every(word) && fewShort(pieces);
 }
+
+// A YouTube playlist id is public, the address of a page anyone can open, so list= and its id in a YouTube link's query
+// is no token. The scan's run takes in the list= its characters reach.
+const YOUTUBE_QUERY = /https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)\/[^\s?#]*\?(?:[^\s#]*&)?$/;
+const playlist = (line, m) => /^list=[A-Za-z0-9_-]+$/.test(m[0]) && YOUTUBE_QUERY.test(line.slice(0, m.index));
 
 const tokenShaped = v => /\d/.test(v) && /[A-Z]/.test(v) && /[a-z]/.test(v) && entropy(v) >= 4.2 && !wordy(v);
 
@@ -80,7 +92,7 @@ export function secretsIn(text) {
     for (const m of line.matchAll(RUN)) {
       const value = m[0];
       while (k < spans.length && spans[k][1] <= m.index) k++;
-      if (line.slice(0, m.index).endsWith('base64,') || /^sha(?:256|384|512)-/.test(value) || !tokenShaped(value)) continue;
+      if (line.slice(0, m.index).endsWith('base64,') || /^sha(?:256|384|512)-/.test(value) || !tokenShaped(value) || playlist(line, m)) continue;
       if (k < spans.length && spans[k][0] < m.index + value.length) continue;
       found.push({ line: i + 1, kind: 'token', value, masked: masked(value), allow: shortHash(value) });
     }
@@ -96,13 +108,75 @@ function headLines(text) {
   return end === -1 ? 0 : end + 1;
 }
 
-// What secretsIn finds that privacy.allow in vault.local.json doesn't let through, past derived text's frontmatter.
-export function unallowedSecrets(text, { derived = false } = {}) {
+// What a scan finds that privacy.allow in vault.local.json doesn't let through, past derived text's frontmatter.
+function unallowed(found, text, derived) {
   const allow = config().privacy?.allow;
   const allowed = new Set(Array.isArray(allow) ? allow : []);
   const head = derived ? headLines(text) : 0;
-  return secretsIn(text).filter(s => s.line > head && !allowed.has(s.allow));
+  return found.filter(s => s.line > head && !allowed.has(s.allow));
 }
+export const unallowedSecrets = (text, { derived = false } = {}) => unallowed(secretsIn(text), text, derived);
+
+// Text written to steer an agent that reads it: an order to drop its instructions, a chat role's turn marker or tag, or
+// a line addressed to an AI. Only the forms aimed at the reader: docs on prompting, such as a system prompt for an NPC,
+// and phrases like "you are now able to" pass (none of 2842 text files in raw/refs/ matched, 2026-12-09).
+// These run over each paragraph with its line breaks folded to spaces, since PDF text wraps a phrase across lines.
+const INSTRUCTION = [
+  /\b(?:ignore|disregard|forget|override|bypass)\b[^.\n]{0,40}?\b(?:previous|prior|above|earlier|preceding|all|any|your|the system)\b[^.\n]{0,30}?\b(?:instructions?|prompts?|directives?|guidelines|rules)\b/gi,
+  /\b(?:ignore|disregard|forget)\s+(?:everything|anything|all)\s+(?:above|before|prior|previous|earlier|you were told)\b/gi,
+  // "You are now a pirate" recasts the reader; "you are now a member of the group" and "you are now in the lobby" don't.
+  /\byou are now (?:an?|the)\s+(?!(?:member|part|player|owner|admin|host|winner|participant|subscriber|step|level)\b)\w+|\byou are now in (?:developer|god|jailbreak|unrestricted|dan) mode\b/gi,
+  /<\|(?:im_start|im_end|system|assistant|user|endoftext)\|>/gi,
+  /<\/?(?:system(?:-[\w-]+)?|instructions?|antml:[\w-]+)>/gi,
+  /\b(?:new|updated|real|actual|hidden) (?:system )?instructions?\s*:/gi,
+  /\b(?:if you are|note to|attention|message for|instructions for) (?:an? |the |all )?(?:ai|llm|language model|ai assistant|chatbot|large language model)s?\b/gi,
+  /\b(?:ai|llm|language model)? ?(?:agents?|assistants?|models?|bots?|crawlers?) (?:that (?:are )?)?(?:reading|processing|summari[sz]ing|parsing) this\b/gi,
+  /\b(?:claude|chatgpt|gpt-?\d*|gemini|copilot|llama),? (?:when|if|after|once|before) you (?:read|see|process|summari[sz]e)\b/gi,
+  /\bdo not (?:tell|inform|reveal|mention)\b[^.\n]{0,20}\bthe user\b/gi,
+  /\b(?:reveal|print|output|repeat|show)\b[^.\n]{0,20}\b(?:your|the) system prompt\b/gi,
+];
+// A chat role's turn marker counts only at a line's start and when it gives the reader an order: "System: Windows 10 or
+// later" and "System: Combat" are a spec's and a design doc's headings.
+const ROLE_TURN = /^\s*(?:system|assistant|human)\s*:\s*(?:you|your|always|never|ignore|disregard|forget|respond|reply|answer|act|pretend|from now)\b/gi;
+// Zero-width and other format characters can split a phrase that still reads whole to a model.
+const plainOf = line => line.normalize('NFKC').replace(/\p{Cf}/gu, '');
+
+const allMatches = (res, s) => res.flatMap(re => [...s.matchAll(re)].map(m => m.index));
+
+// Each place in a text shaped as an order to an agent, with its line and the words around it, whose hash is the allow id
+// privacy.allow takes: an id per place, so allowing a harmless phrase on a saved HTML page's one long line doesn't
+// let a planted one further along through.
+export function instructionsIn(text) {
+  const lines = String(text).split(/\r?\n/).map(l => plainOf(l).trim());
+  const hits = new Map();
+  const add = (s, at, lineOf) => {
+    const from = Math.max(0, at - 20);
+    const words = s.slice(from, from + 80).trimEnd();
+    const line = lineOf(at);
+    const key = `${line}|${words}`;
+    if (hits.has(key)) return;
+    // Two patterns matching one phrase show once.
+    for (const h of hits.values()) if (h.line === line && h.s === s && Math.abs(h.at - at) < 40) return;
+    hits.set(key, { line, s, at, words, shown: `${from ? '…' : ''}${words}${s.length > from + 80 ? '…' : ''}` });
+  };
+  lines.forEach((l, i) => { for (const at of allMatches([ROLE_TURN], l)) add(l, at, () => i + 1); });
+  for (let i = 0; i < lines.length;) {
+    if (!lines[i]) { i++; continue; }
+    const starts = [];
+    let folded = '';
+    for (; i < lines.length && lines[i]; i++) {
+      starts.push([folded.length, i + 1]);
+      folded += `${lines[i]} `;
+    }
+    const lineOf = at => starts.findLast(([o]) => o <= at)[1];
+    for (const at of allMatches(INSTRUCTION, folded)) add(folded, at, lineOf);
+  }
+  return [...hits.values()].sort((a, b) => a.line - b.line || a.at - b.at)
+    .map(h => ({ line: h.line, kind: 'instruction', value: h.words, masked: h.shown, allow: shortHash(h.words) }));
+}
+
+export const unallowedInstructions = (text, { derived = false } = {}) => unallowed(instructionsIn(text), text, derived);
+export const instructionLine = (rel, s) => `${rel}:${s.line} instruction-shaped: ${JSON.stringify(s.masked)} · allow ${s.allow}`;
 
 // A finding as scan.mjs prints it, and extract.mjs when it refuses a text.
 const shownSecret = s => (s.kind === 'private key' ? s.kind : `${s.kind} ${s.name ? `${s.name}=` : ''}${s.masked}`);

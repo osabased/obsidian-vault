@@ -121,12 +121,56 @@ function prune(root) {
   }
 }
 
+// The commit HEAD names, read from .git as git keeps it, or null for any layout this doesn't read (a worktree's .git
+// file, a symbolic ref to a ref missing from both places), which git itself then answers.
+function headCommit(root) {
+  try {
+    const dir = path.join(root, '.git');
+    const head = fs.readFileSync(path.join(dir, 'HEAD'), 'utf8').trim();
+    if (/^[0-9a-f]{40,64}$/.test(head)) return head;
+    const ref = /^ref: (refs\/\S+)$/.exec(head)?.[1];
+    if (!ref) return null;
+    try {
+      const loose = fs.readFileSync(path.join(dir, ref), 'utf8').trim();
+      return /^[0-9a-f]{40,64}$/.test(loose) ? loose : null;
+    } catch (e) {
+      if (e.code !== 'ENOENT') return null;
+    }
+    const packed = fs.readFileSync(path.join(dir, 'packed-refs'), 'utf8').split('\n').find(l => l.endsWith(` ${ref}`));
+    return /^[0-9a-f]{40,64} /.test(packed ?? '') ? packed.split(' ')[0] : null;
+  } catch { return null; }
+}
+
+// A commit's tree never changes, so a session start whose HEAD hasn't moved finds the tree without starting git. The
+// memo is in .state/, since .live holds only the copies and their pointer.
+function toolsTree(root) {
+  const commit = headCommit(root);
+  const memo = path.join(root, '.state', 'live-tree.json');
+  if (commit) {
+    let known = null;
+    try { known = JSON.parse(fs.readFileSync(memo, 'utf8')); } catch {}
+    if (known?.commit === commit && /^[0-9a-f]{40,64}$/.test(known.tree ?? '')) return known.tree;
+  }
+  const tree = git(root, ['rev-parse', `${commit ?? 'HEAD'}:tools`]);
+  if (commit) {
+    const next = `${memo}.${process.pid}`;
+    try {
+      fs.mkdirSync(path.dirname(memo), { recursive: true });
+      fs.writeFileSync(next, JSON.stringify({ commit, tree }));
+      fs.renameSync(next, memo);
+    } catch {
+      fs.rmSync(next, { force: true });
+    }
+  }
+  return tree;
+}
+
 // The SessionStart hook and the MCP server of one session start at once, and post-commit may run beside them, so the
 // build runs under a lock, and whoever waited finds current already naming the copy.
 function make(root, wait) {
   const live = path.join(root, '.live');
   const head = () => git(root, ['rev-parse', 'HEAD:tools']);
-  const quick = path.join(live, head());
+  const quick = path.join(live, toolsTree(root));
   if (currentCopy(root) === quick) return quick;
   fs.mkdirSync(live, { recursive: true });
   const lock = path.join(live, 'tools.lock');

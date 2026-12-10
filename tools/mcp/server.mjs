@@ -111,7 +111,7 @@ export function serve({ input, output, run }) {
       try {
         const r = await run(process.execPath, [path.join(tools, row.script), '--schema', variant], { input: '', cwd: vaultPath(), env, timeoutMs: SCHEMA_MS });
         if (r.code !== 0) throw new Error((r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`).replace(/\s+/g, ' '));
-        return listing(row, parseSchema(r.stdout), marker);
+        return listing(row, parseSchema(r.stdout), marker, a?.mcp?.upfront);
       } catch (e) {
         logError('vault mcp', `${row.script} --schema ${variant} failed: ${e.message}`);
         return null;

@@ -45,14 +45,16 @@ test('the index counts the claims citing a measured label beside sources, and a 
 test("search shows a claim's trust label in the line that matched", t => {
   const v = makeVault(t);
   v.write('wiki/glim/beam.md', page({ kind: 'concept', body: ['Beam segments run 14 to 28 in waterfalls.[^1]', '', '[^1]: measured 2026-11-10 · Studio MCP'] }));
-  const r = v.run('search.mjs', ['waterfalls']);
+  const r = v.run('search.mjs', ['waterfalls', 'zebra']);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^ {3}> Beam segments run 14 to 28 in waterfalls\. \(measured 2026-11-10 · Studio MCP\)$/m);
+  // A section printed in the results carries the footnotes it cites, so its claims keep their labels.
+  assert.match(v.run('search.mjs', ['waterfalls']).stdout, /\nBeam segments run 14 to 28 in waterfalls\.\[\^1\]\n[\s\S]*\[\^1\]: measured 2026-11-10 · Studio MCP\n/);
   const long = `${'Waterfall beams '.repeat(12)}use more segments.`;
   v.write('wiki/glim/long.md', page({ kind: 'concept', body: [`${long}[^1]`, '', '[^1]: unverified'] }));
-  assert.match(v.run('search.mjs', ['segments']).stdout, /^ {3}> Waterfall beams .*… \(unverified\)$/m);
+  assert.match(v.run('search.mjs', ['segments', 'zebra']).stdout, /^ {3}> Waterfall beams .*… \(unverified\)$/m);
   // The label's own line is shown as written.
-  assert.match(v.run('search.mjs', ['studio']).stdout, /^ {3}> \[\^1\]: measured 2026-11-10 · Studio MCP$/m);
+  assert.match(v.run('search.mjs', ['studio', 'zebra']).stdout, /^ {3}> \[\^1\]: measured 2026-11-10 · Studio MCP$/m);
 });
 
 test('a label backs no rule: a source rule citing one is refused', t => {
@@ -75,7 +77,7 @@ test('a search snippet gives each claim its own label, and a [^id] in code gets 
     'Footnote syntax for cascades is written `[^1]` here.', '',
     '```', 'rapids cite [^1] here', '```', '',
     '[^1]: measured 2026-11-10 · Studio MCP', '[^2]: unverified'] }));
-  const snip = q => v.run('search.mjs', [q]).stdout.split('\n').map(l => l.trim()).find(l => l.startsWith('> ')) ?? '';
+  const snip = q => v.run('search.mjs', [q, 'zebra']).stdout.split('\n').map(l => l.trim()).find(l => l.startsWith('> ')) ?? '';
   assert.equal(snip('trails'), '> Trails need few segments. (unverified)');
   assert.equal(snip('waterfalls'), '> Waterfalls need many segments. (measured 2026-11-10 · Studio MCP)');
   assert.equal(snip('cascades'), '> Footnote syntax for cascades is written `[^1]` here.');

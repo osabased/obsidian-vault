@@ -2,7 +2,7 @@
 // named by its key, slug or path, code and comments hold no heading, the text above the first heading is a section too,
 // each heading shows its section's size, the footnotes a section cites come with it, and a short note prints whole.
 import { parseArgs } from 'node:util';
-import { vaultPath, toPosix } from './lib/vault.mjs';
+import { vaultPath, toPosix, toolsPath, recordUse } from './lib/vault.mjs';
 import { loadNotes, undelivered, isRetired, clip, joinList, PAGE_KINDS, CITATION, keyOf, headingsOf, uncommented, proseBody, unquoted, trustOf } from './lib/rules.mjs';
 import { tokens, inTldr } from './lib/tldr.mjs';
 import { KINDS, words, label, rankNotes } from './lib/search.mjs';
@@ -16,17 +16,19 @@ const HELP = `${USAGE.split('\n').slice(0, 2).join('\n')}
 Ranks the notes in wiki/ by the words, best match first. A word counts most in a note's name and keywords, then in
 its summary, topic, TL;DR and Do, Not and Because lines, then in its body, so a page's keywords work as its synonyms:
 give it the words a search for it would use that its text doesn't. The three best pages show their TL;DR bullets in
-place of the summary line. Case, accents and plural endings don't count, and common words such as "the" and "with"
+place of the summary line, and the three best results print the section that holds the most of the words, up to
+1200 tokens, when it holds two of them or the only one. Case, accents and plural endings don't count, and common words such as "the" and "with"
 match nothing.
 
   --domain <domain>  only notes in that domain
   --kind <kind>      only rules (rule, or taste, practice or knowledge for one kind) or pages
                      (page, or ${joinList(PAGE_KINDS, 'or')} for one kind)
   --topic <topic>    only notes on that topic
-  --raw              the files under raw/refs/ too, which --domain, --kind and --topic leave out
+  --raw              the files under raw/refs/ too, a binary through its derived text and never an image,
+                     which --domain, --kind and --topic leave out
   --limit <n>        at most n results, 10 by default
   --note <note>      instead of words, one note, by its key <domain>/<slug>, a slug no other note has, or its path:
-                     a note under 400 tokens prints whole; a longer one lists its headings, after (top) for the text
+                     a note under 4000 tokens prints whole; a longer one lists its headings, after (top) for the text
                      above the first one, with each section's size in tokens
   --heading <words>  with --note, the section whose heading is the words, to the next heading of its level or
                      higher, and the footnotes it cites; each such section when several share the heading, else the
@@ -35,16 +37,16 @@ match nothing.
 A search leaves retired and superseded rules out, which --note reads. A note the hooks don't deliver says why.`;
 
 const FIELDS = [
-  { name: 'words', type: 'string', help: ['the words to look for'] },
+  { name: 'words', type: 'string', help: ['words to look for'] },
   { name: 'domain', type: 'string', help: ['only notes in that domain'] },
-  { name: 'kind', type: 'string', enum: KINDS, help: ['only notes of this kind; rule or page matches all of its kinds'] },
+  { name: 'kind', type: 'string', enum: KINDS, help: ['only notes of this kind; rule or page match all their kinds'] },
   { name: 'topic', type: 'string', help: ['only notes on that topic'] },
-  { name: 'raw', type: 'boolean', help: ['true to search raw/refs/ too, which the filters leave out'] },
+  { name: 'raw', type: 'boolean', help: ['true to search raw/refs/ too; filters skip it'] },
   { name: 'limit', type: 'number', help: ['at most this many results, 10 by default'] },
   { name: 'note', type: 'string', help: ["instead of words, a note's key, unique slug or path: whole if short, else sections and sizes"] },
   { name: 'heading', type: 'string', help: ['with note: the section whose heading is or holds these words'] },
 ];
-const SUMMARY = "Ranks the vault's notes by the words, with each one's path and the line that matched; names and keywords count most. With note, reads one note.";
+const SUMMARY = "Ranks the vault's notes by the words, each with its path and matched line; names and keywords count most. With note, reads it.";
 
 // Models send the fields they don't use along, blank or null, even when told not to, and refusing cost them a call each
 // time, so such a field counts as not given.
@@ -125,7 +127,7 @@ function noteNamed(ref) {
 
 const LEAD = '(top)';
 // In tokens, as bytes / 4 of the text a whole note prints.
-const WHOLE = 400;
+const WHOLE = 4000;
 // Each section to read: the heading's whose words are the words, all of them when several share a name, else the first
 // whose words hold them all. A heading copied from the listing, its marks and size included, is its own words.
 function sectionsNamed(secs, heading) {
@@ -144,6 +146,7 @@ function sectionsNamed(secs, heading) {
 // as citing, and a footnote-shaped line the user said stays in their words.
 function showNote(ref, heading) {
   const n = noteNamed(ref);
+  recordUse('note', [n.key], { vault: FROM_VAULT });
   // Comments are hidden, as Obsidian hides them: a line that held only a comment goes, and a line that held one in its
   // text closes up the gap.
   const raw = n.body.split(/\r?\n/);
@@ -173,24 +176,61 @@ function showNote(ref, heading) {
   return [...top, '', found.map(s => text(s).trimEnd()).join('\n\n'), ...(cited.length ? ['', ...cited.map(id => defs.get(id))] : [])].join('\n');
 }
 
+// In tokens, the most of a best-matching section a search prints.
+const SECTION = 1200;
+// The section of a hit, by its own text up to the next heading of any level, that holds the most of the words, when it
+// holds at least two or all of them: a lookup that reads it in the results needs no further call to open the note.
+function bestSection(body, terms, labels = new Map()) {
+  const lines = body.split(/\r?\n/);
+  const heads = headingsOf(body);
+  const own = heads.map((h, i) => ({ ...h, end: heads[i + 1]?.line ?? lines.length }));
+  const secs = [{ text: LEAD, level: 0, line: 0, end: heads[0]?.line ?? lines.length }, ...own];
+  let best = null, most = 0;
+  for (const s of secs) {
+    const text = lines.slice(s.line, s.end).join('\n').trim();
+    if (!text) continue;
+    const n = new Set(words(`${s.level ? s.text : ''} ${text}`).filter(w => terms.includes(w))).size;
+    if (n > most) [best, most] = [{ s, text }, n];
+  }
+  if (!best || most < Math.min(2, terms.length)) return null;
+  let text = best.text;
+  if (Buffer.byteLength(text) / 4 > SECTION) {
+    const kept = [];
+    for (const l of text.split('\n')) {
+      if (Buffer.byteLength([...kept, l].join('\n')) / 4 > SECTION) break;
+      kept.push(l);
+    }
+    text = `${kept.join('\n')}\n[… section continues; read it with note and heading]`;
+  }
+  const cited = [...new Set([...best.text.matchAll(CITATION)].map(m => m[1]))].filter(id => labels.has(id));
+  return [text, ...cited.map(id => `[^${id}]: ${labels.get(id)}`)].join('\n');
+}
+
+// Project sessions run the tools from the .live copy and the vault folder runs the working tools, and the search tool has
+// no session to tell them apart by.
+const FROM_VAULT = !/[\\/]\.live[\\/]/.test(toolsPath());
+
 function search(query, o) {
   if (!query) throw new UsageError();
   const limit = o.limit === undefined ? 10 : /^\d+$/.test(o.limit) && Number(o.limit) > 0 ? Number(o.limit) : null;
   if (!limit || (o.kind !== undefined && !KINDS.includes(o.kind))) throw new UsageError();
-  const { terms, hits } = rankNotes(query, o);
+  const { terms, hits, total = hits.length } = rankNotes(query, o);
   if (!hits.length) return `No notes${o.raw ? ' or files under raw/refs/' : ''} match "${query}".`;
+  recordUse('search', hits.slice(0, limit).map(h => h.key), { vault: FROM_VAULT });
   // The three best pages show their TL;DR bullets in place of the summary line.
   const out = hits.slice(0, limit).flatMap((h, i) => {
     const lines = i < 3 && h.tldr?.length ? h.tldr.map(b => `- ${b}`) : h.line ? [h.line] : [];
-    const snip = snippet(h.body, terms, lines.join(' '), h.labels);
+    const section = i < 3 && !o.raw ? bestSection(h.body, terms, h.labels) : null;
+    const snip = section ? '' : snippet(h.body, terms, lines.join(' '), h.labels);
     return [
       `${i + 1}. ${h.key} · ${h.label}${h.topic ? ` · topic ${h.topic}` : ''}${h.why ? ` · not delivered: ${h.why}` : ''}`,
       ...lines.map(l => `   ${l}`),
       `   ${toPosix(vaultPath(...h.rel.split('/')))}`,
       ...(snip ? [`   > ${snip}`] : []),
+      ...(section ? ['', section, ''] : []),
     ];
   });
-  const more = hits.length - limit;
+  const more = total - limit;
   if (more > 0) out.push(`${more} more matched. Raise --limit to see ${more > 1 ? 'them' : 'it'}.`);
   return out.join('\n');
 }

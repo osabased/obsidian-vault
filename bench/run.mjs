@@ -22,15 +22,17 @@ const USAGE = `usage:
   node bench/run.mjs answer <set> --vault <bench vault> [--marker <file>] [--arms on,off] [--runs 3] [--model sonnet] [--jobs 3] [--budget <usd>]
   node bench/run.mjs grade <set> [--dir <run folder>] [--graders 3] [--model sonnet] [--jobs 3] [--budget <usd>]
   node bench/run.mjs score <name> --split search|holdout|confirm --level find|answer --vault <bench vault>
-      [--marker <file>] [--runs 3] [--graders 1] [--model sonnet] [--jobs 3] [--budget <usd>]
-score copies this checkout's plugin into the bench vault and prints one JSON line, the evaluator line autoresearch reads.`;
+      [--marker <file>] [--runs 3] [--graders 1] [--model sonnet] [--jobs 3] [--budget <usd>] [--dir <run folder>]
+score's --dir finishes a run folder an earlier score left part done, answering only what it lacks.
+score copies this checkout's plugin into the bench vault and prints one JSON line, the evaluator line autoresearch reads.
+Each answer runs in a folder holding the bench vault's domain marker; --marker names it when its domains have several.`;
 
 const die = (msg, code = 2) => { console.error(msg); process.exit(code); };
 const [cmd, setArg, ...rest] = process.argv.slice(2);
 const FLAGS = {
   answer: ['vault', 'marker', 'arms', 'runs', 'model', 'jobs', 'budget'],
   grade: ['dir', 'graders', 'model', 'jobs', 'budget'],
-  score: ['split', 'level', 'vault', 'marker', 'runs', 'graders', 'model', 'jobs', 'budget'],
+  score: ['split', 'level', 'vault', 'marker', 'runs', 'graders', 'model', 'jobs', 'budget', 'dir'],
 };
 if (!Object.hasOwn(FLAGS, cmd ?? '') || !setArg) die(USAGE);
 let opt;
@@ -72,6 +74,8 @@ function claude(prompt, { args, marker, env }) {
   if (marker) fs.writeFileSync(path.join(dir, marker), marker.endsWith('.json') ? '{}' : '');
   const argv = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, ...args];
   const fake = process.env.VAULT_BENCH_CLAUDE;
+  // Wall time: a background lookup's reply starts a second turn, and the last result's duration_ms is that turn's alone.
+  const began = Date.now();
   return new Promise((resolve, reject) => {
     const child = spawn(fake ? process.execPath : 'claude', fake ? [fake, ...argv] : argv, { cwd: dir, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let out = '', err = '';
@@ -94,9 +98,7 @@ function claude(prompt, { args, marker, env }) {
         const why = Array.isArray(r.errors) && r.errors.length ? r.errors.join('; ') : String(r.result ?? '');
         return reject(new Error(`claude reported an error (${r.subtype ?? 'no subtype'}): ${why.slice(0, 300)}`));
       }
-      const u = r.usage ?? {};
-      const tokens = (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-      resolve({ text: r.text, seconds: (r.duration_ms ?? 0) / 1000, tokens, cost: r.total_cost_usd ?? 0 });
+      resolve({ text: r.text, seconds: (Date.now() - began) / 1000, tokens: r.tokens, cost: r.total_cost_usd ?? 0 });
     });
     child.stdin.end(prompt);
   });
@@ -122,6 +124,22 @@ const checkVault = vault => {
   if (path.relative(ROOT, vault) === '') die('--vault is this vault; the on arm runs against a bench copy, never the user\'s vault');
 };
 
+// Each answer's folder holds this marker file, the one way the on arm's session reaches the bench vault's domain. Without
+// it the session starts in no domain, no page is offered, and the on arm answers from memory as the off arm does: the
+// fresh-a audit of 2026-12-05 ran that way.
+let marker = opt.marker;
+function domainMarker(vault) {
+  const [shared, local] = ['vault.config.json', 'vault.local.json'].map(f => readJson(path.join(vault, f), {})?.domains ?? {});
+  const domains = [...new Set([...Object.keys(shared), ...Object.keys(local)])].map(d => ({ ...shared[d], ...local[d] }));
+  const markers = [...new Set(domains.flatMap(d => (Array.isArray(d.markers) ? d.markers : [])))];
+  if (opt.marker) {
+    if (!markers.includes(opt.marker)) die(`--marker ${opt.marker} is no domain's marker in ${vault}, so the on arm would reach no domain; its markers are ${markers.join(', ') || 'none'}`);
+    return opt.marker;
+  }
+  if (markers.length === 1) return markers[0];
+  die(markers.length ? `the bench vault's domains have the markers ${markers.join(', ')}; name the one the set's domain uses with --marker` : `no domain in ${vault} has a marker, so the on arm would reach none of its pages`);
+}
+
 // The jobs that answer the set's tasks missing from <arm>_r<n>.json in dir, for runs 1 to runCount. env reaches the
 // claude call, and through it the plugin's hooks and tool server.
 function answerJobs(set, dir, arm, { vault, env = {} } = {}) {
@@ -137,7 +155,6 @@ function answerJobs(set, dir, arm, { vault, env = {} } = {}) {
   if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are on and off`);
   fs.mkdirSync(dir, { recursive: true });
   const usageFile = path.join(dir, 'usage.json');
-  const usage = readJson(usageFile, {});
   const jobs = [];
   for (let r = 1; r <= runCount; r++) {
     const run = `${arm}_r${r}`;
@@ -146,12 +163,14 @@ function answerJobs(set, dir, arm, { vault, env = {} } = {}) {
     for (const t of set.tasks.filter(x => !Object.hasOwn(answers, x.id))) {
       jobs.push(async () => {
         const res = await claude(`${t.prompt}\n\n${SUFFIX}`, {
-          marker: opt.marker,
+          marker,
           env,
           args: [...armArgs[arm](), '--disallowedTools', 'WebSearch', 'WebFetch'],
         });
         answers[t.id] = res.text;
         writeJson(file, answers);
+        // Read afresh: the other arms' jobs write this file too.
+        const usage = readJson(usageFile, {});
         const u = usage[run] ?? { seconds: 0, tokens: 0, cost: 0 };
         usage[run] = { seconds: u.seconds + res.seconds, tokens: u.tokens + res.tokens, cost: u.cost + res.cost };
         writeJson(usageFile, usage);
@@ -179,7 +198,10 @@ async function answer() {
   const dir = path.join(HERE, 'runs', set.name);
   const arms = (opt.arms ?? 'on,off').split(',');
   const vault = opt.vault && path.resolve(opt.vault);
-  if (arms.includes('on')) checkVault(vault);
+  if (arms.includes('on')) {
+    checkVault(vault);
+    marker = domainMarker(vault);
+  }
   for (const arm of arms) if (!['on', 'off'].includes(arm)) die(`no arm ${arm}; the arms are on and off`);
   fs.mkdirSync(dir, { recursive: true });
   if (vault) writeNames(vault, dir);
@@ -281,6 +303,7 @@ async function score() {
   if (opt.level === 'answer' && !opt.budget) die('--level answer spends on every call, so it needs --budget');
   const vault = opt.vault && path.resolve(opt.vault);
   checkVault(vault);
+  if (opt.level === 'answer') marker = domainMarker(vault);
   // score deletes the plugin's folders in --vault before copying the try's, so it takes only a folder in privateDir,
   // where no vault a person works in lives.
   const kept = path.relative(privateDir(), vault);
@@ -309,7 +332,9 @@ async function score() {
   syncPlugin(vault);
   if (opt.level === 'find') return console.log(lastLine(node(path.join(vault, 'tools', 'bench.mjs'), ['score', set.file, '--level', 'find'])));
   const cache = cacheOf(setArg, opt.split, set);
-  const dir = path.join(privateDir(), 'runs', setArg, `${opt.split}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  const runs = path.join(privateDir(), 'runs', setArg);
+  const dir = opt.dir ? path.resolve(opt.dir) : path.join(runs, `${opt.split}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  if (opt.dir && (path.dirname(dir) !== runs || !fs.existsSync(dir))) die(`--dir is a run folder in ${runs}`);
   fs.mkdirSync(dir, { recursive: true });
   writeNames(vault, dir);
   const env = { VAULT_WORKING_TOOLS: '1' };

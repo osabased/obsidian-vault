@@ -475,6 +475,22 @@ test('a reply is every text the main agent wrote in the turn, so an answer given
   assert.equal(readTurn(odd.join('\n')).text, 'kept', 'a malformed or error event adds nothing and throws nothing');
 });
 
+test("a turn's tokens are every model's, the lookup agent's included, not the last call's usage", () => {
+  const usage = { input_tokens: 4, cache_read_input_tokens: 40000, output_tokens: 10 };
+  const all = (n, models) => JSON.stringify({ type: 'result', result: 'r', num_turns: n, usage, modelUsage: models });
+  // A background lookup's notification starts a second turn, and its result event carries the totals so far.
+  const out = [
+    all(2, { 'claude-sonnet-5-5': { inputTokens: 6, outputTokens: 400, cacheReadInputTokens: 60000, cacheCreationInputTokens: 14000 } }),
+    all(1, {
+      'claude-sonnet-5-5': { inputTokens: 10, outputTokens: 450, cacheReadInputTokens: 100000, cacheCreationInputTokens: 15000 },
+      'claude-haiku-5-5': { inputTokens: 2, outputTokens: 100, cacheReadInputTokens: 30000, cacheCreationInputTokens: 12000 },
+    }),
+  ].join('\n');
+  assert.equal(readTurn(out).tokens, 157562);
+  assert.equal(readTurn(JSON.stringify({ type: 'result', result: 'r', usage })).tokens, 40014, 'without modelUsage, the usage it has');
+  assert.equal(readTurn(JSON.stringify({ type: 'result', result: 'r' })).tokens, 0);
+});
+
 test('a commit that changes the benchmark lints it and runs the tests', () => {
   const hook = fs.readFileSync(path.resolve(import.meta.dirname, '..', '.githooks', 'pre-commit'), 'utf8');
   const [, pattern] = /grep -qE '([^']+)'/.exec(hook);
@@ -612,7 +628,7 @@ if (prompt.includes('Answer key, in order:')) {
   if (plugin && fs.existsSync(path.join(plugin, 'MAKE_LIVE'))) fs.mkdirSync(path.join(plugin, '.live'), { recursive: true });
   text = good ? 'A GOOD answer.' : 'A plain answer.';
 }
-fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ kind, model }) + '\\n');
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ kind, model, files: fs.readdirSync('.') }) + '\\n');
 console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } }));
 console.log(JSON.stringify({ type: 'result', subtype: 'success', result: text, total_cost_usd: 0.01, duration_ms: 2000, usage: { input_tokens: 100 } }));
 `;
@@ -636,7 +652,7 @@ function climbRig(t) {
     assert.equal(r.status, 0, r.stderr);
     assert.equal(bench.exists('.state/bench-score.lock'), false, 'the lock is gone once the score ends');
     const calls = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
-    return { line: lastLine(r.stdout), calls: kind => calls.filter(c => c.kind === kind).length, stdout: r.stdout };
+    return { line: lastLine(r.stdout), calls: kind => calls.filter(c => c.kind === kind).length, folders: kind => calls.filter(c => c.kind === kind).map(c => c.files.join(',')), stdout: r.stdout };
   };
   return { v, bench, priv, holdout, tasks, score, env };
 }
@@ -649,6 +665,7 @@ test('score --level answer runs the try from the bench vault, caches the off arm
   assert.equal(first.line.score, 0, 'the baseline scored against itself');
   assert.deepEqual([first.line.metrics.baseline, first.line.metrics.off_cached, first.line.metrics.lift], [1, 0, 0]);
   assert.deepEqual([first.calls('on'), first.calls('off'), first.calls('grade')], [6, 6, 3]);
+  assert.deepEqual(new Set([...first.folders('on'), ...first.folders('off')]), new Set(['glim.project']), "with no --marker, each answer's folder holds the bench vault's one domain marker");
 
   bench.write('tools/STALE', 'from an older try');
   v.write('tools/QUALITY', 'good');
@@ -696,6 +713,9 @@ test('score refuses a run it cannot keep within bounds before it calls anything'
     [['s', '--split', 'holdout', '--level', 'find', '--vault', v.root], /never the user's vault/],
     [['s', '--split', 'holdout', '--level', 'find', '--vault', makeVault(t).root], /--vault is outside .*; score replaces the plugin's folders/],
     [['s', '--split', 'search', '--level', 'find', '--vault', bench.root], /no set at .*search\.json/],
+    [['s', '--split', 'holdout', '--level', 'answer', '--vault', bench.root, '--budget', '1', '--marker', 'default.project.json'], /--marker default\.project\.json is no domain's marker .*; its markers are glim\.project/],
+    [['s', '--split', 'holdout', '--level', 'answer', '--vault', makeVault(t, { under: priv, domains: { glim: { markers: [] } } }).root, '--budget', '1'], /no domain in .* has a marker/],
+    [['s', '--split', 'holdout', '--level', 'answer', '--vault', makeVault(t, { under: priv, domains: { other: { title: 'Other', topics: ['x'], markers: ['other.project'] } } }).root, '--budget', '1'], /markers glim\.project, other\.project; name the one/],
   ];
   for (const [args, msg] of cases) {
     const r = run(...args);

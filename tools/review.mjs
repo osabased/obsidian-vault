@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  config, plural, toPosix, pathKey, guarded, errorsLog, localDay, appendLog, proposalRows, isVaultOnly, sessionReach, cwdOf, queueRows, isMarkerName, domainsFor, isFileAt,
+  config, plural, toPosix, pathKey, guarded, errorsLog, localDay, today, usageRows, appendLog, proposalRows, isVaultOnly, sessionReach, cwdOf, queueRows, isMarkerName, domainsFor, isFileAt,
 } from './lib/vault.mjs';
 import {
   clip, normTopic, topicNotes, loadNotes, liveRules, evidenceSessions, validDay, byKey, cmp, sharedFiles, resolver, linkedKeys, evidenceSources, isSourcePage, joinList,
@@ -16,7 +16,7 @@ import { anyReaders, liveRoots, projectVersions, rootOutside } from './lib/versi
 import { retirementsAsked } from './lib/queue.mjs';
 import { subjectRows, liveRows, newestFirst, projectName } from './lib/picks.mjs';
 import { UsageError, readInput, refuse, line, lines } from './lib/input.mjs';
-import { refSources, sourceIds, sourceChains, noteCitations, newerCopies } from './lib/sources.mjs';
+import { refSources, sourceIds, sourceChains, noteCitations, newerCopies, alsoSaved } from './lib/sources.mjs';
 
 // Each section reads these once a run; a read that fails is tried again by the next section, which reports it too.
 const once = f => {
@@ -188,12 +188,13 @@ const savedPages = f => [...f.matchAll(/_files\//g)].flatMap(m => ['html', 'htm'
 // /ingest gives each source one source page, so a source no source page is on is still to do, though a footnote cites
 // it. The newest copy of a source stands for it. A newer copy of a source that has a page is not listed: build marks
 // that page unverified, as it does every note that cites the older copy. A file a saved page shows goes with that page.
-// Only a file a source page could name is listed, which leaves out links to folders.
+// Only a file a source page could name is listed, which leaves out links to folders. A file a source page lists under
+// also holds that page's source, so it is not listed either.
 const unnamedSources = () => {
   const { loose, bundles } = refSources();
   const all = new Set(loose);
   const ids = sourceIds(chains());
-  const paged = new Set(sourcePages().map(ids.ofPage));
+  const paged = new Set(sourcePages().flatMap(n => [ids.ofPage(n), ...alsoSaved(n).map(ids.of)]));
   const newest = new Map([...loose, ...bundles].map(f => [ids.of(f), f]));
   for (const [id, chain] of chains().chains) {
     const last = chain.findLast(f => all.has(f));
@@ -326,6 +327,57 @@ function rollupCandidates() {
   })).sort();
 }
 
+const addDays = (d, n) => {
+  const [y, m, day] = d.split('-').map(Number);
+  return today(new Date(y, m - 1, day + n));
+};
+
+// Pages no session outside the vault folder was served or opened in the last unusedAfterDays, with what to do with each.
+// Nothing is listed until usage has been recorded that long, or every page would look unused on the day it starts.
+// A source page counts as used when its source was, and stays while another page links it, since it backs that page.
+const unused = once(() => {
+  const days = config().pages.unusedAfterDays;
+  const since = today(new Date(Date.now() - days * 864e5));
+  const { first, rows } = usageRows(since);
+  if (!first) return { wait: `No usage recorded yet: pages are listed once it covers ${days} days.` };
+  if (first > since) return { wait: `Usage recorded since ${first}: pages are listed from ${addDays(first, days)}, once it covers ${days} days.` };
+  const hit = new Set(rows.filter(r => !r.vault).flatMap(r => r.keys));
+  const ids = sourceIds(chains());
+  const usedSources = new Set([...hit].filter(k => k.startsWith('raw/')).map(ids.of));
+  const linked = new Set(notes().flatMap(n => linkedKeys(n, resolve()).filter(k => k && k !== n.key)));
+  const topicPages = byTopic(notes().filter(isTopicPage));
+  const createdOf = n => (validDay(n.data.created) ? n.data.created : Number.isFinite(n.saved) ? today(new Date(n.saved)) : '');
+  return {
+    pages: notes().filter(n => n.type === 'page').flatMap(n => {
+      const created = createdOf(n);
+      if (!created || created > since || noteKeys(n).some(k => hit.has(k))) return [];
+      let action;
+      if (isSourcePage(n)) {
+        if (usedSources.has(ids.ofPage(n)) || noteKeys(n).some(k => linked.has(k))) return [];
+        action = "delete with the user's yes; raw/ keeps the source";
+      } else if (isTopicPage(n)) action = "rework its keywords and summary, or merge the topic with the user's yes";
+      else {
+        const top = topicPages.get(n.domain)?.get(n.topic)?.[0];
+        action = top ? `merge into ${top.key}` : "delete with the user's yes";
+      }
+      const mine = n.author === 'user' ? "; it is the user's page" : '';
+      return [{ n, line: `- ${n.key} (${n.kind ?? 'page'}, created ${created}): ${action}${mine}` }];
+    }).sort((a, b) => cmp(a.n.key, b.n.key)),
+  };
+});
+
+function unusedPages(max = 20) {
+  const { wait, pages } = unused();
+  if (wait) return [wait];
+  if (!pages.length) return [];
+  const kinds = new Map();
+  for (const { n } of pages) kinds.set(n.kind ?? 'page', (kinds.get(n.kind ?? 'page') ?? 0) + 1);
+  const counts = [...kinds].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).map(([k, c]) => `${c} ${k}`).join(', ');
+  const more = pages.length - max;
+  return [`${plural(pages.length, 'page')}: ${counts}.`, ...pages.slice(0, max).map(p => p.line),
+    ...(more > 0 ? [`${more} more: node tools/review.mjs unused lists them all.`] : [])];
+}
+
 const status = () => [
   lintLine(), '', 'Hook health', ...hookHealth(),
   ...section('Listed topics no rule has yet', emptyTopics),
@@ -344,6 +396,7 @@ const status = () => [
   ...section('Libraries with enough rules for an entity page', entityCandidates),
   ...section('Entity pages that do the same job, with no comparison', comparisonCandidates),
   ...section('Topics whose rules need a topic page to roll them up', rollupCandidates),
+  ...section('Pages no session was served or opened', unusedPages),
   ...section('Sources in raw/refs/ no source page names', () => unnamedSources().map(f => `- ${f}`)),
 ].join('\n');
 
@@ -381,6 +434,7 @@ const COMMANDS = {
   done: lintDone,
   upkeep: () => console.log(status()),
   'upkeep-done': upkeepDone,
+  unused: () => console.log(unusedPages(Infinity).join('\n') || 'Every page was served or opened.'),
   sources: () => console.log(unnamedSources().join('\n') || 'Every file in raw/refs/ has a source page.'),
 };
 const USAGE = `usage: ${[...Object.keys(COMMANDS), 'found [session-id] < {"keys": [...], "what": "..."}'].map(c => `node tools/review.mjs ${c}`).join('\n       ')}`;

@@ -254,3 +254,23 @@ test('a retired field that is not a day is an error, not a retirement', async t 
   assert.equal(rules.undelivered(n), 'retired must be the day the rule was retired, as YYYY-MM-DD');
   assert.equal(rules.isRetired(rules.parseNote(ruleNote({ keywords: ['thing'], extra: ['retired: 2026-10-02'] }), 'wiki/glim/some-rule.md')), true);
 });
+
+test("a second load in one process reuses each unchanged note's footnotes and links, and a note changed or copied with another body gets its own", async t => {
+  const { v, rules } = await vault(t);
+  const rel = 'wiki/glim/code/saving.md';
+  const body = text => pageNote({ body: [`${text} [^1] See [[wiki/glim/code/other]].`, '', '[^1]: `raw/refs/a.md`'] });
+  v.write(rel, body('Saves twice.'));
+  const first = rules.loadNotes().find(n => n.rel === rel);
+  const again = rules.loadNotes().find(n => n.rel === rel);
+  assert.notEqual(again, first);
+  assert.equal(rules.footnotes(again), rules.footnotes(first));
+  assert.equal(rules.noteLinks(again), rules.noteLinks(first));
+  const copy = { ...first, body: first.body.replace('`raw/refs/a.md`', '`raw/refs/b.md`').replace('code/other', 'code/third') };
+  assert.deepEqual(rules.footnotes(copy).defs.map(d => d.target), ['raw/refs/b.md']);
+  assert.deepEqual(rules.noteLinks(copy), ['wiki/glim/code/third']);
+  assert.deepEqual(rules.footnotes(first).defs.map(d => d.target), ['raw/refs/a.md']);
+  v.write(rel, body('Saves three times.').replace('`raw/refs/a.md`', '`raw/refs/c.md`'));
+  const changed = rules.loadNotes().find(n => n.rel === rel);
+  assert.match(changed.body, /three times/);
+  assert.deepEqual(rules.footnotes(changed).defs.map(d => d.target), ['raw/refs/c.md']);
+});

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { statePath, stateDir, readJsonSafe, writeJson, removeDir, safeId, withLock, newId, olderThan } from './vault.mjs';
+import { statePath, stateDir, readJsonSafe, readJsonSafeAsync, writeJson, removeDir, safeId, withLock, newId, olderThan } from './vault.mjs';
 import { normText } from './quotes.mjs';
 import { agent, hasAgent, FIRST_AGENT, typedFor } from './agents.mjs';
 import { keepCallFor } from './calls.mjs';
@@ -25,6 +25,12 @@ function newCode() {
 export function allOffers() {
   const dir = stateDir('offers');
   return fs.readdirSync(dir).filter(n => n.endsWith('.json')).map(n => readJsonSafe(`${dir}/${n}`)).filter(o => o?.id);
+}
+
+export async function allOffersAsync() {
+  const dir = stateDir('offers');
+  const names = (await fs.promises.readdir(dir)).filter(n => n.endsWith('.json'));
+  return (await Promise.all(names.map(n => readJsonSafeAsync(`${dir}/${n}`)))).filter(o => o?.id);
 }
 
 export const offerText = (lines, code) => [...lines, ...(code ? [`Reply "keep ${code}" to keep it, or say how to word it otherwise.`] : [])].join('\n');

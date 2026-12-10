@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { toPosix, topOf } from './vault.mjs';
 import { checkDeadline, remaining } from './deadline.mjs';
 
@@ -104,3 +104,44 @@ export function sizeAt(dir, commit, file, { timeout }) {
   return out === null ? null : Number(out.toString('utf8').trim());
 }
 export const showAt = (dir, commit, file, { timeout }) => run(['show'], [`${commit}:${file}`], { dir, timeout });
+
+// The wiki backup: a repository whose git dir lies outside wiki/, so nothing is added to the folder Obsidian and the
+// tools walk. Its own config pins the identity and line endings, and its hooks folder is empty, so the vault's
+// pre-commit hook never runs on it. Paths are literal, since a page name may hold [ or *, and no ignore file applies,
+// since a .gitignore in wiki/ or the user's global excludes would leave pages out of every snapshot.
+function backupRun(gitDir, workTree, args, { timeout = 120000, cwd = workTree, ok = [0], input } = {}) {
+  const hooks = path.join(gitDir, 'no-hooks');
+  const argv = ['--literal-pathspecs', '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${hooks}`, '-c', 'core.excludesFile=', '-c', 'commit.gpgsign=false', '-c', 'gc.auto=256', ...args];
+  const r = spawnSync('git', argv, { cwd, env: { ...gitEnv(), GIT_DIR: gitDir, GIT_WORK_TREE: workTree, GIT_TERMINAL_PROMPT: '0' }, timeout, encoding: 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, maxBuffer: 256 << 20 });
+  if (r.error) throw new Error(r.error.code === 'ENOENT' ? 'git not found' : `git ${args[0]}: ${r.error.message}`);
+  if (!ok.includes(r.status)) throw new Error(`git ${args[0]} exited ${r.status}: ${String(r.stderr).split(/\r?\n/).find(l => l.trim()) ?? ''}`.trim());
+  return { out: r.stdout, status: r.status };
+}
+
+export function backupInit(gitDir, workTree) {
+  if (fs.existsSync(path.join(gitDir, 'HEAD'))) return false;
+  backupRun(gitDir, workTree, ['init', '--quiet', '--template=', '--initial-branch=main']);
+  backupRun(gitDir, workTree, ['config', 'user.name', 'vault wiki backup']);
+  backupRun(gitDir, workTree, ['config', 'user.email', 'wiki-backup@localhost']);
+  return true;
+}
+
+// Commits every change under workTree since the last snapshot; { commit: null } when nothing changed.
+export function backupSnapshot(gitDir, workTree, message) {
+  backupRun(gitDir, workTree, ['add', '-A', '-f', '--', '.']);
+  const files = backupRun(gitDir, workTree, ['diff', '--cached', '--name-only', '--no-renames', '-z']).out.split('\0').filter(Boolean).length;
+  if (!files) return { commit: null, files: 0 };
+  backupRun(gitDir, workTree, ['commit', '--quiet', '--no-verify', '-m', `${message} (${files} changed)`]);
+  return { commit: backupRun(gitDir, workTree, ['rev-parse', '--short', 'HEAD']).out.trim(), files };
+}
+
+export const backupLog = (gitDir, workTree, file, limit) => backupRun(gitDir, workTree, [
+  'log', `--max-count=${limit}`, '--format=%h  %cI  %s', ...(file ? ['--name-status', '--', file] : []),
+]).out;
+
+// The paths under file (a page or a folder) in the snapshot at rev; empty when rev has none.
+export const backupFiles = (gitDir, workTree, rev, file) => backupRun(gitDir, workTree, ['ls-tree', '-r', '--name-only', '-z', rev, '--', file], { ok: [0, 128] }).out.split('\0').filter(Boolean);
+
+// Writes the snapshot's copy of each path into the folder dest, leaving every other file in it alone. The paths go on
+// stdin, since a whole wiki's names overrun Windows' 32k command line.
+export const backupRestore = (gitDir, dest, rev, files) => backupRun(gitDir, dest, ['restore', '--overlay', '--worktree', `--source=${rev}`, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: files.map(f => `${f}\0`).join('') });

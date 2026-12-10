@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { vaultPath, writeText, writeJson, lf, statePath, withLock, skipIfLocked } from './vault.mjs';
-import { loadNotes, liveRules, renderActive, renderIndex, readDerived } from './rules.mjs';
+import { loadNotes, liveRules, renderActive, renderIndex, readDerived, withDiskMemo } from './rules.mjs';
 import { renderDecisions } from './picks.mjs';
 import { renderQueue, queueLocked } from './queue.mjs';
 import { markBuilt, changedSinceBuild, refStats } from './cache.mjs';
@@ -8,7 +8,7 @@ import { derive } from './sources.mjs';
 import { renderChanges, changesLocked } from './changes.mjs';
 import { refreshTldrs } from './tldr.mjs';
 
-const render = notes => ({ 'active.md': renderActive(liveRules(notes)), 'index.md': renderIndex(notes), 'decisions.md': renderDecisions() });
+const render = notes => withDiskMemo(() => ({ 'active.md': renderActive(liveRules(notes)), 'index.md': renderIndex(notes), 'decisions.md': renderDecisions() }));
 
 // queue.md is rendered and written under queue.lock, so it never overwrites a newer one a queue write left. A holder of
 // the lock writes queue.md itself once its rows are in, so a build that finds the lock taken leaves queue.md to it rather
@@ -73,7 +73,8 @@ function writeDerived(notes, { apply, refs, chains }) {
   const file = statePath('derived.json');
   const old = readDerived();
   if (!apply && old && !changedSinceBuild(notes, null, refs)) return;
-  const next = apply ? derive(notes, apply(old ?? {})) : derive(notes, old ?? {}, chains);
+  const base = apply ? apply(old ?? {}) : old ?? {};
+  const next = withDiskMemo(() => (apply ? derive(notes, base) : derive(notes, base, chains)));
   if (JSON.stringify(next) !== JSON.stringify(old)) writeJson(file, next);
 }
 

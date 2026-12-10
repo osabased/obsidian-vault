@@ -9,7 +9,7 @@ export const TOOLS = [
   { name: 'pick', script: 'pick.mjs', argv: sid => [sid] },
   { name: 'log', script: 'log.mjs', argv: sid => ['--json', sid] },
   { name: 'undo', script: 'undo.mjs', argv: (sid, call) => ['--json', sid, call], marked: true },
-  { name: 'search', script: 'search.mjs', argv: () => ['--json'], readOnly: true },
+  { name: 'search', script: 'search.mjs', argv: () => ['--json'], readOnly: true, upfront: true },
   { name: 'status', script: 'status.mjs', argv: sid => [sid], readOnly: true },
 ];
 
@@ -28,9 +28,14 @@ export function parseSchema(text) {
   return { description: s.description, inputSchema: s.inputSchema };
 }
 
-export const listing = (row, schema, marker) => ({
-  name: row.name,
-  ...schema,
-  ...(row.marked && marker ? { _meta: marker } : {}),
-  ...(row.readOnly ? { annotations: { readOnlyHint: true } } : {}),
-});
+// An upfront tool carries the client's upfront meta, which loads it with the session rather than behind a client's
+// tool search, a search call and a turn before the first use: search is the one an agent reaches for after a refused lookup.
+export const listing = (row, schema, marker, upfront) => {
+  const meta = { ...(row.marked && marker), ...(row.upfront && upfront) };
+  return {
+    name: row.name,
+    ...schema,
+    ...(Object.keys(meta).length ? { _meta: meta } : {}),
+    ...(row.readOnly ? { annotations: { readOnlyHint: true } } : {}),
+  };
+};

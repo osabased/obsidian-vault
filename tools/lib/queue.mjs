@@ -101,8 +101,8 @@ function why(o, entry) {
 // own offers are never its to sweep, and a session not quiet yet may still answer its own, as may one whose registry
 // entry can't be read. waitMs caps the wait for both locks together, so a session start can leave the sweep to the next
 // one. Most starts find nothing to sweep, so the locks and the queue's rows are taken only once a read without them finds
-// an offer.
-export function sweep(self, { waitMs = 5000 } = {}) {
+// an offer; a caller that read the offers a moment before passes them as offers for that read.
+export function sweep(self, { waitMs = 5000, offers } = {}) {
   const hours = config().queue.sweepAfterHours;
   const registries = new Map();
   const registered = sid => {
@@ -115,11 +115,12 @@ export function sweep(self, { waitMs = 5000 } = {}) {
   };
   const quiet = sid => { const read = registered(sid); return read !== null && quietSince(read.entry, hours); };
   const due = o => o.session !== String(self) && o.kind !== 'mode' && ['held', 'pending'].includes(o.state) && quiet(o.session);
-  if (!allOffers().some(due)) return 0;
+  const unlocked = offers ?? allOffers();
+  if (!unlocked.some(due)) return 0;
   // An offer on a rule that has since ended can't be kept, so it isn't queued. The notes are every domain's, since the
   // offer's may be one this session doesn't read, and are read before the locks, only when such an offer is due.
   const onRule = o => due(o) && kindIs(o.kind, 'onRule');
-  const notes = allOffers().some(onRule) ? loadNotes() : null;
+  const notes = unlocked.some(onRule) ? loadNotes() : null;
   const added = new Map();
   const queued = [];
   const giveUp = Date.now() + waitMs;

@@ -20,7 +20,38 @@ export function misplacedAt(rel, text) {
   return m[2] === folder ? null : `wiki/${m[1]}/${folder}/${m[3]}.md`;
 }
 
-// The tools find the vault from their own location, so each test runs a copy of tools/ inside a vault of its own.
+// Each vault's tools/ is hard links to one copy per test process, since copying the files for every vault was most of a
+// parallel suite's file work. v.write gives a vault its own file before writing over a linked one; any other write into a
+// vault's tools/ changes every vault's, and the check at exit fails the test file.
+let staged;
+function stagedTools() {
+  if (staged) return staged;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-tools-'));
+  fs.cpSync(TOOLS, dir, { recursive: true });
+  const entries = fs.readdirSync(dir, { recursive: true, withFileTypes: true });
+  const rel = e => path.relative(dir, path.join(e.parentPath, e.name));
+  const files = entries.filter(e => e.isFile()).map(rel);
+  const stamp = () => files.map(f => { const s = fs.statSync(path.join(dir, f)); return `${f} ${s.size} ${s.mtimeMs}`; });
+  const before = stamp();
+  process.on('exit', () => {
+    const changed = stamp().filter((line, i) => line !== before[i]).map(line => line.split(' ')[0]);
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (!changed.length) return;
+    process.stderr.write(`a test wrote into a vault's tools/ without v.write, changing every vault's ${changed.join(', ')}\n`);
+    process.exitCode = 1;
+  });
+  staged = { dir, dirs: entries.filter(e => e.isDirectory()).map(rel), files };
+  return staged;
+}
+
+function linkTools(to) {
+  const { dir, dirs, files } = stagedTools();
+  fs.mkdirSync(to);
+  for (const d of dirs) fs.mkdirSync(path.join(to, d));
+  for (const f of files) fs.linkSync(path.join(dir, f), path.join(to, f));
+}
+
+// The tools find the vault from their own location, so each test runs tools/ inside a vault of its own.
 // presets names shapes from PRESETS to add; the test's own domains, local and config merge over theirs. quiet is
 // vault.local.json's list of quiet folder globs.
 // sources gives the almanac preset's saved sources a url, repo and commit to point at, such as a server from serve() or a
@@ -38,9 +69,8 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
   };
   const project = newProject();
   t.after(() => {
-    for (const dir of folders) fs.rmSync(dir, { recursive: true, force: true });
-  });
-  fs.cpSync(TOOLS, path.join(root, 'tools'), { recursive: true });
+    for (const dir of folders) fs.rmSync(dir, { recursive: true, force: true });  });
+  linkTools(path.join(root, 'tools'));
   const at = (...xs) => path.join(root, ...xs);
 
   const v = {
@@ -58,6 +88,7 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
       }
       const file = at(...rel.split('/'));
       fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (rel.startsWith('tools/')) fs.rmSync(file, { force: true });
       fs.writeFileSync(file, text);
       if (saved) fs.utimesSync(file, saved, saved);
       return file;
@@ -100,11 +131,11 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
     },
     // A failed hook exits 1 with a line on stderr and the call goes ahead, so a hook that crashed would read as one that let
     // the call through.
-    hook(name, input, { agent = 'claude-code', timeout } = {}) {
+    hook(name, input, { agent = 'claude-code', timeout, env } = {}) {
       const log = at('.state', 'errors.log');
       const size = () => (fs.existsSync(log) ? fs.statSync(log).size : 0);
       const before = size();
-      const r = v.run(`adapters/${agent}/hooks/${name}.mjs`, [], { input, cwd: input.cwd ?? project, timeout });
+      const r = v.run(`adapters/${agent}/hooks/${name}.mjs`, [], { input, cwd: input.cwd ?? project, timeout, env });
       if (r.error?.code === 'ETIMEDOUT') throw new Error(`the ${name} hook was still running at the ${timeout} ms deadline`);
       if (r.error) throw r.error;
       if (r.code !== 0) throw new Error(`the ${name} hook exited ${r.code}: ${r.stderr}`);
@@ -155,7 +186,7 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
   // proposals.test.mjs sets the other modes, and drops the keys to test the defaults.
   v.write('vault.config.json', `${JSON.stringify({
     domains: merged([{ [domain]: { title: 'Glim', topics, markers: [marker] } }, ...shapes.map(s => s.domains ?? {}), domains]),
-    ...merged([{ rules: true, proposals: 'corrections' }, ...shapes.map(s => s.config ?? {}), config]),
+    ...merged([{ rules: true, proposals: 'corrections', delivery: { promptExcerpts: 0 } }, ...shapes.map(s => s.config ?? {}), config]),
   }, null, 2)}\n`);
   v.write('vault.local.json', `${JSON.stringify({ domains: merged([...shapes.map(s => s.local ?? {}), local]), quiet }, null, 2)}\n`);
   return v;
@@ -237,7 +268,8 @@ export function cleanEnv(extra) {
   delete env.CLAUDE_CODE_SESSION_ID;
   delete env.CLAUDE_CODE_SAFE_MODE;
   delete env.CODEX_THREAD_ID;
-  return { ...env, ...extra };
+  // The search index is on by default; a test that wants it asks for it.
+  return { ...env, VAULT_INDEX: '0', ...extra };
 }
 
 let sessions = 0;

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVault, sha256, FIXTURE_EXTRACTOR } from './fixture.mjs';
@@ -303,4 +304,43 @@ test("a failure writing derived/ is a run that can't finish, not a failed line f
   assert.equal(r.code, 2, r.stdout + r.stderr);
   assert.equal(r.stdout, `unchanged ${PAPER}: derived/${hashOf(v, PAPER)}.md\n`, 'the line of a file done before it stays, and none follows');
   assert.match(r.stderr, /^extract failed: /);
+});
+
+// A PDF with offsets pdftotext can read, a page per line of text. Its binary comment line, as real PDFs have, keeps
+// it from reading as UTF-8, so extract.mjs doesn't skip it as text.
+function twoPagePdf(lines) {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${lines.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${lines.length} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  lines.forEach((line, i) => {
+    const stream = `BT /F1 12 Tf 72 720 Td (${line}) Tj ET`;
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    objs.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  });
+  let out = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
+  const offsets = objs.map((o, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return at;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  return Buffer.from(`${out}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, 'latin1');
+}
+
+const hasPdftotext = (() => {
+  try {
+    execFileSync('pdftotext', ['-v'], { stdio: 'ignore' });
+    return true;
+  } catch (e) {
+    return e.code !== 'ENOENT';
+  }
+})();
+
+test('the pdftotext extractor writes one anchored part per page', { skip: !hasPdftotext && 'pdftotext is not on PATH' }, t => {
+  const v = makeVault(t, { config: { extractors: ['pdftotext'] } });
+  v.write('raw/refs/deck.pdf', twoPagePdf(['First page words', 'Second page words']));
+  const r = extract(v, 'raw/refs/deck.pdf');
+  assert.equal(r.code, 0, r.stderr);
+  const text = v.read(`derived/${hashOf(v, 'raw/refs/deck.pdf')}.md`);
+  assert.match(text, /^kind: pdf\nextractor: pdftotext\n/m);
+  assert.match(text, /\[p\. 1\]\nFirst page words\n\[p\. 2\]\nSecond page words\n$/);
 });

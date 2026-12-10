@@ -3,13 +3,13 @@ import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, configView,
 import { statusLine } from '../status.mjs';
 import { alwaysContext, alwaysIn, fitContext, indexNote, scopeTopics, loadNotesAsync, settledNotes, deliveryFor, readDerived, clip, undelivered, knownDomain, joinList, isRetired } from '../rules.mjs';
 import { build } from '../build.mjs';
-import { remaining } from '../deadline.mjs';
-import { changedSinceBuild, noteTimes, refStats } from '../cache.mjs';
+import { remaining, withBudget } from '../deadline.mjs';
+import { changedSinceBuild, changedSinceStopped, markStopped, noteTimesAsync, refStatsAsync } from '../cache.mjs';
 import { knowledgeDays } from '../sources.mjs';
 import { touchSession, clearMarkers, markAlways, markShown, tidy, errorsSinceLint, sinceLint, claimUpkeep, upkeepClaimed } from '../sessions.mjs';
 import { proposeNote, pickNote, uncoveredNote, pagesNote } from '../instructions.mjs';
 import { routesFor, viewOf } from '../reach.mjs';
-import { heldOffers } from '../offers.mjs';
+import { heldOffers, allOffersAsync } from '../offers.mjs';
 import { sweep } from '../queue.mjs';
 
 function errorsNote() {
@@ -34,13 +34,13 @@ function undeliveredNote(scope, vaultFolder, notes) {
 }
 
 // A vault nobody changes has nothing new to lint, however long it sits.
-// The notes walked were stat'ed already, so only the other folders are.
+// The notes walked were stat'ed already, so others holds the times of the notes in the other folders.
 // The first overdue session of the day outside the vault folder starts upkeep, which runs /lint's fixes and drafts in a
 // background subagent for the session's domains; a session in the vault folder can run /lint with the user instead.
 // It gives the reminder, and the upkeep line where this session may start upkeep, which the caller claims only once the
 // line fits its output.
-function lintNote(notes, walked, { doms, vaultFolder, registered }) {
-  const { days, changed, lintDays, upkeepDays } = sinceLint([...notes.map(n => n.saved), ...(walked ? noteTimes(walked) : [])]);
+function lintNote(notes, others, { doms, vaultFolder, registered }) {
+  const { days, changed, lintDays, upkeepDays } = sinceLint([...notes.map(n => n.saved), ...others]);
   const { remindAfterDays, remindAfterNotes, upkeep } = config().lint;
   if (!changed || (days !== null && days < remindAfterDays && changed < remindAfterNotes)) return null;
   const ago = d => (d ? `${plural(d, 'day')} ago` : 'today');
@@ -112,6 +112,18 @@ function offNote() {
   return "Vault: proposals is off in this vault, which now reads as capture manual: outside the vault folder, sessions no longer write pages or keep a rule the user asks for, and the vault grows only through /ingest in the vault folder. Tell the user once, and that /vault corrections brings captures back.";
 }
 
+// The rest of the start and the steps a budget check can't split, such as saving a cache file, take up to about 3 s at
+// tens of thousands of notes. VAULT_BUILD_BUDGET_MS sets the build's share of the hook's time, for tests. Null when less
+// than MIN_BUILD_MS is left: a start that spent its time reading notes, as the first one after a change to the cache's
+// code does at thousands of notes, leaves the build to the next start, which reads them from the cache.
+const MIN_BUILD_MS = 500;
+const buildBudget = () => {
+  const given = Number(process.env.VAULT_BUILD_BUDGET_MS);
+  if (Number.isFinite(given) && given >= 0) return given;
+  const ms = remaining() - Math.max(3000, remaining() * 0.4);
+  return ms < MIN_BUILD_MS ? null : ms;
+};
+
 export async function start(event, agent) {
   guarded('tidy', tidy);
   const hits = sessionReach(event.cwd);
@@ -121,18 +133,43 @@ export async function start(event, agent) {
   if (event.session && (event.reason === 'compact' || event.reason === 'clear')) clearMarkers(event.session);
   // A session in this folder hears of notes outside any domain too.
   const walked = vaultFolder ? null : readable;
+  // Compaction and /clear start the context again within one session, which already heard these lines.
+  const again = ['compact', 'clear'].includes(event.reason);
+  // The raw/refs walk, the other notes' stats and the offers are read while the notes parse; each error is thrown again
+  // in the guarded section that used to read it.
+  const settle = p => p.then(v => ({ v }), e => ({ e }));
+  const take = r => {
+    if (r.e) throw r.e;
+    return r.v;
+  };
+  const refsSoon = settle(refStatsAsync());
+  const timesSoon = walked && !again ? settle(noteTimesAsync(walked)) : null;
+  const offersSoon = event.session ? settle(allOffersAsync()) : null;
   const notes = await loadNotesAsync(walked);
+  const [refsRead, times, offers] = await Promise.all([refsSoon, timesSoon, offersSoon]);
   // Notes edited in Obsidian go live without a build, and the always rules that don't fit point to active.md.
   // A build another tool is running already writes what changed, and one that waits longer would spend the hook's time.
   // A derived.json that is missing or corrupt counts as changed, so it is rebuilt once instead of failing every start. When
   // nothing needs building, the delivery below takes the copy read here rather than parse the file again.
   let derived;
+  let built = false;
   guarded('build', () => {
-    const refs = refStats();
+    const refs = take(refsRead);
     derived = readDerived();
     if (derived && !changedSinceBuild(notes, walked, refs)) return;
+    if (!changedSinceStopped(notes, walked, refs)) return;
+    const budget = buildBudget();
+    if (budget === null) return;
     derived = undefined;
-    skipIfLocked(() => build({ waitMs: Math.min(2000, remaining()), refs }));
+    built = true;
+    // At thousands of notes a build after a big change outlasts the hook, and one stopped at the deadline fails the start,
+    // as every later one would. One stopped at its budget fails nothing, and the caches keep what it read.
+    try {
+      withBudget(budget, () => skipIfLocked(() => build({ waitMs: Math.min(2000, remaining()), refs })));
+    } catch (e) {
+      if (e?.code !== 'EBUDGET') throw e;
+      markStopped(notes, refs);
+    }
   });
   const view = viewOf(reach, settledNotes(notes), deliveryFor(hits, derived && { derived }, event.cwd));
   const { notes: ready, ctx, rules } = view;
@@ -148,7 +185,7 @@ export async function start(event, agent) {
   if (registered) {
     entry = touchSession(event, hits, agent.name);
     // Another session sweeping or keeping holds the locks only briefly, and the next session start sweeps what this one leaves.
-    guarded('sweep', () => skipIfLocked(() => sweep(event.session, { waitMs: Math.min(2000, remaining()) })));
+    guarded('sweep', () => skipIfLocked(() => sweep(event.session, { waitMs: Math.min(2000, remaining()), offers: offers.e ? undefined : offers.v })));
     if (doms.length) {
       propose = rulesOn() ? proposeNote(doms, vaultFolder) : vaultFolder ? '' : pagesNote(doms);
       pick = pickNote();
@@ -158,8 +195,6 @@ export async function start(event, agent) {
       if (!quiet) pick = pickNote();
     }
   }
-  // Compaction and /clear start the context again within one session, which already heard these lines.
-  const again = ['compact', 'clear'].includes(event.reason);
   const errors = again ? [] : [guarded('hook errors', errorsNote), guarded('undelivered notes', () => undeliveredNote(readable, vaultFolder, ready))];
   // The agent's memory of what it held goes with the compaction, but the offers don't.
   const held = registered && again ? guarded('held offers', () => heldOffers(event.session).length, 0) : 0;
@@ -171,7 +206,10 @@ export async function start(event, agent) {
   const toldOffAt = lead.push(toldOff) - 1;
   // Errors rank first, then the line for a folder no domain reaches, the always rules, the instructions for proposing
   // and recording, and the topics.
-  const lint = again ? null : guarded('lint reminder', () => lintNote(notes, walked, { doms, vaultFolder, registered }), null);
+  // A build rewrites pages' TL;DRs, so the other notes' times read before it are read again, all at once, since one stat
+  // at a time costs seconds at tens of thousands of notes.
+  const timesNow = times && built ? await settle(noteTimesAsync(walked)) : times;
+  const lint = again ? null : guarded('lint reminder', () => lintNote(notes, !timesNow ? [] : take(timesNow), { doms, vaultFolder, registered }), null);
   const sources = again ? '' : guarded('source checks', () => sourcesNote(readable, ctx.derived));
   const sections = lintLine => [
     ...lead,

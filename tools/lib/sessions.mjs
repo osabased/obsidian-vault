@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  config, vaultPath, statePath, stateDir, readJson, readJsonSafe, writeJson, withLock, today, appendJsonl, safeId, shortHash, logError, guarded, hookErrors, errorsLog, domainsFor, sessionReach, pathKey, inVaultFolder, isVaultOnly, olderThan,
+  config, vaultPath, statePath, stateDir, readJson, readJsonSafe, writeJson, withLock, today, appendJsonl, safeId, shortHash, logError, guarded, hookErrors, errorsLog, domainsFor, sessionReach, pathKey, inVaultFolder, isVaultOnly, olderThan, pruneUsage,
 } from './vault.mjs';
 import { noteTimes } from './cache.mjs';
 import { sessionIds, shortName } from './agents.mjs';
@@ -464,10 +464,11 @@ const seenAt = id => { try { return Date.parse(registryEntry(id)?.last_seen); } 
 // Nothing marks a session's end, so each day's first session start clears sessions idle for 30 days:
 // by last_seen when registered, otherwise by when their markers last changed. Session start removes at most
 // delivery.tidyMaxMarkers marker files a run and tries again at the next, so a long backlog can't hold it up; /lint
-// passes full and clears the lot.
+// passes full and clears the lot. It also drops the usage months past the unused-page window (pruneUsage).
 export function tidy({ full = false } = {}) {
   const stampFile = statePath('tidy.json');
   if (!full && !olderThan(readJsonSafe(stampFile)?.at, DAY)) return;
+  try { pruneUsage(); } catch (e) { logError('tidy', e); }
   let room = full ? Infinity : Math.max(0, Number(config().delivery.tidyMaxMarkers) || 0);
   let finished = true;
   const registered = new Set(registeredIds());

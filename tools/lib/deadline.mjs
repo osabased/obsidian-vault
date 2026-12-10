@@ -23,7 +23,23 @@ function deadline() {
 export function checkDeadline() {
   if (!armed) return;
   const { timeout, margin, ms } = deadline();
-  if (performance.now() > ms) throw Object.assign(new Error(`stopped at its deadline, ${margin} s before the ${timeout} s hook timeout`), { code: 'EDEADLINE' });
+  const now = performance.now();
+  if (now > ms) throw Object.assign(new Error(`stopped at its deadline, ${margin} s before the ${timeout} s hook timeout`), { code: 'EDEADLINE' });
+  if (now > budget) throw Object.assign(new Error('stopped at its budget'), { code: 'EBUDGET' });
+}
+
+// Work another process can finish, such as a build, runs under a budget shorter than the deadline. Past it,
+// checkDeadline throws EBUDGET, which the caller catches to hand the work on, where EDEADLINE fails the hook.
+let budget = Infinity;
+export function withBudget(ms, fn) {
+  const before = budget;
+  budget = Math.min(before, performance.now() + ms);
+  try { return fn(); } finally { budget = before; }
+}
+
+// The budget alone, for a loop that already hands on what it can't reach in the hook's time instead of failing.
+export function checkBudget() {
+  if (armed && performance.now() > budget) throw Object.assign(new Error('stopped at its budget'), { code: 'EBUDGET' });
 }
 
 // Milliseconds left before the deadline, for work that can't call checkDeadline, such as another program. Infinity when
