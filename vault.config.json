@@ -2,7 +2,7 @@
   "rules": false,
   "domains": {},
   "extractors": [
-    "pdftotext"
+    "pdftotext", "roblox"
   ],
   "delivery": {
     "maxRulesPerEdit": 3,

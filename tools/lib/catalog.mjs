@@ -1,13 +1,70 @@
 import fs from 'node:fs';
-import { vaultPath, config, toPosix } from './vault.mjs';
+import path from 'node:path';
+import { vaultPath, config, toPosix, writeText, withLock, statePath } from './vault.mjs';
 import { Refused } from './input.mjs';
 
-// The parts catalog is one JSON row per part (emitter, beam, animation, script…) pulled out of the binary files in a
-// reference folder, with its settings, so an agent can start from a real part instead of guessing values. It is searched
-// in its own in-memory FTS5 index, apart from the notes': its rows are settings, not prose. The scripts in
-// .claude/evals/ref-catalog/ write it and measure this search against a labelled query set.
+// The parts catalog is one JSON row per part (emitter, beam, animation, script, texture…) pulled out of a structured
+// source, with its settings, so an agent can start from a real part instead of guessing values. It is searched in its own
+// in-memory FTS5 index, apart from the notes': its rows are settings, not prose. extract.mjs writes the rows an
+// extractor returns; rows written before it from a folder outside raw/ stay as they are, and may carry a host field.
 
-export const GROUPS = ['effect', 'animation', 'code', 'ui', 'model'];
+export const GROUPS = ['effect', 'animation', 'code', 'ui', 'model', 'texture'];
+
+// The fields an extractor gives a row; stampedRows adds id, source_file and file_type. A field that only one format has
+// goes under props, so a row reads the same whatever format it came from.
+//   part_group  one of GROUPS        part_class  the part's type in its format (a Roblox class, png)        name
+//   creator     who made the file, or null      file_class  what the file as a whole holds: a group, or other
+//   path        where the part sits in its source
+//   props       values set on the part, only those off their default, colors as #rrggbb
+//   attrs       values the part's author added beside the format's own properties
+//   derived     values counted or measured from the part rather than set on it (keyframes, length, coverage)
+const FIELDS = ['creator', 'file_class', 'part_group', 'part_class', 'name', 'path', 'props', 'attrs', 'derived'];
+const isObject = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+
+// Why a row an extractor returned can't go in the catalog, or null.
+export function rowProblem(r) {
+  if (!isObject(r)) return 'it is not an object';
+  const extra = Object.keys(r).find(k => !FIELDS.includes(k));
+  if (extra) return `it has field ${extra}, which the catalog doesn't take: a field only one format has goes under props`;
+  if (!GROUPS.includes(r.part_group)) return `its part_group ${JSON.stringify(r.part_group)} isn't ${GROUPS.join(', ')}`;
+  if (typeof r.part_class !== 'string' || !r.part_class) return 'it has no part_class';
+  if (typeof r.name !== 'string') return 'it has no name';
+  if (r.creator != null && typeof r.creator !== 'string') return 'its creator is not a string';
+  if (r.file_class != null && !['other', ...GROUPS].includes(r.file_class)) return `its file_class ${JSON.stringify(r.file_class)} isn't ${GROUPS.join(', ')} or other`;
+  if (r.path !== undefined && typeof r.path !== 'string') return 'its path is not a string';
+  const notObject = ['props', 'attrs', 'derived'].find(k => r[k] !== undefined && !isObject(r[k]));
+  return notObject ? `its ${notObject} is not an object` : null;
+}
+
+// The rows as the catalog keeps them. An id is the source's path under raw/refs/ (or raw/) and the row's place in it, so
+// ids stay unique however many folders hold a file of one name.
+export function stampedRows(rel, rows) {
+  const stem = rel.replace(/^raw\/(?:refs\/)?/, '');
+  const fileType = path.posix.extname(rel).slice(1).toLowerCase() || null;
+  const filled = x => (x && Object.keys(x).length ? x : undefined);
+  return rows.map((r, i) => ({
+    id: `${stem}#${i + 1}`, source_file: rel, creator: r.creator ?? null, file_type: fileType, file_class: r.file_class ?? null,
+    part_group: r.part_group, part_class: r.part_class, name: r.name, path: r.path || undefined,
+    props: filled(r.props), attrs: filled(r.attrs), derived: filled(r.derived),
+  }));
+}
+
+// A catalog source's derived text is its rows, a JSON line each, so the secret and instruction scans read what a catalog
+// search shows, and the catalog can be put back from derived/.
+export const rowsText = rows => rows.map(r => JSON.stringify(r)).join('\n');
+export const rowsOf = body => body.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
+
+// Replaces each source's rows in the catalog with the ones given, in one write; other sources' rows stay as they are.
+export function putRows(bySource) {
+  const file = catalogFile();
+  withLock(statePath('catalog.lock'), () => {
+    let old = '';
+    try { old = fs.readFileSync(file, 'utf8'); } catch {}
+    const kept = old.split('\n').filter(l => l.trim() && !bySource.has(JSON.parse(l).source_file));
+    const added = [...bySource.values()].flat().map(r => JSON.stringify(r));
+    writeText(file, [...kept, ...added].map(l => `${l}\n`).join(''));
+  });
+}
 
 // Words a part's name or file rarely uses for what it is. Each group is matched as any one of its words.
 export const SYNONYMS = [

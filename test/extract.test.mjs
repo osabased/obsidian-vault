@@ -184,7 +184,7 @@ test('lint errors on each extractor that can not run, and extract refuses to run
     "extractors names missing, and tools/ext/extractors/missing.mjs doesn't exist",
     'extractors: "Bad Name" must name an extension in lowercase letters, digits, - or _',
     'extractors: noextract: tools/ext/extractors/noextract.mjs exports no extract function',
-    'extractors: tools/ext/extractors/kinds.mjs must export kinds, a non-empty list of pdf, video, audio or image',
+    'extractors: tools/ext/extractors/kinds.mjs must export kinds, a non-empty list of pdf, video, audio, image or catalog',
     'extractors: tools/ext/extractors/exts.mjs must export extensions, a list of lowercase file extensions each with its dot, such as .pdf',
     'extractors: tools/ext/extractors/unversioned.mjs must export version, a non-empty string',
   ];

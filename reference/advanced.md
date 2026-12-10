@@ -46,7 +46,7 @@ git config core.hooksPath .githooks
 
 ## Extractors
 
-`node tools/extract.mjs` reads a binary source through the extractors `extractors` in the config lists, each a module in `tools/ext/extractors/`. The vault ships `pdftotext`, which reads PDFs with the `pdftotext` program, a page per `[p. N]` anchor. Git for Windows ships the program, as do poppler-utils on Linux and `brew install poppler` on macOS. With no program on the PATH, a PDF's extract line says `failed` and names the error. Extractors are the one part of `tools/ext/` that may run another program, since only `extract.mjs` runs them, never a hook.
+`node tools/extract.mjs` reads a binary source through the extractors `extractors` in the config lists, each a module in `tools/ext/extractors/`. The vault ships `pdftotext`, which reads PDFs with the `pdftotext` program, a page per `[p. N]` anchor. Git for Windows ships the program, as do poppler-utils on Linux and `brew install poppler` on macOS. With no program on the PATH, a PDF's extract line says `failed` and names the error. It also ships `roblox`, which reads `.rbxm` and `.rbxl` files with [Lune](https://github.com/lune-org/lune) 0.10 without running their scripts, and returns their effects, UI, animations, meshes and scripts as rows for the parts catalog. An extractor returns rows by giving `kind: 'catalog'` and `rows` in place of `parts`; `extract.mjs` checks each row against the fields in `tools/lib/catalog.mjs`, refuses a file whose rows hold a key or a line shaped as an instruction to an agent, and writes the rows to `derived/` and the catalog. Extractors are the one part of `tools/ext/` that may run another program, since only `extract.mjs` runs them, never a hook.
 
 ## Limits of consent
 

@@ -147,7 +147,7 @@ test('derived text is named by the hash of its binary, with a valid kind, its ex
   assert.deepEqual(of('notes'), ['named notes.md. Derived text is derived/<sha256>.md, the SHA-256 of the file it was taken from']);
   assert.deepEqual(of(sha256('gone')), ["source raw/refs/gone.pdf is gone, so the text can't be checked against it"]);
   assert.deepEqual(of(sha256('kinds')), [
-    'kind must be pdf, video, audio or image',
+    'kind must be pdf, video, audio, image or catalog',
     'no extractor. Name the program that made the text',
     'no extractor_version. Give the version of the program that made the text',
     `source raw/refs/doc.pdf has changed: its SHA-256 isn't ${sha256('kinds')}. Extract the text again for the new file`,
