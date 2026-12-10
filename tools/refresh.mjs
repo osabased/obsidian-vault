@@ -91,24 +91,31 @@ const blocksOf = html => maskTimes(htmlText(noScripts(html).replace(BLOCK_TAGS, 
   .split('\n').map(b => b.replace(/\s+/g, ' ').trim()).filter(Boolean);
 const wordCount = text => (isHtml(text) ? htmlText(noScripts(text)) : text).split(/\s+/).filter(Boolean).length;
 
-// A news list or footer that pages of one site share changes on every page at once, and isn't what a note cites. A
-// block of an HTML page's text counts as the site's when two or more of its sources hold it, in their saved or fetched
-// text, so a block only this page holds still counts, whatever the other pages' checks did.
-function siteBlocks(texts) {
+// A news list or footer that pages of one site share changes on every page at once, and isn't what a note cites. So a
+// page whose every added block was also added to another page of its site this run, and whose every removed block was
+// also removed from another, reads the same. Whether a block is a site's goes by the change, not by the text: a word
+// or a number another page already held, added to this page alone, still counts. A page whose site had no other page
+// fetched this run has no change to share, so any change counts.
+function blockChanges(before, after) {
+  const [was, now] = [new Set(blocksOf(before)), new Set(blocksOf(after))];
+  return { added: [...now].filter(b => !was.has(b)), removed: [...was].filter(b => !now.has(b)) };
+}
+
+function siteChanges(pages) {
   const bySite = new Map();
-  for (const { url, text } of texts) {
-    if (!isHtml(text)) continue;
+  for (const { url, before, after } of pages) {
+    if (!isHtml(before) || !isHtml(after)) continue;
     const site = URL.parse(url)?.host ?? '';
-    const seen = bySite.get(site) ?? bySite.set(site, new Map()).get(site);
-    for (const b of new Set(blocksOf(text))) (seen.get(b) ?? seen.set(b, new Set()).get(b)).add(url);
+    const changes = bySite.get(site) ?? bySite.set(site, new Map()).get(site);
+    changes.set(url, blockChanges(before, after));
   }
-  return (url, block) => (bySite.get(URL.parse(url)?.host ?? '')?.get(block)?.size ?? 0) >= 2;
+  return (url, side, block) => [...(bySite.get(URL.parse(url)?.host ?? '') ?? [])].some(([u, c]) => u !== url && c[side].includes(block));
 }
 
 function sameText(url, a, b, shared) {
   if (isHtml(a) && isHtml(b)) {
-    const own = html => blocksOf(html).filter(block => !shared(url, block)).join('\n');
-    return own(a) === own(b);
+    const { added, removed } = blockChanges(a, b);
+    return added.every(x => shared(url, 'added', x)) && removed.every(x => shared(url, 'removed', x));
   }
   return !isHtml(a) && !isHtml(b) && maskTimes(a) === maskTimes(b);
 }
@@ -260,11 +267,9 @@ async function main() {
   for (const id of ids.filter(isGit)) results.set(id, await guarded(() => checkGit(chains.chains.get(id), copies.get(id))));
   const urls = ids.filter(id => !isGit(id));
   const fetched = await inPool(urls, 8, id => guarded(() => fetchUrl(chains.chains.get(id), before.sources?.[id], copies.get(id))));
-  const page = id => ({ url: copies.get(id).data.url });
-  const shared = siteBlocks(urls.flatMap((id, i) => [
-    { ...page(id), text: copies.get(id).body },
-    ...(fetched[i].got?.text ? [{ ...page(id), text: fetched[i].got.text }] : []),
-  ]));
+  const shared = siteChanges(urls.flatMap((id, i) => fetched[i].got?.text
+    ? [{ url: copies.get(id).data.url, before: copies.get(id).body, after: fetched[i].got.text }]
+    : []));
   for (const [i, id] of urls.entries()) {
     results.set(id, fetched[i].result === 'failed' ? fetched[i]
       : await guarded(() => checkUrl(id, chains.chains.get(id), chains, fetched[i], copies.get(id), shared)));

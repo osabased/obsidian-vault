@@ -316,6 +316,18 @@ test('a block of text two pages of a site share does not count as a change, and 
   assert.ok(lines(r).includes(`changed ${a}: raw/refs/a.${sha256(changed).slice(0, 8)}.md`), r.stdout);
 });
 
+test('a block added to one page counts as a change even when another page of the site already holds it', async t => {
+  const page = (extra = '') => `<!doctype html>\n<html><body><p>Hold the button down to charge.</p>${extra}</body></html>\n`;
+  const b = '<p>Ammo per clip.</p><table><tr><td>Deprecated</td><td>5</td></tr></table>';
+  const server = await serve(t, { '/a': { body: page('<span>Deprecated</span><table><tr><td>5</td></tr></table>') }, '/b': { body: page(b) } });
+  const v = makeVault(t);
+  const [ua, ub] = [server.url('/a'), server.url('/b')];
+  saved(v, 'raw/refs/a.md', { url: ua, fetched: '2026-10-01', sha256: sha256(page()) }, page());
+  saved(v, 'raw/refs/b.md', { url: ub, fetched: '2026-10-01', sha256: sha256(page(b)) }, page(b));
+  const r = await refresh(v);
+  assert.ok(lines(r).some(l => l.startsWith(`changed ${ua}: `)), r.stdout);
+});
+
 test('a news item only one page shows still counts as a change when no other page of the site was fetched', async t => {
   const page = news => `<!doctype html>\n<html><body><p>Hold the button down to charge.</p><aside><a href="/n">${news}</a></aside></body></html>\n`;
   const server = await serve(t, { '/a': { body: page('Engine 5 ships') }, '/b': { status: 500 } });
