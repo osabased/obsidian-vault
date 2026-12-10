@@ -29,15 +29,18 @@ Work in the vault root. `reference/notes.md` has the page and rule formats. With
    - A rule goes in its source page's domain. A vault-only domain takes no rules: put a rule from its source in the domain whose projects its `applies_to` globs fit, or in `global`.
 
    `propose` returns each rule as an offer: do what it returns, so the user keeps it through the vault's `keep` tool. End your reply with the lines `keep` returns; the rule applies from then on. If the user denies it, ask whether to drop it or word it otherwise, and propose the new wording. Then propose the next.
-6. **Fold it into the pages it touches.** This is the main output: what a session needs on a topic belongs on its concept, entity and guide pages. For each topic the source touches, find in `index.md` the topic page and the concept, entity and guide pages under it.
-   - Add each claim the source makes to the page it bears on, citing it with a footnote, and what the user said, linking the source page. A claim you add that no saved source backs, such as one you measured, takes a trust label in its footnote instead (see Pages in `reference/notes.md`). Where it contradicts a page and is newer than that page's sources, rewrite the claim from it and say what changed; where it's older, keep the claim and note the disagreement.
+6. **Fold it into the pages it touches.** This is the main output: what a session needs on a topic belongs on its concept, entity and guide pages.
+   - **Use test.** Go through the source's claims and keep each one a later task could use and a model would likely get wrong without it. Exact values from the user's own data, such as their settings, timings, counts, names and measurements, always pass: copy them word for word, numbers as the source writes them, citing the lines that hold them (`#L12` or `#L12-L14`). A claim any model already knows passes only as the one line a page needs to make sense; leave the rest on the source page.
+   - **Merge first.** For each claim you keep, run `node tools/search.mjs "<its words>"` and read the topic's pages in `index.md`, then add it to the page it extends, citing it with a footnote, and what the user said, linking the source page. Start a page only for a claim no page's subject covers. A claim you add that no saved source backs, such as one you measured, takes a trust label in its footnote instead (see Pages in `reference/notes.md`). Where it contradicts a page and is newer than that page's sources, rewrite the claim from it and say what changed; where it's older, keep the claim and note the disagreement.
    - A page with `author: user` is the user's own writing: add to it only new lines under its `## Agent notes`.
    - Start a topic page, `kind: topic`, for a topic with none, with the `keywords` a request on the topic would use, and `applies_to` when the topic is about certain files, so the hooks point sessions to it.
    - Start a concept, entity or guide page for an idea, API, named thing or set of steps that the source explains, or that two pages now mention, and that has no page yet. Give it `keywords` too, and link it from its topic page.
    - Link the source page from the page of the topic it is mostly about, and the new rules under the topic page's `## Rules`. Set `updated` to today on every page you change.
+   - **Check.** Run `node tools/claims.mjs <page>...` on every page you wrote or changed. Each `unbacked` line names a number, quote or code value the cited lines don't hold. On a line you wrote, correct the value from the source, or the locator to the line it names. Leave a line that was there before, and list it for the user.
+   - Tell the user, a line each, which pages took which claims, which pages you started, and which claims you left on the source page by the use test.
 7. **Link and log.** Link each rule you proposed under the source page's `## Rules`, and the source page under the rule note's `## Examples`. Call the vault's `log` tool once with `ingest` the source and `pages` every page you wrote or changed, then run `node tools/lint.mjs --fix`, and fix any errors it leaves.
 
-Done when the source page holds any words they volunteered, each dated fact they kept and each rule they asked for is proposed, every page the source bears on reflects it with a footnote, and lint shows no errors.
+Done when the source page holds any words they volunteered, each dated fact they kept and each rule they asked for is proposed, every claim that passed the use test is on the page it extends with a footnote, `node tools/claims.mjs` finds no unbacked line you wrote, and lint shows no errors.
 
 ## Batch
 
@@ -47,12 +50,13 @@ Done when the source page holds any words they volunteered, each dated fact they
    - Step 2: run `extract.mjs` and `scan.mjs` as there. Leave each source step 2 stops on for the user: write nothing for it, go on to the next, and when the batch ends, list each one left with the lines the tool printed. A file no extractor reads isn't left: take it through, and list it at the end as a source whose text wasn't scanned.
    - Step 4: pick the domain whose topics the source fits, or `global` if it fits every project. Leave a source that fits neither for item 2: write nothing for it yet.
    - Steps 6 and 7: there are no rules to link.
+   - Step 6: run the use test, merge first and check as there; list the claims you left on source pages at the end, a line per source.
    - Step 7: log each source with the `log` tool, `ingest` the source, `batch` true and `pages` the pages.
 2. Offer the user a domain for each source left at step 4, as step 4 above does, and take each through steps 4, 6 and 7 in the domain they agree to, or in `global` if they decline.
 3. When every source has a page, list a knowledge rule for each new fact quoted under `## Agent's reading` on the source pages this batch wrote, numbered, each with its domain and `applies_to` (see step 5), Do, Not, topic, source and date, and ask which to add. `log.md` names those pages on its `· batch` lines from this session, and from an earlier session whose batch stopped before this step: its `· batch` lines are the last before this session's, with no line of its own after them.
 4. Propose the ones the user approves as in step 5. Link each under its source page's `## Rules` and under the `## Rules` of its topic's page, which you start as in step 6 if the topic has none, and the source page under the rule note's `## Examples`. Set `updated` to today on the source page and the topic page, and log each with the `log` tool, `pages` the one page; `keep` logged the rule.
 
-Done when `node tools/review.mjs sources` lists nothing, each knowledge rule the user approved is written and linked, and lint shows no errors.
+Done when `node tools/review.mjs sources` lists nothing, `node tools/claims.mjs` finds no unbacked line the batch wrote, each knowledge rule the user approved is written and linked, and lint shows no errors.
 
 ## Import
 
