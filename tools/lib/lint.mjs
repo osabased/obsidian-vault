@@ -647,6 +647,12 @@ function lintDuplicates(pages, most, add) {
 // A locator is checked against the source only when the source can say: lines in a text file, pages and times in derived text.
 function lintFootnotes(n, { lines, anchors }, add) {
   const { defs, labels, cited } = footnotes(n);
+  // Markdown keeps only the first definition of an id, so a second one silently points its citations elsewhere.
+  const seen = new Set();
+  for (const id of [...defs, ...labels].map(d => d.id)) {
+    if (seen.has(id)) add('error', n.rel, `footnote [^${id}] is defined twice; a reader sees only the first. Give the second its own id and cite that`);
+    seen.add(id);
+  }
   for (const l of labels) {
     if (!cited.has(l.id)) add('warn', n.rel, `footnote [^${l.id}] is never cited`);
     if (!validLabel(l)) add('error', n.rel, `footnote [^${l.id}] is a measured label ${l.day ? `whose date ${l.day} isn't a day` : 'without its date'}. Write it as measured <YYYY-MM-DD> · <how it was measured>`);
