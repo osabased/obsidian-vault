@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -197,4 +198,70 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
   const search = v.run('search.mjs', ['--json'], { input: { catalog: true, words: 'spark', group: 'effect' } });
   assert.equal(search.code, 0, search.stderr);
   assert.match(search.stdout, /^1\. Spark\d · /m);
+});
+
+// An .rbxanim as the animation editor saves one: base64 of zlib-deflated JSON, so the file reads as text.
+const cframe = [0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
+const rbxanim = (t, kfs) => Buffer.from(zlib.deflateSync(Buffer.from(JSON.stringify({ t, kfs }))).toString('base64'));
+
+test('an .rbxanim, though it reads as text, is extracted into one animation row with its keyframes counted', t => {
+  const v = makeVault(t, { config: { extractors: ['rbxanim'] } });
+  const rel = 'raw/refs/anims/throw.rbxanim';
+  v.write(rel, rbxanim(1.5, [{ t: 0, kf: { Torso: cframe, Head: cframe } }, { t: 1.5, kf: { Torso: cframe } }]));
+  const r = extract(v, rel);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout, `wrote ${rel}: ${derivedOf(v, rel)} (rbxanim 1, 1 row)\n`);
+  assert.deepEqual(catalogRows(v), [{
+    id: 'anims/throw.rbxanim#1', source_file: rel, creator: null, file_type: 'rbxanim', file_class: 'animation', part_group: 'animation', part_class: 'rbxanim',
+    name: 'throw', derived: { keyframes: 2, length: 1.5, poses: 3, pose_names: ['Torso', 'Head'] },
+  }]);
+  const lint = v.run('lint.mjs');
+  assert.doesNotMatch(lint.stdout, /derived\/|throw\.rbxanim/, lint.stdout);
+  v.write('raw/refs/anims/bad.rbxanim', 'not an animation');
+  assert.match(extract(v, 'raw/refs/anims/bad.rbxanim').stdout, /^failed raw\/refs\/anims\/bad\.rbxanim: rbxanim threw: it isn't base64 of zlib-deflated JSON/);
+});
+
+// A .forgelib: "FVB1", a chunk count, then tag, length and payload chunks; META and PACK are zstd JSON.
+const chunk = (tag, data) => {
+  const len = Buffer.alloc(4);
+  len.writeUInt32LE(data.length);
+  return Buffer.concat([Buffer.from(tag, 'latin1'), len, data]);
+};
+const fvb1 = chunks => {
+  const count = Buffer.alloc(4);
+  count.writeUInt32LE(chunks.length);
+  return Buffer.concat([Buffer.from('FVB1'), count, ...chunks]);
+};
+const zjson = x => zlib.zstdCompressSync(Buffer.from(JSON.stringify(x)));
+const BLOB = 'ab'.repeat(32);
+const forgeIndex = {
+  name: 'Shared assets', authors: [],
+  root: {
+    assets: [{ type: 'project', name: 'slash project', data: { saved_at: 1794102116, texture_type: 'Sprite', library_hash: 'cd'.repeat(32), blob: BLOB, has_mesh: false, frames: 24, fps: 24 } }],
+    folders: [{ name: 'Hits', folders: [], assets: [{ type: 'project', name: 'spark project', data: { frames: 12 } }] }],
+  },
+};
+
+test('a .forgelib gives a row per asset in its index, with its blob named by hash and left unread', { skip: typeof zlib.zstdCompressSync !== 'function' && 'this Node has no zstd' }, t => {
+  const v = makeVault(t, { config: { extractors: ['forgelib'] } });
+  const rel = 'raw/refs/slashes.forgelib';
+  v.write(rel, fvb1([chunk('META', zjson({ name: 'Shared assets', kind: 'share' })), chunk('PACK', zjson(forgeIndex)), chunk('BLOB', Buffer.concat([Buffer.from(BLOB, 'hex'), Buffer.from([1, 2, 3])]))]));
+  const r = extract(v, rel);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout, `wrote ${rel}: ${derivedOf(v, rel)} (forgelib 1, 2 rows)\n`);
+  const rows = catalogRows(v);
+  assert.deepEqual(rows[0], {
+    id: 'slashes.forgelib#1', source_file: rel, creator: null, file_type: 'forgelib', file_class: 'effect', part_group: 'effect', part_class: 'forgelib:project',
+    name: 'slash project', path: 'Shared assets', props: { saved_at: 1794102116, texture_type: 'Sprite', has_mesh: false, frames: 24, fps: 24 }, derived: { blob_sha256: BLOB },
+  });
+  assert.deepEqual([rows[1].name, rows[1].path, rows[1].props, rows[1].derived], ['spark project', 'Shared assets/Hits', { frames: 12 }, undefined]);
+  const bad = {
+    'header.forgelib': [Buffer.from([0, 1, 2, 3, 4, 5, 6, 7, 8]), "it doesn't start with FVB1"],
+    'short.forgelib': [fvb1([chunk('META', zjson({}))]).subarray(0, 20), 'its META chunk runs past the end of the file'],
+    'nopack.forgelib': [fvb1([chunk('META', zjson({}))]), 'it has no PACK chunk'],
+  };
+  for (const [name, [bytes, why]] of Object.entries(bad)) {
+    v.write(`raw/refs/${name}`, bytes);
+    assert.equal(extract(v, `raw/refs/${name}`).stdout, `failed raw/refs/${name}: forgelib threw: ${why}\n`);
+  }
 });
