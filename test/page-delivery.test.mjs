@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVault, ruleNote, pageNote as page, sourcePage, denied, sessionId, editFile as edit, prompt, lintFound } from './fixture.mjs';
-import { questionsIn } from '../tools/lib/excerpts.mjs';
+import { questionsIn, sectionsOf } from '../tools/lib/excerpts.mjs';
 
 const context = out => out?.hookSpecificOutput?.additionalContext ?? null;
 const pointed = out => (denied(out) ?? context(out) ?? '').split('\n').filter(l => /^- \S+ \(\w+ page\)/.test(l)).map(l => l.split(' ')[1]);
@@ -473,4 +473,14 @@ test("with the index built, pages of domains the session doesn't read take no pl
     v.write(`wiki/reading/solvers/frobnicate-${i}.md`, page({ domain: 'reading', topic: 'solvers', kind: 'concept', keywords: ['frobnicate flag'], summary: "'Frobnicate flag frobnicate flag.'", body: ['## Frobnicate flag', 'The frobnicate flag, frobnicate flag, frobnicate flag.'] }));
   }
   assert.match(indexed(v, 'what does the frobnicate flag do?'), /set once at start/);
+});
+
+test('a section shows the footnote definitions it cites, and the last section no longer holds them all', () => {
+  const body = 'Lead cites a[^a].\n\n## One\nMeasured here[^m]: and here.\n\n## Last\nEnd, citing nothing.\n\n[^a]: raw/refs/a.md · dated 2020-01-01\n[^m]: measured 2026-01-01 · by hand\n';
+  const s = sectionsOf({ key: 'd/p', summary: '' }, body);
+  assert.deepEqual(s.map(x => x.text), [
+    'Lead cites a[^a].\n[^a]: raw/refs/a.md · dated 2020-01-01',
+    'Measured here[^m]: and here.\n[^m]: measured 2026-01-01 · by hand',
+    'End, citing nothing.',
+  ]);
 });

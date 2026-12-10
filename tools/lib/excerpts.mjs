@@ -23,20 +23,32 @@ export const plainLinks = text => text
 
 // A note's sections, the lead before its first heading included, each with its line span in body and a context that
 // names the note and the headings above it, so a section that never repeats its subject still matches it. A section's
-// path leaves out a top heading that repeats the note's title, and its text shows links as plain text.
+// path leaves out a top heading that repeats the note's title, and its text shows links as plain text. Footnote
+// definitions sit at the end of a page, so each is taken out of the last section and shown under every section that
+// cites it: otherwise the last section grows past what a lookup shows, and the others lose their sources and labels.
 export function sectionsOf(n, body) {
-  const lines = body.split(/\r?\n/);
+  const defs = new Map();
+  const lines = body.split(/\r?\n/).map(l => {
+    const m = /^\[\^([^\]\s]+)\]:/.exec(l);
+    if (!m) return l;
+    defs.set(m[1], l);
+    return '';
+  });
+  const cite = t => {
+    const ids = [...new Set([...t.matchAll(/\[\^([^\]\s]+)\]/g)].map(m => m[1]))].filter(id => defs.has(id));
+    return ids.length ? `${t}\n${ids.map(id => defs.get(id)).join('\n')}` : t;
+  };
   const heads = headingsOf(body);
   const title = titleOf(n);
   const out = [];
   const lead = lines.slice(0, heads[0]?.line ?? lines.length).join('\n').trim();
-  if (lead) out.push({ line: 0, stop: heads[0]?.line ?? lines.length, heading: '', path: '', text: plainLinks(lead) });
+  if (lead) out.push({ line: 0, stop: heads[0]?.line ?? lines.length, heading: '', path: '', text: plainLinks(cite(lead)) });
   const stack = [];
   heads.forEach((h, i) => {
     while (stack.length && stack.at(-1).level >= h.level) stack.pop();
     stack.push(h);
     const stop = heads[i + 1]?.line ?? lines.length;
-    const text = plainLinks(lines.slice(h.line + 1, stop).join('\n').trim());
+    const text = plainLinks(cite(lines.slice(h.line + 1, stop).join('\n').trim()));
     const named = same(stack[0].text, title) ? stack.slice(1) : stack;
     out.push({ line: h.line, stop, heading: h.text, path: named.map(x => x.text).join(' › '), text, nav: stack.some(x => NAV.test(x.text)) });
   });
