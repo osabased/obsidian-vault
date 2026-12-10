@@ -18,6 +18,14 @@ Does the vault make an agent answer better than the same model without it? This 
 
 Each task can be answered in about 200 words or a short snippet.
 
+**Build sets.** A set of build tasks (code or a one-page design, graded on whether it covers what matters) differs in three ways:
+
+- `meta.suffix` replaces the line added to every prompt, `SUFFIX` in `run.mjs`, since a build needs more than 200 words. Like `SUFFIX`, it asks for the build alone, not where it came from.
+- Each task's `grader_notes` lifts `grading.md`'s length limit to the build's, which grader notes may override.
+- A key item may carry `"ref": true` when only the user's own measured data can hit it (their texture ids, their settings), so the arm-neutral items can be scored apart from those.
+
+The build is given in the reply: no arm may write files, so edit-time delivery (an edit hook's page pointers) is not measured.
+
 **Writing the keys.** A fresh agent writes them from primary sources fetched on one day, recorded in `meta`, without opening `wiki/`: the vault may only point to candidate URLs. An item the sources disagree on is either given partial credit in `grader_notes` or kept out of the key, and listed in `meta.disputed`. A candidate task no primary source confirms is dropped and listed in `meta.dropped`.
 
 ## Running it

@@ -18,7 +18,8 @@ const INLINE = 'obsidian-vault@inline';
 const isolate = (extra = {}) => ['--setting-sources', 'project,local', '--disable-slash-commands', '--settings', JSON.stringify({
   claudeMdExcludes: [path.join(os.homedir(), '.claude', 'CLAUDE.md').replaceAll('\\', '/')], autoMemoryEnabled: false, ...extra,
 })];
-// Both arms are asked for the answer alone, so neither says where it came from: graders mustn't tell the arms apart.
+// Every arm is asked for the answer alone, so none says where it came from: graders mustn't tell the arms apart. A set's
+// meta.suffix replaces it, as build tasks need a longer budget; it should ask the same.
 const SUFFIX = 'Answer in under ~200 words or a short snippet. Give only the answer itself, not where it came from or how you found it.';
 const ARMS = ['on', 'raw', 'off'];
 // The raw arm has no plugin and so no session-start note naming its folder; this line is that note, the same for every
@@ -78,7 +79,9 @@ const writeJson = (f, v) => fs.writeFileSync(f, `${JSON.stringify(v, null, 1)}\n
 function loadSet(file) {
   if (!fs.existsSync(file)) die(`no set at ${file}`);
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  return { name: raw.meta?.name ?? path.basename(file, '.json'), file, tasks: Array.isArray(raw) ? raw : raw.tasks };
+  const suffix = raw.meta?.suffix ?? SUFFIX;
+  if (typeof suffix !== 'string' || !suffix.trim()) die(`${file}: meta.suffix is the line added to every prompt, a string`);
+  return { name: raw.meta?.name ?? path.basename(file, '.json'), file, suffix, tasks: Array.isArray(raw) ? raw : raw.tasks };
 }
 let spent = 0;
 
@@ -178,7 +181,7 @@ function answerJobs(set, dir, arm, { vault, sources, env = {} } = {}) {
     const answers = readJson(file, {});
     for (const t of set.tasks.filter(x => !Object.hasOwn(answers, x.id))) {
       jobs.push(async () => {
-        const res = await claude(`${t.prompt}\n\n${SUFFIX}`, {
+        const res = await claude(`${t.prompt}\n\n${set.suffix}`, {
           marker,
           env,
           args: [...armArgs[arm](), '--disallowedTools', 'WebSearch', 'WebFetch'],
