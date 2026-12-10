@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
-// Reads a .forgelib, a library of VFX projects a Roblox Studio plugin shares: "FVB1", a u32 chunk count, then chunks of a
+// Reads a .forgelib, a shared library of VFX projects (its META names the plugin version that wrote it): "FVB1", a u32 chunk count, then chunks of a
 // 4-letter tag, a u32 length and the payload, all little-endian. META and PACK (the index) are zstd JSON; each BLOB
 // holds one asset's data, which is left unread, so a row gives an asset's settings from the index and its blob's hash.
 export const kinds = ['catalog'];
@@ -30,7 +30,7 @@ export function chunksOf(buf) {
 
 export function rowsFrom(buf) {
   const chunks = chunksOf(buf);
-  if (typeof zlib.zstdDecompressSync !== 'function') throw new Error(`it needs a Node with zstd in node:zlib (22.15 or later); this one is ${process.version}`);
+  if (typeof zlib.zstdDecompressSync !== 'function') throw new Error(`it needs a Node whose node:zlib has zstd; this one is ${process.version}`);
   const json = tag => {
     const c = chunks.find(x => x.tag === tag);
     if (!c) throw new Error(`it has no ${tag} chunk`);
