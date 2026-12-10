@@ -184,13 +184,31 @@ export function promptExcerpts(notes, said, { budget = 6000, top = 3, perPage = 
   return [...fromPages, ...fromSources].map(x => ({ ...x, label: byEntry.get(x.key).label, title: titleOf(byEntry.get(x.key).n) }));
 }
 
-// The questions in a lookup request: its lines and sentences that end in a question mark, less list numbering and
+// The questions in a lookup request: its lines, numbered items and sentences that end in a question mark, less list numbering and
 // labels such as "Q1:", each of three words or more. A line that introduces a list (ending in a colon) and one that says
 // how to answer ("Give facts, note keys and trust labels") ask nothing. A request that splits into none is one question.
 const ANSWER_SHAPE = /^(?:please\s+)?(?:give|return|include|list|answer with|reply with|cite)\b.*\b(?:facts?|keys?|labels?|gotchas|sources?)\b/i;
+const ANSWER_TAIL = /(?<=[.?!])\s+(?:please\s+)?(?:give|return|include|list|answer with|reply with|cite)\b[^.?!]*\b(?:facts?|keys?|labels?|gotchas|sources?)\b[^.?!]*[.?!]?\s*$/i;
+// Agents often number their questions on one line ("…from the vault: 1) … 2) …"). A run of markers counting up from 1
+// starts a line at each, so a stray "2." or "3)" inside a sentence, with no 1 before it, splits nothing.
+function lineNumbered(line) {
+  const at = [];
+  let next = 1;
+  for (const m of line.matchAll(/(?:^|\s)(?:\((\d{1,2})\)|(\d{1,2})[.)]|q(\d{1,2})[.):])(?=\s)/gi)) {
+    if (Number(m[1] ?? m[2] ?? m[3]) !== next) continue;
+    at.push(m.index);
+    next++;
+  }
+  if (at.length < 2) return line;
+  // The words before the first marker ("From the X article:") stay with the first question, since later questions are
+  // searched with its words too.
+  return [line.slice(0, at[1]), ...at.slice(1).map((p, i) => line.slice(p, at[i + 2]))].join('\n');
+}
 export function questionsIn(text) {
-  const parts = String(text).split(/\r?\n+|(?<=\?)\s+/)
+  const parts = String(text).split(/\r?\n/).map(lineNumbered).join('\n').split(/\r?\n+|(?<=\?)\s+/)
     .map(l => l.replace(/^\s*(?:[-*•]|\(?\d+[.)]|q\d+[.):]?)\s*/i, '').trim())
+    // A closing "Give facts and keys." asks nothing, unless cutting it leaves too little to search with.
+    .map(l => { const cut = l.replace(ANSWER_TAIL, '').trim(); return words(cut).length >= 3 ? cut : l; })
     .filter(l => words(l).length >= 3 && !l.endsWith(':') && !ANSWER_SHAPE.test(l));
   return parts.length ? parts : [String(text)];
 }

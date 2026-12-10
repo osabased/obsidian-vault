@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVault, ruleNote, pageNote as page, sourcePage, denied, sessionId, editFile as edit, prompt, lintFound } from './fixture.mjs';
+import { questionsIn } from '../tools/lib/excerpts.mjs';
 
 const context = out => out?.hookSpecificOutput?.additionalContext ?? null;
 const pointed = out => (denied(out) ?? context(out) ?? '').split('\n').filter(l => /^- \S+ \(\w+ page\)/.test(l)).map(l => l.split(' ')[1]);
@@ -242,6 +243,16 @@ test('with lookupSeed off, a call to the lookup agent is refused with the passag
   assert.match(why, /## How does strict mode treat an implicit any\?\n\n### zq types \(glim\/zq-types, concept page\)\n#### Strict mode\nStrict mode rejects/);
   assert.match(why, /## Which port does the server listen on\?\n\n### zq net [^\n]*\n#### Ports\nThe server listens on port 4000/);
   assert.match(lookup(v, 'strict mode implicit any', { type: 'vault-lookup', tool: 'Task' })?.hookSpecificOutput?.permissionDecisionReason ?? '', /Strict mode rejects/, 'the bare type and the older tool name count too');
+});
+
+test('a lookup that numbers its questions on one line gets passages for each, and numbers inside a sentence split nothing', t => {
+  const v = makeVault(t, denying);
+  v.write('wiki/glim/code/zq-types.md', pushed({ body: ['## Strict mode', 'Strict mode rejects an implicit any; turn it on with the zq strict flag.'] }));
+  v.write('wiki/glim/code/zq-net.md', pushed({ body: ['## Ports', 'The server listens on port 4000 unless told otherwise.'] }));
+  const why = lookup(v, 'For a glim build I need from the vault: 1) how strict mode treats an implicit any 2) which port the server listens on. Return facts and keys.')?.hookSpecificOutput?.permissionDecisionReason ?? '';
+  assert.match(why, /## For a glim build I need from the vault: 1\) how strict mode treats an implicit any\n/, why);
+  assert.match(why, /## which port the server listens on\.?\n/, why);
+  assert.deepEqual(questionsIn('Set the rate to 2. Then raise the lifetime to 3) seconds for the strict mode flag'), ['Set the rate to 2. Then raise the lifetime to 3) seconds for the strict mode flag']);
 });
 
 test('the lookup agent runs when no question finds a passage, other agents always run, and lookupExcerpts 0 turns the refusal off', t => {
