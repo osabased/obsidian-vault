@@ -468,7 +468,7 @@ export function byTopic(notes) {
   const used = new Map();
   for (const n of notes.filter(x => x.topic)) {
     const mine = used.get(n.domain) ?? used.set(n.domain, new Map()).get(n.domain);
-    mine.set(n.topic, [...(mine.get(n.topic) ?? []), n]);
+    (mine.get(n.topic) ?? mine.set(n.topic, []).get(n.topic)).push(n);
   }
   return used;
 }
@@ -491,7 +491,9 @@ export function domainTopics(notes = loadNotes()) {
 // The rules in the vault, read from the notes as they are now.
 export function liveRules(notes = loadNotes()) {
   const rules = {};
-  const pageOf = morePages(notes);
+  // Linking every page took a tenth of a prompt's time at 25,000 notes, so it waits for a live rule to need it.
+  let more;
+  const pageOf = n => (more ??= morePages(notes))(n);
   for (const n of notes.filter(isLive)) {
     const text = ruleText(n);
     rules[n.key] = {
@@ -784,6 +786,11 @@ export function scopeTopics(scope, notes) {
   const all = domainTopics(notes);
   return [...new Set(scope.flatMap(d => all.get(d) ?? []))];
 }
+
+// Whether scopeTopics names any. A domain whose config lists a topic settles it without reading every note's topic, which
+// took a tenth of a prompt's time at 25,000 notes.
+export const hasScopeTopics = (scope, notes) => scope.some(d => (config().domains[d]?.topics ?? []).some(t => normTopic(t)))
+  || scopeTopics(scope, notes).length > 0;
 
 // A background lookup costs the main agent a call to start it and another to read its reply.
 const FOREGROUND = 'in the foreground (run_in_background: false)';

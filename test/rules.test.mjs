@@ -274,3 +274,22 @@ test("a second load in one process reuses each unchanged note's footnotes and li
   assert.match(changed.body, /three times/);
   assert.deepEqual(rules.footnotes(changed).defs.map(d => d.target), ['raw/refs/c.md']);
 });
+
+test('the rules link no page while no rule is live', async t => {
+  const { rules } = await vault(t);
+  const parsed = rules.parseNote(pageNote({ kind: 'synthesis', body: ['## Rules', '- [[wiki/glim/code/the-thing|the-thing]]'] }), 'wiki/glim/code/thing-notes.md');
+  let reads = 0;
+  const page = Object.defineProperty({ ...parsed }, 'body', { enumerable: true, get: () => (reads++, parsed.body) });
+  assert.deepEqual(rules.liveRules([page]), {});
+  assert.equal(reads, 0, "the page's body was read for its links");
+});
+
+test('a domain whose config lists a topic has topics without its notes being read, and one that lists none takes its notes', async t => {
+  const unread = { filter: () => assert.fail('the notes were read') };
+  const listed = await vault(t);
+  assert.equal(listed.rules.hasScopeTopics(['glim'], unread), true);
+  const { rules } = await vault(t, { topics: [] });
+  assert.equal(rules.hasScopeTopics(['glim'], []), false);
+  const page = rules.parseNote(pageNote({ topic: 'code' }), 'wiki/glim/code/a-page.md');
+  assert.equal(rules.hasScopeTopics(['glim'], [page]), true);
+});

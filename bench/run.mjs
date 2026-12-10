@@ -16,13 +16,23 @@ const INLINE = 'obsidian-vault@inline';
 const ISOLATE = ['--setting-sources', 'project,local', '--disable-slash-commands'];
 // Both arms are asked for the answer alone, so neither says where it came from: graders mustn't tell the arms apart.
 const SUFFIX = 'Answer in under ~200 words or a short snippet. Give only the answer itself, not where it came from or how you found it.';
+const ARMS = ['on', 'raw', 'off'];
+// The raw arm has no plugin and so no session-start note naming its folder; this line is that note, the same for every
+// prompt.
+const sourcesNote = dir => `Saved reference sources (documentation pages, articles, release notes and extracted text) are in ${dir}. Read or search them where they help.`;
 // What the plugin is made of: score copies these from the try into the bench vault, so the on arm runs the try.
 const PLUGIN_PARTS = ['.claude-plugin', path.join('.claude', 'skills'), 'agents', 'hooks', 'mcp', 'tools'];
 const USAGE = `usage:
-  node bench/run.mjs answer <set> --vault <bench vault> [--marker <file>] [--arms on,off] [--runs 3] [--model sonnet] [--jobs 3] [--budget <usd>]
+  node bench/run.mjs answer <set> --vault <bench vault> [--sources <folder>] [--marker <file>] [--arms on,raw,off] [--runs 3]
+      [--model sonnet] [--jobs 3] [--budget <usd>]
   node bench/run.mjs grade <set> [--dir <run folder>] [--graders 3] [--model sonnet] [--jobs 3] [--budget <usd>]
+  node bench/run.mjs lifts <set> [--dir <graded run folder>] [--aa <arm>]
   node bench/run.mjs score <name> --split search|holdout|confirm --level find|answer --vault <bench vault>
       [--marker <file>] [--runs 3] [--graders 1] [--model sonnet] [--jobs 3] [--budget <usd>] [--dir <run folder>]
+The arms: on, the full bench vault through its plugin; raw, a folder of saved sources (--sources) and no vault; off,
+neither. answer refuses when the set or its run folder is inside an arm's folder, or a file there names a task id.
+lifts prints the paired bound of on less raw, raw less off and on less off from a graded folder, spending nothing;
+with --aa it splits that arm's runs in three and prints the bound of the first third less the second, the noise floor.
 score's --dir finishes a run folder an earlier score left part done, answering only what it lacks.
 score copies this checkout's plugin into the bench vault and prints one JSON line, the evaluator line autoresearch reads.
 Each answer runs in a folder holding the bench vault's domain marker; --marker names it when its domains have several.`;
@@ -30,8 +40,9 @@ Each answer runs in a folder holding the bench vault's domain marker; --marker n
 const die = (msg, code = 2) => { console.error(msg); process.exit(code); };
 const [cmd, setArg, ...rest] = process.argv.slice(2);
 const FLAGS = {
-  answer: ['vault', 'marker', 'arms', 'runs', 'model', 'jobs', 'budget'],
+  answer: ['vault', 'sources', 'marker', 'arms', 'runs', 'model', 'jobs', 'budget'],
   grade: ['dir', 'graders', 'model', 'jobs', 'budget'],
+  lifts: ['dir', 'aa'],
   score: ['split', 'level', 'vault', 'marker', 'runs', 'graders', 'model', 'jobs', 'budget', 'dir'],
 };
 if (!Object.hasOwn(FLAGS, cmd ?? '') || !setArg) die(USAGE);
@@ -142,7 +153,7 @@ function domainMarker(vault) {
 
 // The jobs that answer the set's tasks missing from <arm>_r<n>.json in dir, for runs 1 to runCount. env reaches the
 // claude call, and through it the plugin's hooks and tool server.
-function answerJobs(set, dir, arm, { vault, env = {} } = {}) {
+function answerJobs(set, dir, arm, { vault, sources, env = {} } = {}) {
   // Neither arm loads the operator's user settings, so their plugins, skills and output style stay out; the on arm loads
   // the plugin from the bench copy, so it runs the code under test rather than the installed version. claude -p has no
   // one to ask, so it denies any call it would have asked about: the on arm is let read the copy and call the plugin's
@@ -150,9 +161,10 @@ function answerJobs(set, dir, arm, { vault, env = {} } = {}) {
   const armArgs = {
     on: () => [...ISOLATE, '--plugin-dir', vault, '--settings', JSON.stringify({ pluginConfigs: { [INLINE]: { options: { vault } } } }),
       '--add-dir', vault, '--allowedTools', 'mcp__plugin_obsidian-vault_vault__search', 'mcp__plugin_obsidian-vault_vault__status', 'Read', 'Grep', 'Glob'],
+    raw: () => [...ISOLATE, '--add-dir', sources, '--append-system-prompt', sourcesNote(sources), '--allowedTools', 'Read', 'Grep', 'Glob'],
     off: () => ISOLATE,
   };
-  if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are on and off`);
+  if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are ${ARMS.join(', ')}`);
   fs.mkdirSync(dir, { recursive: true });
   const usageFile = path.join(dir, 'usage.json');
   const jobs = [];
@@ -193,19 +205,110 @@ function writeNames(vault, dir) {
   writeJson(path.join(dir, 'names.json'), { domains: [...new Set(domains)], slugs: [...new Set(slugs)] });
 }
 
+// The raw arm reads what the vault was fed and nothing the vault made of it, so its folder holds no pages, index or
+// vault config.
+function checkSources(sources) {
+  if (!sources || !fs.statSync(sources, { throwIfNoEntry: false })?.isDirectory()) die('the raw arm needs --sources, a folder of saved sources');
+  const made = ['wiki', 'index.md', 'active.md', 'vault.config.json'].filter(f => fs.existsSync(path.join(sources, f)));
+  if (made.length) die(`--sources holds ${made.join(', ')}, which the vault made from its sources; the raw arm reads the sources alone`);
+}
+
+const inside = (root, file) => {
+  const rel = path.relative(root, file);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+// Where a bench vault keeps content an arm can read; the rest is the plugin's code, which a copy takes from the repo.
+const CONTENT = ['wiki', 'raw', 'derived', 'bench', path.join('.claude', 'evals')];
+// Only text is searched: raw/refs holds gigabytes of images, which no arm greps for a task id.
+const TEXT = /\.(md|txt|json|jsonl|html?|csv|luau|lua|py|m?js|ya?ml)$/i;
+
+// An arm that can reach the set or its answers scores itself. Refuses when the set file or run folder sits in an arm's
+// folder, or when a text file there names a task id, as a copied set, run or grade file does.
+function keysOutOfReach(set, dir, folders) {
+  const ids = new RegExp(`(?<![\\w-])(${set.tasks.map(t => t.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\w-])`);
+  for (const [flag, root, scan] of folders) {
+    for (const [what, file] of [['the set', path.resolve(set.file)], ['the run folder', dir]]) {
+      if (inside(root, file)) die(`${what} ${file} is inside ${flag} ${root}, where that arm can read its answer key`);
+    }
+    for (const top of scan) {
+      const at = path.join(root, top);
+      const st = fs.statSync(at, { throwIfNoEntry: false });
+      const files = !st ? [] : st.isFile() ? [at] : fs.readdirSync(at, { recursive: true, withFileTypes: true })
+        .filter(d => d.isFile() && !d.parentPath.split(path.sep).includes('.git')).map(d => path.join(d.parentPath, d.name));
+      for (const f of files.filter(x => TEXT.test(x))) {
+        const hit = ids.exec(fs.readFileSync(f, 'utf8'));
+        if (hit) die(`${f} names task ${hit[1]}; ${flag} ${root} must hold nothing of the set or its runs`);
+      }
+    }
+  }
+}
+const topFiles = root => fs.readdirSync(root, { withFileTypes: true }).filter(d => d.isFile()).map(d => d.name);
+
 async function answer() {
   const set = loadSet(fs.existsSync(setArg) ? setArg : path.join(HERE, 'sets', `${setArg}.json`));
   const dir = path.join(HERE, 'runs', set.name);
   const arms = (opt.arms ?? 'on,off').split(',');
+  for (const arm of arms) if (!ARMS.includes(arm)) die(`no arm ${arm}; the arms are ${ARMS.join(', ')}`);
   const vault = opt.vault && path.resolve(opt.vault);
+  const sources = opt.sources && path.resolve(opt.sources);
+  const folders = [];
   if (arms.includes('on')) {
     checkVault(vault);
     marker = domainMarker(vault);
+    folders.push(['--vault', vault, [...CONTENT, ...topFiles(vault)]]);
   }
-  for (const arm of arms) if (!['on', 'off'].includes(arm)) die(`no arm ${arm}; the arms are on and off`);
+  if (arms.includes('raw')) {
+    checkSources(sources);
+    folders.push(['--sources', sources, ['.']]);
+  }
+  keysOutOfReach(set, dir, folders);
   fs.mkdirSync(dir, { recursive: true });
   if (vault) writeNames(vault, dir);
-  if (await pool(arms.flatMap(arm => answerJobs(set, dir, arm, { vault })))) process.exitCode = 1;
+  if (await pool(arms.flatMap(arm => answerJobs(set, dir, arm, { vault, sources })))) process.exitCode = 1;
+}
+
+// Each comparison is the graded folder with its runs renamed, since tools/bench.mjs scores the arm named on against
+// the one named base; the third arm, named off, only fills the metrics it also prints.
+async function lifts() {
+  const set = loadSet(fs.existsSync(setArg) ? setArg : path.join(HERE, 'sets', `${setArg}.json`));
+  const dir = path.resolve(opt.dir ?? path.join(HERE, 'runs', set.name));
+  const key = readJson(path.join(dir, '_key.json'), null);
+  if (!key) die(`no _key.json in ${dir}; blind and grade it first`);
+  const runs = [...new Set(Object.values(key).flatMap(Object.values))];
+  const runNo = r => Number(/_r(\d+)$/.exec(r)?.[1]);
+  const ofArm = arm => runs.filter(r => r.replace(/_r\d+$/, '') === arm).sort((a, b) => runNo(a) - runNo(b));
+  let plans;
+  if (opt.aa) {
+    const all = ofArm(opt.aa);
+    if (!all.length || all.length % 3) die(`--aa splits an arm's runs in three; ${dir} has ${all.length} ${opt.aa} runs`);
+    const n = all.length / 3;
+    plans = { [`${opt.aa}-aa`]: Object.fromEntries(all.map((r, i) => [r, `${['on', 'base', 'off'][Math.floor(i / n)]}_r${(i % n) + 1}`])) };
+  } else {
+    const absent = ARMS.filter(a => !ofArm(a).length);
+    if (absent.length) die(`no ${absent.join(' or ')} runs in ${dir}; lifts compares the three arms`);
+    const as = (...parts) => Object.fromEntries(parts.flatMap((arm, i) => ofArm(arm).map(r => [r, `${['on', 'base', 'off'][i]}_r${runNo(r)}`])));
+    plans = { 'on-raw': as('on', 'raw', 'off'), 'raw-off': as('raw', 'off', 'on'), 'on-off': as('on', 'off', 'raw') };
+  }
+  const usage = readJson(path.join(dir, 'usage.json'), {});
+  const out = { tasks: set.tasks.length };
+  for (const [name, rename] of Object.entries(plans)) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-bench-lifts-'));
+    let line;
+    try {
+      for (const f of fs.readdirSync(dir).filter(x => x === 'blind.json' || /^grade_.+\.jsonl$/.test(x))) fs.copyFileSync(path.join(dir, f), path.join(tmp, f));
+      // A run outside the plan leaves the key, so it can't stand in for one of the three parts.
+      writeJson(path.join(tmp, '_key.json'), Object.fromEntries(Object.entries(key).map(([id, labels]) => [id,
+        Object.fromEntries(Object.entries(labels).filter(([, r]) => rename[r]).map(([label, r]) => [label, rename[r]]))])));
+      writeJson(path.join(tmp, 'usage.json'), Object.fromEntries(Object.entries(usage).filter(([r]) => rename[r]).map(([r, u]) => [rename[r], u])));
+      const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'bench.mjs'), 'score', path.resolve(set.file), '--level', 'answer', '--runs', tmp], { encoding: 'utf8', windowsHide: true });
+      line = r.status === 0 ? JSON.parse(lastLine(r.stdout)) : { valid: false, reason: (r.stderr || r.stdout).trim() };
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+    if (!line.valid) die(`${name}: ${line.reason}`, 1);
+    out[name] = { mean: line.metrics.gain, lo: line.score, hi: line.metrics.gain_hi, runs: line.metrics.runs };
+  }
+  console.log(JSON.stringify(out));
 }
 
 const gradePrompt = (rules, t) => [
@@ -359,4 +462,4 @@ async function score() {
   console.log(JSON.stringify(line));
 }
 
-await ({ answer, grade, score })[cmd]().catch(e => die(e.stack, 1));
+await ({ answer, grade, lifts, score })[cmd]().catch(e => die(e.stack, 1));

@@ -523,17 +523,147 @@ test('blind refuses to change a response graders already graded', t => {
   assert.equal(v.read('bench/runs/s/blind.json'), blind);
 });
 
-test("the runner refuses an arm that isn't on or off, and more than 10 at once, before it calls anything", t => {
+test("the runner refuses an arm that isn't on, raw or off, and more than 10 at once, before it calls anything", t => {
   const v = setup(t);
   const runner = runnerIn(v);
   const arm = runner('answer', 's', '--arms', 'constructor');
   assert.equal(arm.status, 2, arm.stderr);
-  assert.match(arm.stderr, /no arm constructor/);
+  assert.match(arm.stderr, /no arm constructor; the arms are on, raw, off/);
   for (const flag of ['--jobs', '--runs']) {
     const r = runner('answer', 's', '--arms', 'off', flag, '11');
     assert.equal(r.status, 2, `${flag}: ${r.stdout}${r.stderr}`);
     assert.match(r.stderr, new RegExp(flag.slice(2)));
   }
+});
+
+// Stands in for claude -p and logs each call's arguments, so a test sees what an arm was let reach.
+const ARGS_CLAUDE = `import fs from 'node:fs';
+for await (const c of process.stdin) void c;
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');
+console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'An answer.' }] } }));
+console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'An answer.', total_cost_usd: 0.01, duration_ms: 1000, usage: { input_tokens: 10 } }));
+`;
+const tempDir = (t, prefix) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+function rawRig(t) {
+  const v = setup(t);
+  const runner = runnerIn(v);
+  const rig = tempDir(t, 'vault-bench-raw-');
+  const sources = path.join(rig, 'sources');
+  fs.mkdirSync(path.join(sources, 'refs'), { recursive: true });
+  fs.writeFileSync(path.join(sources, 'refs', 'limits.md'), 'Uploads are capped at 25 MB per file.');
+  fs.writeFileSync(path.join(rig, 'claude.mjs'), ARGS_CLAUDE);
+  const log = path.join(rig, 'calls.jsonl');
+  const runSet = (set, ...args) => {
+    fs.writeFileSync(log, '');
+    const r = spawnSync(process.execPath, [v.at('bench', 'run.mjs'), 'answer', set, '--runs', '1', '--budget', '1', ...args], { env: cleanEnv({ VAULT_BENCH_CLAUDE: path.join(rig, 'claude.mjs'), FAKE_LOG: log }), encoding: 'utf8' });
+    return { ...r, calls: fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) };
+  };
+  return { v, runner, rig, sources, run: (...args) => runSet('s', ...args), runSet };
+}
+
+test('the raw arm reads the sources folder alone, with no plugin and no vault, and writes its own runs', t => {
+  const { v, sources, run } = rawRig(t);
+  const r = run('--arms', 'raw,off', '--sources', sources);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(Object.keys(json(v, 'bench/runs/s/raw_r1.json')).sort(), ['T1', 'T2']);
+  assert.deepEqual(Object.keys(json(v, 'bench/runs/s/off_r1.json')).sort(), ['T1', 'T2']);
+  const raw = r.calls.filter(a => a.includes('--add-dir'));
+  assert.equal(raw.length, 2, 'one raw call per task');
+  for (const a of raw) {
+    assert.equal(a[a.indexOf('--add-dir') + 1], sources);
+    assert.equal(a.includes('--plugin-dir'), false, 'the raw arm loads no plugin');
+    assert.match(a[a.indexOf('--append-system-prompt') + 1], new RegExp(sources.replace(/[\\.]/g, '\\$&')), 'the raw arm is told where its sources are');
+    assert.deepEqual(a.slice(a.indexOf('--allowedTools') + 1, a.indexOf('--allowedTools') + 4), ['Read', 'Grep', 'Glob']);
+    assert.equal(a.some(x => /mcp__|vault\.config/.test(x)), false);
+  }
+  assert.equal(r.calls.filter(a => !a.includes('--add-dir')).length, 2, 'the off arm reaches no folder');
+});
+
+test('the raw arm refuses a sources folder that holds what the vault made of them, or none at all, before it calls anything', t => {
+  const { sources, run } = rawRig(t);
+  const none = run('--arms', 'raw');
+  assert.equal(none.status, 2);
+  assert.match(none.stderr, /the raw arm needs --sources/);
+  for (const made of ['wiki/glim/x.md', 'index.md']) {
+    const file = path.join(sources, ...made.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'A page.');
+    const r = run('--arms', 'raw', '--sources', sources);
+    assert.equal(r.status, 2, made);
+    assert.match(r.stderr, new RegExp(`--sources holds ${made.split('/')[0].replace('.', '\\.')}`));
+    assert.equal(r.calls.length, 0);
+    fs.rmSync(path.join(sources, made.split('/')[0]), { recursive: true });
+  }
+});
+
+test('answer refuses when an arm could reach the answer key: the set inside its folder, or a file there naming a task', t => {
+  const { v, rig, sources, run, runSet } = rawRig(t);
+  fs.writeFileSync(path.join(sources, 'refs', 'notes.md'), 'Seen in task T2 of the set.');
+  const named = run('--arms', 'raw', '--sources', sources);
+  assert.equal(named.status, 2);
+  assert.match(named.stderr, /notes\.md names task T2/);
+  assert.equal(named.calls.length, 0);
+  fs.writeFileSync(path.join(sources, 'refs', 'notes.md'), 'T20 and XT1 are other things.');
+  assert.equal(run('--arms', 'raw', '--sources', sources).status, 0, 'only a whole id counts');
+
+  fs.mkdirSync(path.join(rig, 'sets'));
+  fs.copyFileSync(v.at('bench', 'sets', 's.json'), path.join(rig, 'sets', 's.json'));
+  const nested = runSet(path.join(rig, 'sets', 's.json'), '--arms', 'raw', '--sources', rig);
+  assert.equal(nested.status, 2);
+  assert.match(nested.stderr, /the set .*s\.json is inside --sources/);
+
+  const bench = makeVault(t);
+  bench.write('bench/sets/s.json', v.read('bench/sets/s.json'));
+  const on = runSet(bench.at('bench', 'sets', 's.json'), '--arms', 'on', '--vault', bench.root);
+  assert.equal(on.status, 2);
+  assert.match(on.stderr, /the set .*s\.json is inside --vault/);
+  assert.equal(on.calls.length, 0);
+  bench.write('bench/sets/s.json', '{}');
+  bench.write('raw/refs/graded.jsonl', '{"task":"T1","label":"R1"}');
+  const copied = run('--arms', 'on', '--vault', bench.root);
+  assert.equal(copied.status, 2);
+  assert.match(copied.stderr, /graded\.jsonl names task T1; --vault/);
+});
+
+test('lifts prints the paired bound of each pair of arms from one graded folder, and with --aa of one arm against itself', t => {
+  const key = [{ text: 'Alpha 11.', exact: String.raw`\balpha 11\b` }, { text: 'Beta 22.', exact: String.raw`\bbeta 22\b` }];
+  const set = { meta: { name: 's' }, tasks: [{ id: 'L1', category: 'a', points: 2, prompt: 'Alpha and beta?', answer_key: key }, { id: 'L2', category: 'b', points: 2, prompt: 'Again?', answer_key: key }] };
+  const said = { on: 'alpha 11 and beta 22', raw: 'alpha 11 only', off: 'neither' };
+  const answers = Object.fromEntries(['on', 'raw', 'off'].flatMap(arm => [1, 2, 3].map(n => [`${arm}_r${n}`, { L1: `${said[arm]} (${n})`, L2: `${said[arm]} (${n})` }])));
+  // For --aa, the on arm's first run answers fully and its other two answer nothing.
+  answers.on_r2 = answers.on_r3 = { L1: 'neither', L2: 'neither' };
+  const v = setup(t, { set, answers });
+  const runner = runnerIn(v);
+  assert.equal(v.run('bench.mjs', ['blind', 's']).code, 0);
+  const blinded = json(v, 'bench/runs/s/blind.json');
+  grades(v, 'g1', blinded.flatMap(b => Object.keys(b.responses).map(label => ({ task: b.id, label, items: [0, 0], outside_penalty: 0 }))));
+
+  const r = runner('lifts', 's');
+  assert.equal(r.status, 0, r.stderr);
+  const out = lastLine(r.stdout);
+  // on: r1 full, r2 and r3 empty, so a third of the points; raw: half; off: none.
+  assert.deepEqual(Object.keys(out), ['tasks', 'on-raw', 'raw-off', 'on-off']);
+  assert.equal(out.tasks, 2);
+  assert.equal(out['raw-off'].mean, 0.5);
+  assert.equal(out['on-off'].mean, 0.333);
+  assert.equal(out['on-raw'].mean, -0.167);
+  for (const k of ['on-raw', 'raw-off', 'on-off']) assert.equal(out[k].lo, out[k].mean, 'tasks that move alike have no spread');
+
+  const aa = runner('lifts', 's', '--aa', 'on');
+  assert.equal(aa.status, 0, aa.stderr);
+  assert.deepEqual(lastLine(aa.stdout)['on-aa'], { mean: 1, lo: 1, hi: 1, runs: 1 }, 'the first third of the runs less the second');
+  v.write('sub.json', JSON.stringify({ meta: { name: 'sub' }, tasks: [set.tasks[1]] }));
+  const sub = runner('lifts', v.at('sub.json'), '--dir', v.at('bench', 'runs', 's'));
+  assert.equal(sub.status, 0, sub.stderr);
+  assert.deepEqual([lastLine(sub.stdout).tasks, lastLine(sub.stdout)['raw-off'].mean], [1, 0.5], 'a set of some of the tasks scores those alone');
+  const uneven = runner('lifts', 's', '--aa', 'nope');
+  assert.equal(uneven.status, 2);
+  assert.match(uneven.stderr, /--aa splits an arm's runs in three/);
+  assert.equal(fs.readdirSync(os.tmpdir()).some(f => f.startsWith('vault-bench-lifts-') && fs.readdirSync(path.join(os.tmpdir(), f)).length), false, 'no relabelled copy is left behind');
 });
 
 // A vault whose bench folder outside it is a temp folder, so a split or a cached run never reaches ~/.vault-bench.

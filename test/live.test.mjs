@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { makeVault, ruleNote, sessionId, cleanEnv } from './fixture.mjs';
+import { makeVault, ruleNote, pageNote, sessionId, cleanEnv } from './fixture.mjs';
 
 const HOOKS = path.resolve(import.meta.dirname, '..', '.githooks');
 
@@ -22,6 +22,30 @@ test('a copy of tools/ inside the vault reads and writes the vault, and names to
   assert.ok(!context.includes('.mjs'), 'the start hook names tools, not script paths');
   assert.ok(fs.existsSync(v.at('.state', 'sessions')));
   assert.ok(!fs.existsSync(v.at('.live', '.state')));
+});
+
+test('a copy of tools/ that .live/current no longer names writes no TL;DR block where its code for blocks differs, so two versions can\'t rewrite each other\'s', t => {
+  const rel = 'wiki/glim/code/saving.md';
+  const text = pageNote({ kind: 'concept', body: ['# Saving', '', '## Common mistakes', '- Saving every frame.', '- Caching the handle.', '- Blocking the loop.'] });
+  const [old, now] = ['a'.repeat(40), 'b'.repeat(40)];
+  const setUp = ({ differ }) => {
+    const v = makeVault(t);
+    v.write(rel, text);
+    v.makeLive({ tree: old });
+    v.makeLive({ tree: now });
+    if (differ) fs.appendFileSync(v.at('.live', now, 'lib', 'tldr.mjs'), '\n// a later commit\n');
+    return v;
+  };
+  // An index watcher started before the commit builds from its own copy.
+  const build = (v, tree) => spawnSync(process.execPath, [v.at('.live', tree, 'build.mjs')], { env: cleanEnv(), encoding: 'utf8' });
+  const v = setUp({ differ: true });
+  assert.equal(build(v, old).status, 0);
+  assert.equal(v.read(rel), text, 'the old copy leaves the page as it was');
+  assert.equal(build(v, now).status, 0);
+  assert.match(v.read(rel), /<!-- tldr:start -->/, 'the current copy writes its block');
+  const same = setUp({ differ: false });
+  assert.equal(build(same, old).status, 0);
+  assert.match(same.read(rel), /<!-- tldr:start -->/, 'an old copy whose code for blocks is the same writes it');
 });
 
 const LIVE = pathToFileURL(path.join(HOOKS, '..', 'hooks', 'live.mjs')).href;

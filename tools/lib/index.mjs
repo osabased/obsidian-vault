@@ -419,19 +419,20 @@ export async function buildIndex() {
   trimPending();
 }
 
-// Asks this version's watcher to exit at its next beat.
+// Asks this version's watchers to exit at their next beat: the active one finds the row no longer its own, and one on
+// standby finds a stop newer than its start, which it would otherwise read as a dead watcher and take over from.
 export function stopIndex() {
   if (!sqlite) return;
   const stamp = stampOf();
   if (!fs.existsSync(dbFile(stamp))) return;
   const db = open(stamp, WRITER_BUSY_MS);
-  try { setMeta(db, 'watcher', 'null'); } finally { db.close(); }
+  try { setMeta(db, 'watcher', JSON.stringify({ stopped: Date.now() })); } finally { db.close(); }
 }
 
 // The watcher: builds the index, then keeps it current from fs.watch, with a full stat every FULL_MS. One watcher runs
 // per version; another started while it lives waits on standby and takes over once its heartbeat stops. It exits when
 // its parent process (the MCP launcher) is gone, when no search has used the index for IDLE_MS, when wiki/ is gone, or
-// when stopIndex() clears it.
+// when stopIndex() stops it, on standby too.
 // onChange runs once the first build is done, and after each batch of changed notes is indexed.
 export async function watchIndex({ parent = null, onChange = () => {} } = {}) {
   if (!sqlite) throw new Error('the index needs a Node with node:sqlite, and VAULT_INDEX not 0');
@@ -450,9 +451,11 @@ export async function watchIndex({ parent = null, onChange = () => {} } = {}) {
     beat();
   };
 
+  const started = Date.now();
   while (isLive(watcherOf(db))) {
     if (parentGone() || !fs.existsSync(root)) process.exit(0);
     await new Promise(r => setTimeout(r, BEAT_MS));
+    if (watcherOf(db)?.stopped >= started) process.exit(0);
   }
   beat();
   prune(stamp);

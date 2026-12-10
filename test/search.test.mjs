@@ -604,6 +604,60 @@ test('the watcher indexes a source saved under raw/refs/ after it started', asyn
   }
 });
 
+// The watcher's row in its index, as a hook reads it to tell whether a watcher keeps the index current.
+function watcherRow(v) {
+  const dir = v.at('.state', 'index');
+  const f = fs.existsSync(dir) && fs.readdirSync(dir).find(x => /^index-.+\.db$/.test(x));
+  if (!f) return null;
+  const db = new DatabaseSync(path.join(dir, f), { readOnly: true });
+  try { return JSON.parse(db.prepare("select v from meta where k = 'watcher'").get()?.v ?? 'null'); } catch { return null; } finally { db.close(); }
+}
+
+test('--stop ends a watcher waiting on standby too, rather than handing it the index', async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  const until = async (ok, what) => {
+    for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
+    assert.fail(`timed out waiting for ${what}`);
+  };
+  const active = v.runAsync('index-watch.mjs', [], { ...ON, timeout: 40e3 });
+  await until(() => watcherRow(v)?.pid, 'the first watcher');
+  // The standby looks every 5 s, so one still running 20 s after the stop has taken over.
+  const standby = v.runAsync('index-watch.mjs', [], { ...ON, timeout: 25e3 });
+  await new Promise(r => setTimeout(r, 1000));
+  v.run('index-watch.mjs', ['--stop'], ON);
+  const [a, s] = await Promise.all([active, standby]);
+  assert.equal(a.signal, null, 'the active watcher exits');
+  assert.equal(s.signal, null, 'the standby exits rather than taking over');
+});
+
+test('the watcher keeps its heartbeat while it builds the generated files', async t => {
+  const v = makeVault(t);
+  // Enough text that the build holds build.lock past a beat (BEAT_MS, 5 s): about 6 s here (2026-12-09).
+  const lines = i => Array.from({ length: 200 }, (_, j) => `Line ${j} on page ${i}, zebra ${j % 7}, with a [[link-${j}]] and more words.`);
+  for (let i = 0; i < 3000; i++) v.write(`wiki/glim/code/p${i}.md`, page({ kind: 'concept', summary: `'Page ${i}.'`, body: ["## Agent's reading", ...lines(i)] }));
+  const watching = v.runAsync('index-watch.mjs', [], { ...ON, timeout: 120e3 });
+  const lock = v.at('.state', 'build.lock');
+  let since = null;
+  let beat = false;
+  try {
+    for (const end = Date.now() + 90e3; Date.now() < end && !beat; await new Promise(r => setTimeout(r, 100))) {
+      if (!fs.existsSync(lock)) {
+        if (since) break;
+        continue;
+      }
+      since ??= Date.now();
+      // A beat newer than the first sight of the lock, read while the lock is still held, came during the build.
+      beat = watcherRow(v)?.beat > since && fs.existsSync(lock);
+    }
+    assert.ok(since, 'the watcher built the generated files');
+    assert.ok(beat, `no beat in the ${Date.now() - since} ms the build held its lock`);
+  } finally {
+    v.run('index-watch.mjs', ['--stop'], ON);
+    await watching;
+  }
+});
+
 test('VAULT_INDEX=0 turns the index off: --build refuses and nothing is written', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'] }));

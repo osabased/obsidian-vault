@@ -5,7 +5,9 @@
 // takes its own subsections alone, where theirs took its ### siblings too; Read more names each heading at its level;
 // the frontmatter ends where the vault's parser ends it.
 import fs from 'node:fs';
-import { vaultPath, statePath, readJsonSafe, writeJson, rewriteText, readPlain, restore, shortHash, logError, guarded } from './vault.mjs';
+import path from 'node:path';
+import { vaultPath, toolsPath, statePath, readJsonSafe, writeJson, rewriteText, readPlain, restore, shortHash, logError, guarded } from './vault.mjs';
+import { currentCopy, TREE } from './current.mjs';
 import { headingsOf, unfenced, linksUnder, resolver, isLive, isUserPage, isSourcePage, isOpen, settledByTime } from './rules.mjs';
 import { codeStamp } from './cache.mjs';
 import { parse } from './frontmatter.mjs';
@@ -290,6 +292,23 @@ export const getsTldr = n => isOpen(n) && !isSourcePage(n) && !isUserPage(n);
 
 const STATE = () => statePath('tldr.json');
 
+// An index watcher started before a commit keeps running the copy of tools/ in .live/ it started from. Were its blocks
+// to differ from the current copy's, each copy's builds would rewrite what the other's wrote, so a copy that current no
+// longer names, and whose code for blocks differs from the current copy's, leaves a block that would change to the
+// current copy. That code is all in the index's stamp (stampOf in index.mjs), so such a copy's watcher has an index file
+// of its own and the current copy's watcher isn't left on standby behind it.
+const BLOCK_CODE = ['tldr.mjs', 'rules.mjs', 'frontmatter.mjs'];
+function staleCopy() {
+  const tree = path.basename(toolsPath());
+  const current = currentCopy(vaultPath());
+  if (!TREE.test(tree) || current === null || path.basename(current) === tree) return false;
+  const read = file => { try { return fs.readFileSync(file); } catch { return null; } };
+  return BLOCK_CODE.some(f => {
+    const theirs = read(path.join(current, 'lib', f));
+    return !theirs || !theirs.equals(read(toolsPath('lib', f)) ?? Buffer.alloc(0));
+  });
+}
+
 function dosOf(n, byKey, resolve) {
   return linksUnder(n, 'Rules').map(k => byKey.get(resolve(k))).filter(r => r && isLive(r) && r.do).map(r => r.do);
 }
@@ -315,6 +334,7 @@ export function refreshTldrs(notes, { check = false } = {}) {
   const waiting = [];
   // A build stopped at its budget keeps the blocks it checked, so the next one starts past them.
   let whole = false;
+  const stale = !check && staleCopy();
   try {
     for (const n of notes.filter(getsTldr)) {
       checkBudget();
@@ -337,6 +357,7 @@ export function refreshTldrs(notes, { check = false } = {}) {
         const after = placeTldr(clean, renderTldr(clean, dos));
         if (after === layout.text) next[n.rel] = hash;
         else if (check) pages.push(n.rel);
+        else if (stale) return false;
         else if (withoutTldr(after) !== clean || !after.startsWith(clean.slice(0, bodyStart(clean)))) logError('tldr', `refused to write ${n.rel}: the new text changes the page outside its TL;DR block`);
         else {
           const text = restore(after, layout);

@@ -161,10 +161,18 @@ const fileEntries = ({ file, c, st, held: was }, b, stamp) => {
   if (!was) keep(file, st, c);
   const k = file === cacheFile(b) ? 1 : nameParts(path.basename(file))?.k ?? 1;
   const part = partOfFile(file, c);
+  // A file holds one topic's notes, so each entry's part file is one of a few paths; joining a path per entry took a
+  // tenth of a hook's time at 25,000 notes.
+  const files = new Map();
+  const fileOf = (s, i, n) => {
+    const id = `${s}\0${i}`;
+    if (!files.has(id)) files.set(id, partFile(b, s, i, n));
+    return files.get(id);
+  };
   return Object.entries(c.notes).filter(([rel, e]) => {
     if (!sound(e)) return false;
     const s = shardOf(rel);
-    if (partFile(b, s, partOf(rel, s === '' ? 1 : k), s === '' ? 1 : k) !== file) return false;
+    if (fileOf(s, partOf(rel, s === '' ? 1 : k), s === '' ? 1 : k) !== file) return false;
     if (part && e.note && typeof e.note === 'object') e[PART] = part;
     return true;
   });
@@ -294,6 +302,10 @@ export function cachedNotes(buckets, read, stamp, pre) {
   const root = vaultPath('wiki');
   const stats = pre?.stats ?? new Map();
   const out = [];
+  // The walk joins each file onto root, so its path starts with root's; path.relative on each cost tens of milliseconds
+  // at 25,000 notes.
+  const under = root + path.sep;
+  const relOf = full => (full.startsWith(under) ? full.slice(under.length) : path.relative(root, full)).split(path.sep).join('/');
   for (const { b, files } of pre?.walked ?? walks(root, buckets)) {
     const old = readBucket(b, stamp, pre?.caches.get(b));
     const found = {};
@@ -303,7 +315,7 @@ export function cachedNotes(buckets, read, stamp, pre) {
     try {
       for (const full of files) {
         checkDeadline();
-        const rel = `wiki/${path.relative(root, full).split(path.sep).join('/')}`;
+        const rel = `wiki/${relOf(full)}`;
         const e = old[rel];
         let st;
         let text;

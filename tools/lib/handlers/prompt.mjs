@@ -1,5 +1,5 @@
 import { config, guarded, inVaultFolder, recordUse } from '../vault.mjs';
-import { alwaysIn, ruleLine, pageLine, fitContext, cmp, mentions, byFit, scopeTopics, lookupNudge } from '../rules.mjs';
+import { alwaysIn, ruleLine, pageLine, fitContext, cmp, mentions, byFit, hasScopeTopics, lookupNudge } from '../rules.mjs';
 import { touchSession, turnStarted, markAlways, markShown, markExcerpts, markPages, dueAlways, dueExcerpts, duePages, marked, markMany } from '../sessions.mjs';
 import { promptExcerpts, sectionMark } from '../excerpts.mjs';
 import { words } from '../search.mjs';
@@ -72,7 +72,7 @@ const UPKEEP = /^\s*\/(?:[\w-]+:)?(?:ingest|lint)\b/;
 function nudge(event, agent, reach, notes) {
   const lookup = agent.capabilities?.lookupAgent;
   if (!lookup || event.typed === false || UPKEEP.test(String(event.text ?? ''))) return '';
-  return guarded('lookup nudge', () => scopeTopics(reach.readable, notes).length > 0, false) ? lookupNudge(lookup) : '';
+  return guarded('lookup nudge', () => hasScopeTopics(reach.readable, notes), false) ? lookupNudge(lookup) : '';
 }
 
 export async function prompt(event, agent) {
