@@ -295,6 +295,67 @@ test('a web page served again with only its markup changed is unchanged, and one
   assert.deepEqual(derived(v).unverified['glim/sbd-fact'].sources, [url]);
 });
 
+test('a block of text two pages of a site share does not count as a change, and one only the page holds does', async t => {
+  const page = (news, word) => `<!doctype html>\n<html><body><main><div><p>Hold the button ${word} to charge.</p></div>`
+    + `<aside><h3>Latest News</h3><div><a href="/n">${news}</a></div></aside></main></body></html>\n`;
+  const server = await serve(t, { '/a': { body: page('Engine 5 ships', 'down') }, '/b': { body: page('Engine 5 ships', 'up') } });
+  const v = makeVault(t);
+  const [a, b] = [server.url('/a'), server.url('/b')];
+  const oldA = page('Studio closes', 'down');
+  const oldB = page('Studio closes', 'up');
+  saved(v, 'raw/refs/a.md', { url: a, fetched: '2026-10-01', sha256: sha256(oldA) }, oldA);
+  saved(v, 'raw/refs/b.md', { url: b, fetched: '2026-10-01', sha256: sha256(oldB) }, oldB);
+  const before = filesUnder(v, 'raw');
+  let r = await refresh(v);
+  assert.ok(lines(r).includes(`unchanged ${a} (same text)`), r.stdout);
+  assert.ok(lines(r).includes(`unchanged ${b} (same text)`), r.stdout);
+  assert.deepEqual(filesUnder(v, 'raw'), before, 'a change to the shared news list saved a copy');
+  const changed = page('Engine 5 ships', 'twice');
+  server.set('/a', { body: changed });
+  r = await refresh(v);
+  assert.ok(lines(r).includes(`changed ${a}: raw/refs/a.${sha256(changed).slice(0, 8)}.md`), r.stdout);
+});
+
+test('a news item only one page shows still counts as a change when no other page of the site was fetched', async t => {
+  const page = news => `<!doctype html>\n<html><body><p>Hold the button down to charge.</p><aside><a href="/n">${news}</a></aside></body></html>\n`;
+  const server = await serve(t, { '/a': { body: page('Engine 5 ships') }, '/b': { status: 500 } });
+  const v = makeVault(t);
+  const [a, b] = [server.url('/a'), server.url('/b')];
+  saved(v, 'raw/refs/a.md', { url: a, fetched: '2026-10-01', sha256: sha256(page('Studio closes')) }, page('Studio closes'));
+  saved(v, 'raw/refs/b.md', { url: b, fetched: '2026-10-01', sha256: sha256(page('Studio closes')) }, page('Studio closes'));
+  const r = await refresh(v);
+  assert.ok(lines(r).some(l => l.startsWith(`changed ${a}: `)), r.stdout);
+});
+
+test('a page whose only change is a date-time stamp is unchanged, Markdown included', async t => {
+  const doc = stamp => `---\ntitle: Raycasting\nlast_updated: ${stamp}\n---\n\nRaycasting finds the first part a ray hits.\n`;
+  const server = await serve(t, { '/ray.md': { body: doc('2026-12-10T02:12:13Z') } });
+  const v = makeVault(t);
+  const url = server.url('/ray.md');
+  saved(v, 'raw/refs/ray.md', { url, fetched: '2026-12-07', sha256: sha256(doc('2026-12-07T21:41:35Z')) }, doc('2026-12-07T21:41:35Z'));
+  const before = filesUnder(v, 'raw');
+  let r = await refresh(v);
+  assert.ok(lines(r).includes(`unchanged ${url} (same text)`), r.stdout);
+  assert.deepEqual(filesUnder(v, 'raw'), before);
+  server.set('/ray.md', { body: doc('2026-12-11T00:00:00Z').replace('first', 'nearest') });
+  r = await refresh(v);
+  assert.ok(lines(r).some(l => l.startsWith(`changed ${url}: `)), r.stdout);
+});
+
+test('a page served with most of its text gone, such as a challenge page, is a failed check and saves nothing', async t => {
+  const words = Array.from({ length: 400 }, (_, i) => `word${i}`).join(' ');
+  const paper = `<!doctype html>\n<html><body><article><p>${words}</p></article></body></html>\n`;
+  const wall = `<!doctype html>\n<html><head><script>${'x'.repeat(20000)}</script></head><body><p>Please verify you are a human.</p></body></html>\n`;
+  const server = await serve(t, { '/paper': { body: wall } });
+  const v = makeVault(t);
+  const url = server.url('/paper');
+  saved(v, 'raw/refs/paper.md', { url, fetched: '2026-10-01', sha256: sha256(paper) }, paper);
+  const before = filesUnder(v, 'raw');
+  const r = await refresh(v);
+  assert.ok(lines(r).some(l => l.startsWith(`failed ${url}: `) && /6 words where the saved copy has 400/.test(l)), r.stdout);
+  assert.deepEqual(filesUnder(v, 'raw'), before);
+});
+
 test('copies from one day go in the order their replaces gives, whatever their names', async t => {
   const server = await serve(t, { '/guide': { body: 'Third.\n' } });
   const v = makeVault(t);

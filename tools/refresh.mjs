@@ -83,8 +83,35 @@ const cloneDir = repo => {
 // same, and a copy of it would mark every note citing it unverified for nothing. Only HTML is read this way: stripping
 // tags from Markdown or plain text would hide a real change such as Vec<String> to Vec<u8>.
 const isHtml = text => /^\s*<(?:!doctype html|html)[\s>]/i.test(text);
-const visibleText = html => htmlText(html).replace(/\s+/g, ' ').trim();
-const sameVisibleText = (a, b) => isHtml(a) && isHtml(b) && visibleText(a) === visibleText(b);
+// A docs page restamped with the time it was built reads the same too.
+const maskTimes = text => text.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?\b/g, '<time>');
+const noScripts = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+const BLOCK_TAGS = /<\/?(?:p|div|li|ul|ol|dl|dd|dt|h[1-6]|tr|td|th|table|section|article|aside|nav|header|footer|main|br|hr|blockquote|pre|figure|figcaption|form|button|span|a)\b[^>]*>/gi;
+const blocksOf = html => maskTimes(htmlText(noScripts(html).replace(BLOCK_TAGS, '\n')))
+  .split('\n').map(b => b.replace(/\s+/g, ' ').trim()).filter(Boolean);
+const wordCount = text => (isHtml(text) ? htmlText(noScripts(text)) : text).split(/\s+/).filter(Boolean).length;
+
+// A news list or footer that pages of one site share changes on every page at once, and isn't what a note cites. A
+// block of an HTML page's text counts as the site's when two or more of its sources hold it, in their saved or fetched
+// text, so a block only this page holds still counts, whatever the other pages' checks did.
+function siteBlocks(texts) {
+  const bySite = new Map();
+  for (const { url, text } of texts) {
+    if (!isHtml(text)) continue;
+    const site = URL.parse(url)?.host ?? '';
+    const seen = bySite.get(site) ?? bySite.set(site, new Map()).get(site);
+    for (const b of new Set(blocksOf(text))) (seen.get(b) ?? seen.set(b, new Set()).get(b)).add(url);
+  }
+  return (url, block) => (bySite.get(URL.parse(url)?.host ?? '')?.get(block)?.size ?? 0) >= 2;
+}
+
+function sameText(url, a, b, shared) {
+  if (isHtml(a) && isHtml(b)) {
+    const own = html => blocksOf(html).filter(block => !shared(url, block)).join('\n');
+    return own(a) === own(b);
+  }
+  return !isHtml(a) && !isHtml(b) && maskTimes(a) === maskTimes(b);
+}
 
 const linksIn = (text, base) => new Set([...text.matchAll(/\]\(\s*<?([^)\s>]+)|(?<![(<\w])(https?:\/\/[^\s)>\]]+)/g)].flatMap(m => {
   try { return [normUrl(new URL(m[1] ?? m[2], base).href)]; } catch { return []; }
@@ -106,18 +133,28 @@ function copyName(prev, hash, ext) {
   }
 }
 
-async function checkUrl(id, chain, chains, was, { data, body }) {
+async function fetchUrl(chain, was, { data }) {
   const latest = chain.at(-1);
   // A stored etag belongs to the copy that was latest when it came, so a copy saved since then sends its own.
   const stored = was?.chain?.at(-1) === latest && (was.etag || was.lastModified);
   const sent = stored ? { etag: was.etag, lastModified: was.lastModified } : { etag: data.etag, lastModified: data.last_modified };
   const got = await fetchText(data.url, { etag: typeof sent.etag === 'string' ? sent.etag : null, lastModified: typeof sent.lastModified === 'string' ? sent.lastModified : null });
+  return { got, sent };
+}
+
+function checkUrl(id, chain, chains, { got, sent }, { data, body }, shared) {
+  const latest = chain.at(-1);
   if (got.status === 304) return { result: 'unchanged', note: ' (304)', etag: sent.etag ?? null, lastModified: sent.lastModified ?? null };
   const hash = sha256(got.text);
   const headers = { etag: got.etag, lastModified: got.lastModified };
   if (data.sha256 && hash === data.sha256) return { result: 'unchanged', ...headers };
   const manifest = chains.files.get(latest).manifest;
-  if (data.sha256 && !manifest && sameVisibleText(got.text, body)) return { result: 'unchanged', note: ' (same text)', ...headers };
+  if (data.sha256 && !manifest && sameText(data.url, body, got.text, shared)) return { result: 'unchanged', note: ' (same text)', ...headers };
+  // A sign-in or challenge page served in place of the page would replace the source with itself.
+  const [had, has] = [wordCount(body), wordCount(got.text)];
+  if (!manifest && had >= 200 && has * 4 < had) {
+    throw new Failed(`the page served has ${plural(has, 'word')} where the saved copy has ${had}; it may be a sign-in or challenge page, so open it in a browser`);
+  }
   const result = data.sha256 ? 'changed' : 'baseline';
   const ext = manifest ? path.posix.extname(latest) : '.md';
   const copy = {
@@ -184,9 +221,9 @@ function checkGit(chain, { data, body }) {
   };
 }
 
-async function check(id, chain, chains, was, copy) {
+async function guarded(f) {
   try {
-    return isUrl(copy.data.url) ? await checkUrl(id, chain, chains, was, copy) : checkGit(chain, copy);
+    return await f();
   } catch (e) {
     if (e instanceof Failed || /^(?:git |no answer in )/.test(e.message)) return { result: 'failed', why: e.message };
     throw e;
@@ -220,9 +257,18 @@ async function main() {
   if (unreadable.length) throw new Error(`can't read ${unreadable.join(', ')}`);
   const isGit = id => !isUrl(copies.get(id).data.url);
   const results = new Map();
-  for (const id of ids.filter(isGit)) results.set(id, await check(id, chains.chains.get(id), chains, before.sources?.[id], copies.get(id)));
+  for (const id of ids.filter(isGit)) results.set(id, await guarded(() => checkGit(chains.chains.get(id), copies.get(id))));
   const urls = ids.filter(id => !isGit(id));
-  (await inPool(urls, 8, id => check(id, chains.chains.get(id), chains, before.sources?.[id], copies.get(id)))).forEach((r, i) => results.set(urls[i], r));
+  const fetched = await inPool(urls, 8, id => guarded(() => fetchUrl(chains.chains.get(id), before.sources?.[id], copies.get(id))));
+  const page = id => ({ url: copies.get(id).data.url });
+  const shared = siteBlocks(urls.flatMap((id, i) => [
+    { ...page(id), text: copies.get(id).body },
+    ...(fetched[i].got?.text ? [{ ...page(id), text: fetched[i].got.text }] : []),
+  ]));
+  for (const [i, id] of urls.entries()) {
+    results.set(id, fetched[i].result === 'failed' ? fetched[i]
+      : await guarded(() => checkUrl(id, chains.chains.get(id), chains, fetched[i], copies.get(id), shared)));
+  }
 
   const day = today();
   // The copies are written under build.lock, where their names are taken, and before build reads raw/refs/ for the chains.
