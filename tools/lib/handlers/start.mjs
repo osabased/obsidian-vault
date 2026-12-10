@@ -3,7 +3,7 @@ import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, configView,
 import { statusLine } from '../status.mjs';
 import { alwaysContext, alwaysIn, fitContext, indexNote, scopeTopics, loadNotesAsync, settledNotes, deliveryFor, readDerived, clip, undelivered, knownDomain, joinList, isRetired } from '../rules.mjs';
 import { build } from '../build.mjs';
-import { remaining, withBudget } from '../deadline.mjs';
+import { markPhase, remaining, withBudget } from '../deadline.mjs';
 import { changedSinceBuild, changedSinceStopped, markStopped, noteTimesAsync, refStatsAsync } from '../cache.mjs';
 import { knowledgeDays } from '../sources.mjs';
 import { touchSession, clearMarkers, markAlways, markShown, tidy, errorsSinceLint, sinceLint, claimUpkeep, upkeepClaimed } from '../sessions.mjs';
@@ -147,6 +147,7 @@ export async function start(event, agent) {
   const offersSoon = event.session ? settle(allOffersAsync()) : null;
   const notes = await loadNotesAsync(walked);
   const [refsRead, times, offers] = await Promise.all([refsSoon, timesSoon, offersSoon]);
+  markPhase('notes');
   // Notes edited in Obsidian go live without a build, and the always rules that don't fit point to active.md.
   // A build another tool is running already writes what changed, and one that waits longer would spend the hook's time.
   // A derived.json that is missing or corrupt counts as changed, so it is rebuilt once instead of failing every start. When
@@ -171,8 +172,10 @@ export async function start(event, agent) {
       markStopped(notes, refs);
     }
   });
+  markPhase(built ? 'build' : 'build check');
   const view = viewOf(reach, settledNotes(notes), deliveryFor(hits, derived && { derived }, event.cwd));
   const { notes: ready, ctx, rules } = view;
+  markPhase('view');
   const always = alwaysContext(reach.always, rules);
   const topics = guarded('index note', () => scopeTopics(readable, ready), []);
   let propose = '';

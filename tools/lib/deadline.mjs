@@ -18,13 +18,24 @@ function deadline() {
   return limit;
 }
 
+// The stack names the loop that ran out of time, not the step that spent it, so a hook marks when each of its steps
+// finished, and the deadline error's stack, which the log keeps and the user's one line leaves out, lists them.
+const reached = [];
+export const markPhase = name => {
+  if (armed) reached.push(`${name} ${Math.round(performance.now())} ms`);
+};
+
 // performance.now() counts from the process's start, which the timeout counts from too. The code lets guarded tell this
 // error from a section's own failure, since a hook past its deadline has to fail, not carry on with what is left.
 export function checkDeadline() {
   if (!armed) return;
   const { timeout, margin, ms } = deadline();
   const now = performance.now();
-  if (now > ms) throw Object.assign(new Error(`stopped at its deadline, ${margin} s before the ${timeout} s hook timeout`), { code: 'EDEADLINE' });
+  if (now > ms) {
+    const e = Object.assign(new Error(`stopped at its deadline, ${margin} s before the ${timeout} s hook timeout`), { code: 'EDEADLINE' });
+    if (reached.length) e.stack += `\n    reached: ${reached.join(', ')} (since the process started)`;
+    throw e;
+  }
   if (now > budget) throw Object.assign(new Error('stopped at its budget'), { code: 'EBUDGET' });
 }
 

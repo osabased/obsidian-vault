@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { armDeadline } from './deadline.mjs';
+import { armDeadline, markPhase } from './deadline.mjs';
 import { globToRegExp, validGlob } from './glob.mjs';
 
 // The plugin's hooks run a copy of tools/ inside the vault's .live/, made from the last commit, so the vault is the nearest folder above the code that holds vault.config.json.
@@ -724,6 +724,7 @@ export async function runHook(name, agent, handler) {
   armDeadline();
   try {
     const input = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
+    markPhase('input');
     const results = [];
     for (const event of agent.events(name, input)) results.push(await handler(event, agent));
     const out = agent.output(name, results);
