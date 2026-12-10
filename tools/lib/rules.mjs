@@ -405,7 +405,16 @@ export function loadNotes(domains, pre) {
     .map(e => {
       checkDeadline();
       const read = readOf(e);
-      const n = { ...read, [BASE]: read, saved: e.m, size: e.s, seen: e.seen, clean: e.clean, contentHash: e.h };
+      // A read is a plain object with no symbol keys, so copying its keys gives what a spread would; a spread of
+      // thousands of reads, each in dictionary mode, cost a tenth of a hook's time at 25,000 notes.
+      const n = {};
+      for (const k in read) n[k] = read[k];
+      n[BASE] = read;
+      n.saved = e.m;
+      n.size = e.s;
+      n.seen = e.seen;
+      n.clean = e.clean;
+      n.contentHash = e.h;
       const get = bodyGetter(read);
       if (get) lazyBody(n, get);
       if (digests.has(read)) digests.set(n, digests.get(read));
@@ -420,8 +429,13 @@ export function loadNotes(domains, pre) {
   return notes.sort((a, b) => cmp(a.key, b.key));
 }
 
-// loadNotes with every note stat'ed at once, which a hook awaits.
-export const loadNotesAsync = async domains => loadNotes(domains, await noteStats(domains ?? null));
+// loadNotes with every note stat'ed at once, which a hook awaits. The cached notes are read while the stats run, and the
+// result holds those reads, which reads keeps only weakly, until loadNotes finds them there.
+const warmReads = olds => [...olds.values()].flatMap(old => Object.entries(old).map(([rel, e]) => {
+  checkDeadline();
+  return readOf({ rel, ...e });
+}));
+export const loadNotesAsync = async domains => loadNotes(domains, await noteStats(domains ?? null, stamp(), warmReads));
 
 // The keys a note answers to: its own, and the one it had before a move.
 export const noteKeys = n => (n.moved_from ? [n.key, n.moved_from] : [n.key]);
