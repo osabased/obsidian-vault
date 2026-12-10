@@ -11,7 +11,7 @@ import { rowProblem, stampedRows, rowsText, rowsOf, putRows, catalogFile } from 
 const USAGE = `usage: node tools/extract.mjs <file>... [--force]
 Writes derived/<sha256>.md, the text of each binary file under raw/, with the first extractor in vault.config.json's
 extractors that reads its extension. The parts an extractor of kind catalog returns, it also puts in the parts catalog
-(vault.config.json's catalog.file). --force extracts again when the text is already the extractor's.`;
+(vault.config.json's catalog.file); such an extractor reads a text file too. --force extracts again when the text is already the extractor's.`;
 
 // A bad result from an extractor: its line is failed, and nothing is written for that file.
 class Failed extends Error {}
@@ -88,9 +88,11 @@ async function extractOne(rel, extractors, force, catalog) {
 
 // A catalog source's rows go into catalog, keyed by its path, for main to write once the run ends.
 async function extractFile(rel, extractors, force, catalog) {
-  if (sourceTexts(rel)) return `skipped ${rel}: it is text, so quotes are checked against it as it is`;
   const ext = path.posix.extname(rel).toLowerCase();
   const chosen = extractors.find(x => x.mod.extensions.includes(ext));
+  // Some formats a catalog extractor reads are text, such as base64, and their rows are what the catalog needs from them.
+  const catalogs = chosen?.mod.kinds.includes('catalog');
+  if (!catalogs && sourceTexts(rel)) return `skipped ${rel}: it is text, so quotes are checked against it as it is`;
   if (!chosen) return `failed ${rel}: no extractor in extractors reads ${ext || 'a file with no extension'}`;
   const { name, mod } = chosen;
   const hash = hashFile(rel);

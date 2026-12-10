@@ -2,7 +2,7 @@
   "rules": false,
   "domains": {},
   "extractors": [
-    "pdftotext", "roblox"
+    "pdftotext", "roblox", "rbxanim", "forgelib"
   ],
   "delivery": {
     "maxRulesPerEdit": 3,

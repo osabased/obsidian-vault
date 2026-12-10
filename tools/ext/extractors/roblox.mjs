@@ -42,7 +42,7 @@ function fileClass(c, rows) {
 }
 
 // The creator, where the file names one ("...By<Name>", "<Name>'s ...") or a credit label inside it is only an @handle.
-function creatorOf(file, credit) {
+export function creatorOf(file, credit) {
   const stem = path.basename(file, path.extname(file)).trim();
   const m = /(?:[a-z]By|By@|\s(?:by|b y))\s*@?([A-Za-z][A-Za-z0-9_]*)\s*$/.exec(stem) ?? /^([A-Za-z]+)'s\s/.exec(stem)
     ?? credit.map(t => /^@([A-Za-z][A-Za-z0-9_]{2,})$/.exec(t.trim())).find(Boolean);
