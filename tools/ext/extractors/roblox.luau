@@ -1,0 +1,304 @@
+-- Reads one Roblox file without running its scripts and prints JSON lines: first {"kind":"file", ...}, the file's class
+-- counts and the text of its credit labels, then a {"kind":"part", ...} line for each effect, UI object, animation, mesh
+-- or script. roblox.mjs runs it: lune run roblox.luau <file>
+local fs = require("@lune/fs")
+local roblox = require("@lune/roblox")
+local serde = require("@lune/serde")
+local process = require("@lune/process")
+
+local path = process.args[1]
+local ext = string.lower(string.match(path, "%.([^%.\\/]+)$") or "")
+
+local ok, parsed = pcall(function()
+	local bytes = fs.readFile(path)
+	if ext == "rbxl" then
+		return { roblox.deserializePlace(bytes) }
+	end
+	return roblox.deserializeModel(bytes)
+end)
+if not ok then
+	print(serde.encode("json", { kind = "file", ok = false, error = tostring(parsed) }))
+	return
+end
+
+local GROUPS = {
+	effect = {
+		ParticleEmitter = true, Beam = true, Trail = true, Fire = true, Smoke = true, Sparkles = true,
+		Explosion = true, Highlight = true, BloomEffect = true, ColorCorrectionEffect = true,
+		BlurEffect = true, DepthOfFieldEffect = true, SunRaysEffect = true,
+	},
+	animation = { KeyframeSequence = true, Animation = true },
+	model = { MeshPart = true, SpecialMesh = true },
+	code = { Script = true, LocalScript = true, ModuleScript = true },
+}
+local function groupOf(inst)
+	local c = inst.ClassName
+	for g, set in GROUPS do
+		if set[c] then
+			return g
+		end
+	end
+	if inst:IsA("GuiObject") or c == "ScreenGui" or c == "SurfaceGui" or c == "BillboardGui" then
+		return "ui"
+	end
+	return nil
+end
+
+local db = roblox.getReflectionDatabase()
+local SKIP = { Name = true, Parent = true, Archivable = true, ClassName = true, Source = true, Tags = true }
+local classInfo = {}
+local function infoFor(className)
+	local info = classInfo[className]
+	if info then
+		return info
+	end
+	local props, defaults = {}, {}
+	local chain = {}
+	local cur = className
+	while cur do
+		table.insert(chain, 1, cur)
+		local cls = db:GetClass(cur)
+		cur = cls and cls.Superclass or nil
+	end
+	for _, cn in chain do
+		local cls = db:GetClass(cn)
+		if cls then
+			for pname, meta in cls.Properties do
+				local s = tostring(meta.Scriptability)
+				if not SKIP[pname] and (s == "ReadWrite" or s == "Custom") then
+					props[pname] = true
+				end
+			end
+			for pname, dv in cls.DefaultProperties do
+				defaults[pname] = dv
+			end
+		end
+	end
+	info = { props = props, defaults = defaults }
+	classInfo[className] = info
+	return info
+end
+
+-- serde.encode refuses strings that are not valid UTF-8, which some asset names and attributes are.
+local function san(s)
+	if utf8.len(s) then
+		return s
+	end
+	return (string.gsub(s, "[\128-\255]", "?"))
+end
+
+local function num(n)
+	if n ~= n then
+		return "nan"
+	elseif n == math.huge then
+		return "inf"
+	elseif n == -math.huge then
+		return "-inf"
+	end
+	return tonumber(string.format("%.6g", n))
+end
+local function hex(c)
+	return string.format("#%02x%02x%02x", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+end
+local function ser(v)
+	local t = typeof(v)
+	if t == "number" then
+		return num(v)
+	elseif t == "string" then
+		return san(v)
+	elseif t == "boolean" then
+		return v
+	elseif t == "Vector3" then
+		return { num(v.X), num(v.Y), num(v.Z) }
+	elseif t == "Vector2" then
+		return { num(v.X), num(v.Y) }
+	elseif t == "Color3" then
+		return hex(v)
+	elseif t == "UDim2" then
+		return { num(v.X.Scale), num(v.X.Offset), num(v.Y.Scale), num(v.Y.Offset) }
+	elseif t == "UDim" then
+		return { num(v.Scale), num(v.Offset) }
+	elseif t == "NumberRange" then
+		return { num(v.Min), num(v.Max) }
+	elseif t == "NumberSequence" then
+		local out = {}
+		for _, k in v.Keypoints do
+			table.insert(out, { num(k.Time), num(k.Value), num(k.Envelope) })
+		end
+		return out
+	elseif t == "ColorSequence" then
+		local out = {}
+		for _, k in v.Keypoints do
+			table.insert(out, { num(k.Time), hex(k.Value) })
+		end
+		return out
+	elseif t == "EnumItem" then
+		return v.Name
+	elseif t == "CFrame" then
+		local rx, ry, rz = v:ToEulerAnglesXYZ()
+		return { num(v.X), num(v.Y), num(v.Z), num(math.deg(rx)), num(math.deg(ry)), num(math.deg(rz)) }
+	elseif t == "Rect" then
+		return { num(v.Min.X), num(v.Min.Y), num(v.Max.X), num(v.Max.Y) }
+	elseif t == "BrickColor" then
+		return v.Name
+	elseif t == "Instance" then
+		return san("ref:" .. v.ClassName .. ":" .. v.Name)
+	elseif t == "buffer" then
+		return "buffer:" .. buffer.len(v) .. " bytes"
+	elseif t == "Content" then
+		return (string.gsub(tostring(v), "^Content%(Uri=(.*)%)$", "%1"))
+	end
+	return tostring(v)
+end
+
+local function sameValue(a, b)
+	if typeof(a) ~= typeof(b) then
+		return false
+	end
+	if typeof(a) == "number" then
+		return math.abs(a - b) < 1e-6
+	end
+	return tostring(a) == tostring(b)
+end
+
+local MODEL_KEEP = { MeshId = true, MeshContent = true, TextureContent = true, TextureID = true, TextureId = true, Size = true, Scale = true, Offset = true, Material = true, Color = true, Transparency = true, Reflectance = true, MeshType = true, VertexColor = true }
+local function nonDefaultProps(inst, group)
+	local info = infoFor(inst.ClassName)
+	local out = {}
+	for pname in info.props do
+		if group == "model" and not MODEL_KEEP[pname] then
+			continue
+		end
+		local okp, val = pcall(function()
+			return inst[pname]
+		end)
+		if okp and val ~= nil then
+			local dv = info.defaults[pname]
+			if dv == nil or not sameValue(val, dv) then
+				out[pname] = ser(val)
+			end
+		end
+	end
+	return out
+end
+
+local function pathOf(inst)
+	local parts = {}
+	local cur = inst
+	local n = 0
+	while cur and n < 12 do
+		if cur.ClassName == "DataModel" then
+			break
+		end
+		table.insert(parts, 1, san(cur.Name))
+		cur = cur.Parent
+		n += 1
+	end
+	return table.concat(parts, "/")
+end
+
+local function attrsOf(inst)
+	local out, any = {}, false
+	for k, v in inst:GetAttributes() do
+		out[san(k)] = ser(v)
+		any = true
+	end
+	return any and out or nil
+end
+
+local function uiDepth(inst)
+	local d, cur = 0, inst.Parent
+	while cur do
+		if cur:IsA("GuiObject") or cur:IsA("LayerCollector") then
+			d += 1
+		end
+		cur = cur.Parent
+	end
+	return d
+end
+
+-- The mesh asset sits in MeshId or, in newer files, MeshContent; reading the unset one errors.
+local function hasMesh(inst)
+	for _, p in { "MeshId", "MeshContent" } do
+		local okm, v = pcall(function()
+			return inst[p]
+		end)
+		if okm and v ~= nil and tostring(v) ~= "" and tostring(v) ~= "Content(Uri=)" and tostring(v) ~= "Content(None)" then
+			return true
+		end
+	end
+	return false
+end
+
+local counts, total = {}, 0
+local rows = {}
+local creditText = {}
+
+-- Roblox puts a default TextChatService into every place; it is not the file's content, so it is not counted.
+for _, r in parsed do
+	if r.ClassName == "TextChatService" then
+		continue
+	end
+	local list = r:GetDescendants()
+	table.insert(list, r)
+	for _, d in list do
+		total += 1
+		local c = d.ClassName
+		counts[c] = (counts[c] or 0) + 1
+		if #creditText < 8 and string.find(string.lower(d.Name), "credit", 1, true) then
+			for _, t in d:GetDescendants() do
+				if #creditText < 8 and (t.ClassName == "TextLabel" or t.ClassName == "TextButton") then
+					table.insert(creditText, san(string.sub(t.Text, 1, 120)))
+				end
+			end
+		end
+		local g = groupOf(d)
+		if g and not (g == "model" and not hasMesh(d)) then
+			local derived
+			if c == "KeyframeSequence" then
+				local kfs = d:GetChildren()
+				local poses, tmax, names, seen = 0, 0, {}, {}
+				for _, kf in kfs do
+					local okt, t = pcall(function()
+						return kf.Time
+					end)
+					if okt and t > tmax then
+						tmax = t
+					end
+					for _, p in kf:GetDescendants() do
+						if p.ClassName == "Pose" then
+							poses += 1
+							if not seen[p.Name] and #names < 40 then
+								seen[p.Name] = true
+								table.insert(names, san(p.Name))
+							end
+						end
+					end
+				end
+				derived = { keyframes = #kfs, poses = poses, length = num(tmax), pose_names = names }
+			elseif g == "code" then
+				local src = d.Source
+				local _, lines = string.gsub(src, "\n", "")
+				derived = { source_bytes = #src, lines = lines + (#src > 0 and 1 or 0), uses_require = string.find(src, "require", 1, true) ~= nil }
+			elseif g == "ui" then
+				derived = { depth = uiDepth(d), children = #d:GetChildren() }
+			end
+			table.insert(rows, {
+				kind = "part",
+				part_group = g,
+				part_class = c,
+				name = san(d.Name),
+				path = pathOf(d),
+				parent_class = d.Parent and d.Parent.ClassName or nil,
+				props = nonDefaultProps(d, g),
+				attrs = attrsOf(d),
+				derived = derived,
+			})
+		end
+	end
+end
+
+print(serde.encode("json", { kind = "file", ok = true, total = total, counts = counts, credit_text = creditText }))
+for _, row in rows do
+	print(serde.encode("json", row))
+end

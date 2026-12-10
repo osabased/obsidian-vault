@@ -74,7 +74,7 @@ test("the search tool's schema offers catalog and group only where a catalog fil
   const schema = v => JSON.parse(v.run('search.mjs', ['--schema']).stdout).inputSchema.properties;
   const { catalog: c, group } = schema(withCatalog(t));
   assert.equal(c.type, 'boolean');
-  assert.deepEqual(group.enum, ['effect', 'animation', 'code', 'ui', 'model']);
+  assert.deepEqual(group.enum, ['effect', 'animation', 'code', 'ui', 'model', 'texture']);
   const none = schema(makeVault(t));
   assert.equal(none.catalog, undefined);
   assert.equal(none.group, undefined);

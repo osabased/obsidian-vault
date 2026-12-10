@@ -10,7 +10,7 @@ import {
   isSourcePage, undelivered, resolver, cmp, isMap, joinList, clip, isRetired, sourceItem,
 } from './rules.mjs';
 
-export const KINDS = ['pdf', 'video', 'audio', 'image'];
+export const KINDS = ['pdf', 'video', 'audio', 'image', 'catalog'];
 export const LOCATORS = 'Use #page=3, #t=00:12:31 or #L10-L20';
 const HEX64 = /^[0-9a-f]{64}$/;
 
