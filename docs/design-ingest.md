@@ -122,7 +122,7 @@ Checked 2026-12-10 against the repo at `75e04cd`. Each row gives the evidence it
   - Measured: answer-key items held in lookup seeds when the stored lookup prompts are replayed on copies of the live wiki, with a fresh index per arm.
   - Splitting 7 oversize sections: task-a 19 → 20, cross-a 597 = 597.
   - 18 new concept pages: task-a 20 = 20, cross-a 597 → 599, once `vfx-forge-emitmodule` stopped outranking the measured page it summarised. Before that fix it cost cross-a 13 items and task-a 1. The +2 is all on the one task where the fix was placed using where the keys sit, so it isn't evidence of lift.
-  - fresh-a's bench vault has only its own domain, so it can't measure wiki changes.
+  - fresh-a didn't register these arms: its bench vault holds only its own `roblox` domain, and every arm reported the same 1,321 notes and the same excerpt chars.
   - **Replay gotcha:** `settledNotes` (`tools/lib/rules.mjs:546`) holds back a note saved or first seen less than `delivery.settleSeconds` (60) ago, unless git finds it unchanged. A replay shorter than that never delivers pages it just wrote. Backdating the arm's files reproduced a loss the short runs had missed.
 - **Checklists word for word (council item 7): no.** Across 393 lookup transcripts, 2,715 checklist items were seeded and 3 came back verbatim (0.1%). The lookup agent's terse reply format (`agents/vault-lookup.md`) paraphrases them and keeps only part.
 
