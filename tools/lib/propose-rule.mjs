@@ -532,7 +532,7 @@ function locked(f, queued, session, fn) {
       return reply;
     };
     const record = before => {
-      if (f.change && !f.kept?.consent) guarded('journal', () => journal({ ...f.change, name: f.name, sid: f.sid, before, said: f.e?.said, pick: f.e?.pick, unattended: f.queueAs?.unattended }));
+      if (f.change && (f.change.journal || !f.kept?.consent)) guarded('journal', () => journal({ ...f.change, name: f.name, sid: f.sid, before, said: f.e?.said, pick: f.e?.pick, unattended: f.queueAs?.unattended }));
     };
     let written;
     try {
@@ -593,12 +593,14 @@ function proposePage(sid, session, p, opts) {
   const f = baseOf(sid, session, p, opts);
   let change;
   const out = locked(f, queued, session, done => {
-    change = pageChange(p, { sid, domains: [...session.domains, 'global'], vault: inVaultFolder(session.cwd), kept, queued, base });
+    change = pageChange(p, { sid, domains: [...session.domains, 'global'], vault: inVaultFolder(session.cwd), kept, queued, base, drafting: f.queueAs?.why === 'drafted' });
     // A page the user closed, or a change that drops their words, waits for them whatever the setting.
     const offer = consent(f, change.domain, 'page', change.key, change.lines, { offerOnly: change.waits, text: change.text });
+    // A deletion is journaled even once the user kept it, so undo brings the page back.
+    if (!offer && change.delete) f.change.journal = true;
     return offer ? { offer } : done(writePage(change, f.name));
   });
-  const fields = queued ? { queued: queued.id } : { page: change.rel, text: change.text, base: change.base };
+  const fields = queued ? { queued: queued.id } : { page: change.rel, ...(change.delete ? { delete: true } : { text: change.text }), base: change.base };
   return settle(f, session, out, { fields, quote: null, queued, noun: 'page change' });
 }
 
@@ -893,7 +895,7 @@ export const citesNoOne = p => kindIs(changeKind(p), 'citesNoOne') || (changeKin
 
 const CHANGES = { reword, retire, move };
 // A change of no kind it knows is taken for a reword, and changeRule refuses it.
-export const changeKind = p => (Object.hasOwn(p, 'text') ? 'page'
+export const changeKind = p => (Object.hasOwn(p, 'text') || Object.hasOwn(p, 'delete') ? 'page'
   : Object.hasOwn(p, 'change') ? (kindIs(p.change, 'change') ? p.change : 'reword') : 'rule');
 
 function changeRule(sid, session, p, opts) {
