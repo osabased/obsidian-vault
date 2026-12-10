@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVault, ruleNote, pageNote as page, sourcePage, denied, sessionId, editFile as edit, prompt, lintFound } from './fixture.mjs';
-import { questionsIn, sectionsOf } from '../tools/lib/excerpts.mjs';
+import { questionsIn, sectionsOf, rankSections } from '../tools/lib/excerpts.mjs';
 
 const context = out => out?.hookSpecificOutput?.additionalContext ?? null;
 const pointed = out => (denied(out) ?? context(out) ?? '').split('\n').filter(l => /^- \S+ \(\w+ page\)/.test(l)).map(l => l.split(' ')[1]);
@@ -253,6 +253,14 @@ test('a lookup that numbers its questions on one line gets passages for each, an
   assert.match(why, /## For a glim build I need from the vault: 1\) how strict mode treats an implicit any\n/, why);
   assert.match(why, /## which port the server listens on\.?\n/, why);
   assert.deepEqual(questionsIn('Set the rate to 2. Then raise the lifetime to 3) seconds for the strict mode flag'), ['Set the rate to 2. Then raise the lifetime to 3) seconds for the strict mode flag']);
+});
+
+test('a run of asset ids does not push its section below a prose section with the same words', () => {
+  const ids = Array.from({ length: 30 }, (_, i) => 13805841956 + i * 7919).join(', ');
+  const others = Array.from({ length: 6 }, (_, i) => `## Note ${i}\n\nA burst of light and dust with a short fade over three layers.\n`).join('\n');
+  const body = `# Effects\n\n${others}\n## Ids\n\nSlash: ${ids}\n\n## Timing\n\nThe slash fades over a quarter second, then the trail stops and the sparks settle on the ground below it.\n`;
+  const ranked = rankSections([{ n: { key: 'd/effects', rel: 'wiki/d/effects.md', title: 'Effects' }, body, rank: 0 }], 'slash');
+  assert.equal(ranked[0].heading, 'Ids');
 });
 
 test('the lookup agent runs when no question finds a passage, other agents always run, and lookupExcerpts 0 turns the refusal off', t => {
