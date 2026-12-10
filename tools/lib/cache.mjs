@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { vaultPath, removeState, readJsonSafe, readJsonSafeAsync, writeText, shortHash, libStamp, toPosix, logError, config, filesIn, filesInAsync } from './vault.mjs';
+import { vaultPath, removeState, readJsonSafe, writeText, shortHash, libStamp, toPosix, logError, config, filesIn, filesInAsync } from './vault.mjs';
 import { checkDeadline } from './deadline.mjs';
 import { changedFiles } from './git.mjs';
 
@@ -77,21 +77,11 @@ const readCacheFile = file => {
   const c = heldRead(file, st);
   return c ? { file, c, st, held: true } : { file, c: readJsonSafe(file), st };
 };
-const readCacheFileAsync = async file => {
-  const st = await fs.promises.stat(file).catch(() => null);
-  const c = heldRead(file, st);
-  return c ? { file, c, st, held: true } : { file, c: await readJsonSafeAsync(file), st };
-};
 // A shard can take a large part of a second to parse, so the deadline is checked before each.
 const bucketFiles = b => [cacheFile(b), ...shardNames(b)].map(file => {
   checkDeadline();
   return readCacheFile(file);
 });
-const bucketFilesAsync = async b => {
-  let names = [];
-  try { names = listShards(await fs.promises.readdir(shardDir(b))).map(f => path.join(shardDir(b), f)); } catch {}
-  return Promise.all([cacheFile(b), ...names].map(readCacheFileAsync));
-};
 // A note's body is most of its entry, and most hooks read none, so each file keeps its notes' bodies apart, end to end in
 // a .body file beside it named by the hash of its text, and each entry the offset and length of its body there. A file's
 // entries share one part object, which reads the body file the first time any of their bodies is asked for. The name
@@ -157,7 +147,7 @@ const sound = e => e !== null && typeof e === 'object' && [e.m, e.s, e.at].every
 // An entry kept in a file not its part's, as an older layout or a split another call made at once wrote, is left out, so
 // it is read once more.
 const fileEntries = ({ file, c, st, held: was }, b, stamp) => {
-  if (c?.stamp !== stamp || !c.notes || typeof c.notes !== 'object') return [];
+  if (c?.stamp !== stamp || !c?.notes || typeof c.notes !== 'object') return [];
   if (!was) keep(file, st, c);
   const k = file === cacheFile(b) ? 1 : nameParts(path.basename(file))?.k ?? 1;
   const part = partOfFile(file, c);
@@ -255,6 +245,8 @@ function saveBucket(b, stamp, fresh, dropped) {
   }
 }
 
+// dir comes normalized and a listed name holds no separator, so a file's path is the two joined by one; path.join on
+// each took a twentieth of a hook's time at 25,000 notes.
 function mdFiles(dir, deep) {
   const out = [];
   const walk = d => {
@@ -262,7 +254,7 @@ function mdFiles(dir, deep) {
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch {}
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
-      const full = path.join(d, e.name);
+      const full = d + path.sep + e.name;
       if (e.isDirectory()) { if (deep) walk(full); } else if (e.isFile() && /\.md$/i.test(e.name)) out.push(full);
     }
   };
@@ -282,16 +274,19 @@ function walks(root, buckets) {
 }
 
 // On Windows a stat opens the file, so at thousands of notes, stats taken one at a time are most of a hook's time, and
-// taken at once they cost a fraction of it. A hook awaits this and hands the result to cachedNotes. The cache files are
-// read while the stats run. A file whose stat failed for any reason but its absence is left out, so cachedNotes stats it
-// again and meets the error itself.
-export async function noteStats(buckets) {
+// taken at once they cost a fraction of it. A hook awaits this and hands the result to cachedNotes. While the stats run
+// in the thread pool, this thread reads the cache files, which queued behind the stats would wait for all of them, and
+// hands each bucket's entries to warm, so work on cached notes is done by the time the stats are; what warm returns is
+// held to the end, as warmed. A file whose stat failed for any reason but its absence is left out, so cachedNotes stats
+// it again and meets the error itself.
+export async function noteStats(buckets, stamp, warm) {
   const walked = walks(vaultPath('wiki'), buckets);
   const files = walked.flatMap(w => w.files);
   const pending = Promise.all(files.map(f => fs.promises.stat(f).catch(e => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : undefined))));
-  const reading = Promise.all(walked.map(async ({ b }) => [b, await bucketFilesAsync(b)]));
-  const [stats, caches] = await Promise.all([pending, reading]);
-  return { walked, caches: new Map(caches), stats: new Map(files.map((f, i) => [f, stats[i]]).filter(([, st]) => st !== undefined)) };
+  const olds = new Map(walked.map(({ b }) => [b, readBucket(b, stamp)]));
+  const warmed = warm?.(olds);
+  const stats = await pending;
+  return { walked, stamp, olds, warmed, stats: new Map(files.map((f, i) => [f, stats[i]]).filter(([, st]) => st !== undefined)) };
 }
 
 // The notes under wiki/<bucket>/ for each bucket named, or under all of wiki/ when buckets is null, as
@@ -307,7 +302,7 @@ export function cachedNotes(buckets, read, stamp, pre) {
   const under = root + path.sep;
   const relOf = full => (full.startsWith(under) ? full.slice(under.length) : path.relative(root, full)).split(path.sep).join('/');
   for (const { b, files } of pre?.walked ?? walks(root, buckets)) {
-    const old = readBucket(b, stamp, pre?.caches.get(b));
+    const old = (pre?.stamp === stamp && pre.olds.get(b)) || readBucket(b, stamp);
     const found = {};
     const fresh = {};
     let whole = false;
