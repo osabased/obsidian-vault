@@ -4,6 +4,7 @@ import { touchSession, turnStarted, markAlways, markShown, markExcerpts, markPag
 import { promptExcerpts, sectionMark } from '../excerpts.mjs';
 import { words } from '../search.mjs';
 import { sessionView } from '../reach.mjs';
+import { warmIndex } from '../index.mjs';
 import { markDenied } from '../offers.mjs';
 import { pointedPages } from '../pointers.mjs';
 
@@ -47,10 +48,11 @@ function pointers(event, reach, pageNotes, said) {
 // The passages of the vault that best match a typed prompt, so the agent answers from them rather than spend a lookup
 // subagent and a second call of its own. The vault folder's sessions work on the vault itself, and a prompt of a word or
 // two matches on chance. Each section comes once a session; compaction clears the marks with the context they were in.
-function passages(event, agent, notes, said) {
+async function passages(event, agent, notes, said) {
   const sid = event.session;
   const budget = config().delivery.promptExcerpts;
   if (!budget || event.typed === false || UPKEEP.test(said) || inVaultFolder(event.cwd) || words(said).length < 3) return null;
+  await warmIndex();
   const found = guarded('prompt excerpts', () => promptExcerpts(notes, said, { budget, seen: m => marked('excerpts', sid, m) }), []);
   if (!found.length) return null;
   const lookup = agent.capabilities?.lookupAgent;
@@ -86,7 +88,7 @@ export async function prompt(event, agent) {
   if (agent.consent === 'prompt') guarded('denied offers', () => markDenied(sid));
   const said = String(event.text ?? '');
   const { reach, notes, rules, pages } = await sessionView(sid, event.cwd, agent);
-  const found = passages(event, agent, notes, said);
+  const found = await passages(event, agent, notes, said);
   // Excerpts come from the best pages, so pointers to read them would only send the agent to what it holds.
   const sections = [late(sid, reach, rules), excerpts(sid, reach, rules, said), found ?? pointers(event, reach, pages, said)];
   // Page pointers or excerpts that fit take the nudge's place. Without them it goes as the tail, which always fits, after
