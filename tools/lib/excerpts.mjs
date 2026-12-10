@@ -54,7 +54,9 @@ export function rankSections(entries, query) {
     const text = words(`${s.heading} ${s.text}`);
     for (const w of ctx) tf.set(w, (tf.get(w) ?? 0) + 2);
     for (const w of text) tf.set(w, (tf.get(w) ?? 0) + 1);
-    return { ...s, rel: n.rel, key: n.key, rank, tf, len: 2 * ctx.length + text.length };
+    // Bare numbers, such as asset ids, don't count toward a section's length, so a table of ids isn't ranked as a long
+    // section that only mentions the words it lists them for.
+    return { ...s, rel: n.rel, key: n.key, rank, tf, len: 2 * ctx.length + text.length - text.filter(w => /^\d+$/.test(w)).length };
   }));
   if (!docs.length) return [];
   const avg = docs.reduce((s, d) => s + d.len, 0) / docs.length || 1;
