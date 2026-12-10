@@ -15,8 +15,12 @@ import { checkBudget, withBudget, remaining } from './deadline.mjs';
 // pool. On 850 queries against copies of 466 and 1,320 notes (2026-12-08), its hits and scores matched the in-memory
 // ranker's exactly; a note outside FTS5's pool could still rank above one inside it, and none did there.
 //
-// On unless VAULT_INDEX=0, and needs a Node whose SQLite has FTS5; until a watcher has built it, searches rank in memory. A failure while ranking falls back to the in-memory
-// ranker; one while reading a hit's body, after the ranker has returned, does not.
+// On unless VAULT_INDEX=0, and needs a Node whose SQLite has FTS5; until a watcher has built it, searches rank in the
+// previous version's index if one is current (see previous()), and otherwise in memory. A failure while ranking falls back
+// to the in-memory ranker; one while reading a hit's body, after the ranker has returned, does not.
+//
+// With no live watcher, a search first stats every note to catch the index up, which at 25,000 notes on Windows costs
+// more than the search: callers that can await call warmIndex() first, which runs the stats at once in the thread pool.
 
 const VERSION = 3;
 const DIR = () => vaultPath('.state', 'index');
@@ -41,8 +45,8 @@ const POOL = 400;
 const READER_BUSY_MS = 250;
 const WRITER_BUSY_MS = 5000;
 const BATCH = 300;
-// A hook brings the index up to date within this, or a quarter of its time left if less, and otherwise ranks in memory;
-// what it indexed by then stays for the next call.
+// A hook brings the index up to date within this, or a quarter of its time left if less, and otherwise ranks in the
+// index as it is; what it indexed by then stays for the next call.
 const CATCH_UP_MS = 1000;
 
 const sqlite = (() => {
@@ -92,18 +96,18 @@ function tx(db, fn) {
 function listWiki() {
   const root = vaultPath('wiki');
   const out = new Map();
-  const walk = d => {
+  const walk = (d, rel) => {
     checkBudget();
     let entries = [];
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch {}
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
-      const full = path.join(d, e.name);
-      if (e.isDirectory()) walk(full);
-      else if (e.isFile() && /\.md$/i.test(e.name)) out.set(`wiki/${path.relative(root, full).split(path.sep).join('/')}`, full);
+      const full = `${d}${path.sep}${e.name}`;
+      if (e.isDirectory()) walk(full, `${rel}${e.name}/`);
+      else if (e.isFile() && /\.md$/i.test(e.name)) out.set(`${rel}${e.name}`, full);
     }
   };
-  walk(root);
+  walk(root, 'wiki/');
   return out;
 }
 const fullOf = rel => vaultPath(...rel.split('/'));
@@ -225,9 +229,11 @@ function toCheck(db, full, every = false) {
   };
   return { todo, check, stale, listed };
 }
-async function changed(db, full) {
-  const { todo, check, stale, listed } = toCheck(db, full);
-  const stats = await Promise.all(check.map(rel => fs.promises.stat(fullOf(rel)).catch(() => null)));
+// The stats run at once in the thread pool: on Windows a stat costs about 50 µs of the thread that makes it, so 25,000
+// notes stat'd one after another took 1.2 s, and at once 0.3 s (2026-12-10).
+async function changed(db, full, every = false) {
+  const { todo, check, stale, listed } = toCheck(db, full, every);
+  const stats = await Promise.all(check.map(rel => fs.promises.stat(listed.get(rel) ?? fullOf(rel)).catch(() => null)));
   check.forEach((rel, i) => { if (stale(rel, stats[i])) todo.add(rel); });
   return { todo, listed };
 }
@@ -235,7 +241,7 @@ function changedSync(db) {
   const { todo, check, stale, listed } = toCheck(db, false, true);
   check.forEach((rel, i) => {
     if (i % 200 === 0) checkBudget();
-    if (stale(rel, fs.statSync(fullOf(rel), { throwIfNoEntry: false }))) todo.add(rel);
+    if (stale(rel, fs.statSync(listed.get(rel) ?? fullOf(rel), { throwIfNoEntry: false }))) todo.add(rel);
   });
   return { todo, listed };
 }
@@ -245,11 +251,11 @@ const watcherOf = db => {
 };
 const isLive = w => w && Date.now() - w.beat < LIVE_MS;
 
-let cached = null;
-// The index of this version, brought up to date by a stat of every note unless a live watcher keeps it so, or null while
-// it isn't built or a hook's catch-up outlasts its budget: this call then ranks in memory.
-function ready() {
-  if (cached) return cached;
+// undefined until a call has looked; then the index, or null, which warmIndex() keeps for the process. partial is this
+// version's index while a catch-up that ran out of time left it behind, which the next call with time resumes.
+let cached;
+let partial = null;
+function built() {
   try { trimPending(); } catch {}
   if (!sqlite) return null;
   const stamp = stampOf();
@@ -259,26 +265,116 @@ function ready() {
     db.close();
     return null;
   }
-  if (!isLive(watcherOf(db))) {
-    // A writer holding the lock past the wait is mid-batch: this call reads what is there.
+  return db;
+}
+// The tables and columns indexRanker and noteHeads read: preparing them fails on an index whose format differs.
+const PROBES = [
+  'select id, rel, key, domain, type, kind, topic, retired, m, s, at, len, replaces from notes limit 0',
+  'select bm25(nt, 3, 2, 1), name, mid, body from nt where nt match ? limit 0',
+];
+// The index an earlier version of this code built, opened read-only, with whether a live watcher keeps it current: after a
+// commit that changes the code, the hooks of sessions already open run the new code at once, but only a session started
+// since runs a watcher that builds its index, while theirs keep the old one current. This code never writes to it. Of
+// several, one a live watcher keeps, then the newest. Null when there is none of this VERSION in a format it can read.
+function previous() {
+  if (!sqlite) return null;
+  const mine = path.basename(dbFile(stampOf()));
+  let names = [];
+  try { names = fs.readdirSync(DIR()).filter(n => /^index-[\w-]+\.db$/.test(n) && n !== mine); } catch {}
+  const at = name => Math.max(...['', '-wal'].map(x => fs.statSync(path.join(DIR(), `${name}${x}`), { throwIfNoEntry: false })?.mtimeMs ?? 0));
+  const found = [];
+  for (const name of names) {
+    let db = null;
     try {
-      withBudget(Math.min(CATCH_UP_MS, remaining() / 4), () => {
-        const { todo, listed } = changedSync(db);
-        if (todo.size) indexFiles(db, todo, undefined, listed);
-      });
-    } catch (e) {
-      if (e?.code === 'EBUDGET') {
-        db.close();
-        return null;
+      db = new sqlite.DatabaseSync(path.join(DIR(), name), { readOnly: true });
+      db.exec(`pragma busy_timeout=${READER_BUSY_MS}`);
+      const stamp = getMeta(db, 'stamp');
+      if (stamp?.startsWith(`${VERSION}:`) && getMeta(db, 'ready') === stamp) {
+        for (const sql of PROBES) db.prepare(sql);
+        found.push({ db, live: Boolean(isLive(watcherOf(db))), at: at(name) });
+        continue;
       }
-      if (!/busy|locked/i.test(String(e?.message))) throw e;
-    }
+    } catch {}
+    try { db?.close(); } catch {}
+  }
+  found.sort((a, b) => b.live - a.live || b.at - a.at);
+  for (const f of found.slice(1)) f.db.close();
+  return found[0] ?? null;
+}
+
+// Whether catchUp ran within the hook's budget. Past it, the index holds what was indexed by then, and serves as it is.
+// A writer holding the lock past the wait is mid-batch: the call reads what is there.
+function caughtUp(db, catchUp) {
+  let done = true;
+  try {
+    withBudget(Math.min(CATCH_UP_MS, remaining() / 4), catchUp);
+  } catch (e) {
+    if (e?.code === 'EBUDGET') done = false;
+    else if (!/busy|locked/i.test(String(e?.message))) throw e;
   }
   try {
     if (Date.now() - Number(getMeta(db, 'used') ?? 0) > 60e3) setMeta(db, 'used', Date.now());
   } catch {}
-  cached = db;
+  return done;
+}
+// The index of this version, brought up to date by a stat of every note unless a live watcher keeps it so, and as it is
+// when a hook's catch-up outlasts its budget. While this version's isn't built, the previous version's when a live watcher
+// keeps it current. Null when there is neither: this call then ranks in memory.
+function ready() {
+  if (cached !== undefined) return cached;
+  const db = partial ?? built();
+  if (!db) {
+    const prev = previous();
+    if (prev?.live) return (cached = prev.db);
+    prev?.db.close();
+    return null;
+  }
+  partial = db;
+  if (caughtUp(db, () => {
+    if (isLive(watcherOf(db))) return;
+    const { todo, listed } = changedSync(db);
+    if (todo.size) indexFiles(db, todo, undefined, listed);
+  })) {
+    cached = db;
+    partial = null;
+  }
   return db;
+}
+// The previous version's index when a live watcher keeps it current, or a stat of every note finds none changed since.
+async function currentPrevious() {
+  const prev = previous();
+  if (!prev) return null;
+  if (prev.live) return prev.db;
+  const { todo } = await changed(prev.db, false, true);
+  if (!todo.size) return prev.db;
+  prev.db.close();
+  return null;
+}
+
+// ready() with its stats run at once, for an entry point to await before it ranks: with no live watcher, the stat of
+// every note was most of a search's time. Its answer, null included, holds for the process. It throws nothing: after an
+// error, ready() tries again.
+export async function warmIndex() {
+  if (cached !== undefined || partial) return;
+  try {
+    const db = built();
+    if (!db) { cached = await currentPrevious(); return; }
+    if (isLive(watcherOf(db))) {
+      caughtUp(db, () => {});
+      cached = db;
+      return;
+    }
+    const t = performance.now();
+    const { todo, listed } = await changed(db, false, true);
+    // The stats can't stop partway, so the budget counts their time, and only indexing what they found can run past it.
+    const spent = performance.now() - t;
+    if (caughtUp(db, () => withBudget(Math.min(CATCH_UP_MS, remaining() / 4) - spent, () => {
+      if (todo.size) indexFiles(db, todo, undefined, listed);
+    }))) cached = db;
+    else partial = db;
+  } catch (e) {
+    logError('search index', e);
+  }
 }
 
 // The filter as SQL over notes, as ranker() applies it: retired notes are never searched, and source files only when

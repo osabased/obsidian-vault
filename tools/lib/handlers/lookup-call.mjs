@@ -3,6 +3,7 @@ import { config, guarded, shortHash, inVaultFolder, recordUse } from '../vault.m
 import { marked, markMany } from '../sessions.mjs';
 import { lookupExcerpts, questionsIn } from '../excerpts.mjs';
 import { sessionView } from '../reach.mjs';
+import { warmIndex } from '../index.mjs';
 
 // A call to the lookup agent costs a subagent's whole run, about 50k tokens on the bench, to fetch passages a ranker can
 // fetch for nothing. So the passages that best match each of its questions are written into the agent's prompt, and it
@@ -37,6 +38,7 @@ export async function lookupCall(event) {
   const mark = `lookup|${shortHash(event.questions)}`;
   if (event.session && marked('excerpts', event.session, mark)) return null;
   const { notes } = await sessionView(event.session, event.cwd);
+  await warmIndex();
   const found = guarded('lookup excerpts', () => lookupExcerpts(notes, event.questions, { budget }), []);
   if (!found.length) return null;
   if (event.session) markMany('excerpts', event.session, [mark]);

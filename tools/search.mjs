@@ -9,6 +9,7 @@ import { tokens, inTldr } from './lib/tldr.mjs';
 import { KINDS, words, label, rankNotes } from './lib/search.mjs';
 import { UsageError, failure, readInput, schemaOf, schemaArg, refuse } from './lib/input.mjs';
 import { openCatalog, catalogFile, GROUPS } from './lib/catalog.mjs';
+import { warmIndex } from './lib/index.mjs';
 
 const USAGE = `usage: node tools/search.mjs "<words>" [--domain <domain>] [--kind <kind>] [--topic <topic>] [--raw] [--limit <n>]
        node tools/search.mjs --note <note> [--heading <words>]
@@ -244,12 +245,13 @@ function searchCatalog(query, o) {
   ]).join('\n');
 }
 
-function search(query, o) {
+async function search(query, o) {
   if (o.catalog) return searchCatalog(query, o);
   if (o.group !== undefined) throw new UsageError('group needs catalog.');
   if (!query) throw new UsageError();
   const limit = o.limit === undefined ? 10 : /^\d+$/.test(o.limit) && Number(o.limit) > 0 ? Number(o.limit) : null;
   if (!limit || (o.kind !== undefined && !KINDS.includes(o.kind))) throw new UsageError();
+  await warmIndex();
   const { terms, hits, total = hits.length } = rankNotes(query, o);
   if (!hits.length) return `No notes${o.raw ? ' or files under raw/refs/' : ''} match "${query}".`;
   recordUse('search', hits.slice(0, limit).map(h => h.key), { vault: FROM_VAULT });
@@ -295,7 +297,7 @@ function main(argv) {
 }
 
 try {
-  console.log(main(process.argv.slice(2)));
+  console.log(await main(process.argv.slice(2)));
 } catch (e) {
   const f = failure(e, 'search', USAGE);
   console.error(f.message);
