@@ -548,12 +548,22 @@ function lintShape(n, shape, add) {
     add('warn', n.rel, `the page is ${size} characters, over the ${shape.maxPageChars} characters an agent should read in one go (lint.maxPageChars). Split it into pages by subject, or move its data, such as long tables and lists of values, to a source under raw/refs/ and cite it`);
     return;
   }
-  const lines = n.body.split(/\r?\n/);
+  // Measured as a lookup shows it (sectionsOf in excerpts.mjs): footnote definitions leave the last section and count
+  // toward each section that cites them.
+  const defs = new Map();
+  const lines = n.body.split(/\r?\n/).map(l => {
+    const m = /^\[\^([^\]\s]+)\]:/.exec(l);
+    if (!m) return l;
+    defs.set(m[1], l.length + 1);
+    return '';
+  });
   const heads = headingsOf(n.body);
   const cuts = [0, ...heads.map(h => h.line), lines.length];
   const long = [];
   for (let i = 0; i + 1 < cuts.length; i++) {
-    const length = lines.slice(cuts[i], cuts[i + 1]).join('\n').length;
+    const text = lines.slice(cuts[i], cuts[i + 1]).join('\n');
+    const cited = new Set([...text.matchAll(/\[\^([^\]\s]+)\]/g)].map(m => m[1]));
+    const length = text.trimEnd().length + [...cited].reduce((sum, id) => sum + (defs.get(id) ?? 0), 0);
     if (length > shape.maxSectionChars) long.push({ length, heading: i ? heads[i - 1].text : 'the text before the first heading' });
   }
   if (long.length) {

@@ -50,6 +50,17 @@ test('a page with a section over lint.maxSectionChars gets one warning naming th
   assert.match(found[0].msg, /the largest, "Export"/);
 });
 
+test('footnote definitions count toward the sections that cite them, not the last section', async t => {
+  const v = makeVault(t, { config: { lint: { maxSectionChars: 600 } } });
+  // Thirty definitions at the end run past 600 characters, but the last section cites none of them.
+  const defs = Array.from({ length: 30 }, (_, i) => `[^d${i}]: https://example.com/a-long-enough-source-path/${i}`);
+  v.write('wiki/glim/code/many-notes.md', pageNote({ kind: 'concept', body: [
+    '## One', ...Array.from({ length: 5 }, (_, i) => `- ${prose(`o${i}`, 4).join(' ')}.[^d${i}]`), '',
+    '## Two', ...Array.from({ length: 5 }, (_, i) => `- ${prose(`t${i}`, 4).join(' ')}.[^d${i + 5}]`), '',
+    '## Checklist', '- [ ] A line.', '', ...defs] }));
+  assert.deepEqual(await lintFound(v, SECTION), []);
+});
+
 test('a page already over lint.maxPageChars gets no section or citation warning on top', async t => {
   const v = makeVault(t, { config: { lint: { maxPageChars: 2000, maxSectionChars: 600 } } });
   v.write('wiki/glim/code/huge.md', pageNote({ kind: 'concept', body: ['## All', ...claims('huge', 40)] }));
