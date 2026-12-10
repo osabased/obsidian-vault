@@ -1,17 +1,20 @@
 // showNote is adapted from LihFolk Vault V2 _tools/vault.py (print_section), used with permission; changed: a note is
 // named by its key, slug or path, code and comments hold no heading, the text above the first heading is a section too,
 // each heading shows its section's size, the footnotes a section cites come with it, and a short note prints whole.
+import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { vaultPath, toPosix, toolsPath, recordUse } from './lib/vault.mjs';
 import { loadNotes, undelivered, isRetired, clip, joinList, PAGE_KINDS, CITATION, keyOf, headingsOf, uncommented, proseBody, unquoted, trustOf } from './lib/rules.mjs';
 import { tokens, inTldr } from './lib/tldr.mjs';
 import { KINDS, words, label, rankNotes } from './lib/search.mjs';
 import { UsageError, failure, readInput, schemaOf, schemaArg, refuse } from './lib/input.mjs';
+import { openCatalog, catalogFile, GROUPS } from './lib/catalog.mjs';
 
 const USAGE = `usage: node tools/search.mjs "<words>" [--domain <domain>] [--kind <kind>] [--topic <topic>] [--raw] [--limit <n>]
        node tools/search.mjs --note <note> [--heading <words>]
+       node tools/search.mjs "<words>" --catalog [--group <group>] [--limit <n>]
        node tools/search.mjs --help explains the ranking and the options`;
-const HELP = `${USAGE.split('\n').slice(0, 2).join('\n')}
+const HELP = `${USAGE.split('\n').slice(0, 3).join('\n')}
 
 Ranks the notes in wiki/ by the words, best match first. A word counts most in a note's name and keywords, then in
 its summary, topic, TL;DR and Do, Not and Because lines, then in its body, so a page's keywords work as its synonyms:
@@ -33,6 +36,11 @@ match nothing.
   --heading <words>  with --note, the section whose heading is the words, to the next heading of its level or
                      higher, and the footnotes it cites; each such section when several share the heading, else the
                      first whose heading holds all the words
+  --catalog          instead of the notes, the parts catalog (vault.config.json's catalog.file): parts pulled out of
+                     reference files, each with its exact settings, its source file and the other files that hold it,
+                     5 by default and at most 2 from one file; a word also finds its synonyms, such as thunder for
+                     lightning, and the start of a longer name
+  --group <group>    with --catalog, only parts of one kind: ${joinList(GROUPS, 'or')}
 
 A search leaves retired and superseded rules out, which --note reads. A note the hooks don't deliver says why.`;
 
@@ -46,6 +54,11 @@ const FIELDS = [
   { name: 'note', type: 'string', help: ["instead of words, a note's key, unique slug or path: whole if short, else sections and sizes"] },
   { name: 'heading', type: 'string', help: ['with note: the section whose heading is or holds these words'] },
 ];
+// Offered only where a catalog file exists, so a vault without one pays nothing for them in every session's tool list.
+const CATALOG_FIELDS = [
+  { name: 'catalog', type: 'boolean', help: ['true: search the parts catalog instead, real effect, animation and script parts with exact settings; use before making one'] },
+  { name: 'group', type: 'string', enum: GROUPS, help: ['with catalog: only this kind'] },
+];
 const SUMMARY = "Ranks the vault's notes by the words, each with its path and matched line; names and keywords count most. With note, reads it.";
 
 // Models send the fields they don't use along, blank or null, even when told not to, and refusing cost them a call each
@@ -54,16 +67,17 @@ const given = x => (x === null || (typeof x === 'string' && !x.trim()) ? undefin
 
 // The argv form's options, so both forms go through search() alike.
 function optionsOf(input) {
-  const extra = Object.keys(input).find(k => !FIELDS.some(f => f.name === k));
+  const extra = Object.keys(input).find(k => ![...FIELDS, ...CATALOG_FIELDS].some(f => f.name === k));
   if (extra) throw new UsageError(`${extra} isn't a field.`);
   const p = Object.fromEntries(Object.entries(input).map(([k, x]) => [k, k === 'words' ? x : given(x)]));
   const note = noteArgs(p);
   if (note) return { note };
+  if (p.catalog !== undefined && typeof p.catalog !== 'boolean') throw new UsageError('catalog must be true or false.');
   const text = k => (p[k] === undefined || typeof p[k] === 'string' ? p[k] : (() => { throw new UsageError(`${k} must be a string.`); })());
   if (typeof p.words !== 'string') throw new UsageError('words must be a string.');
   if (p.raw !== undefined && typeof p.raw !== 'boolean') throw new UsageError('raw must be true or false.');
   if (p.limit !== undefined && typeof p.limit !== 'number') throw new UsageError('limit must be a number.');
-  return { words: p.words.trim(), o: { domain: text('domain'), kind: text('kind'), topic: text('topic'), raw: p.raw, limit: p.limit === undefined ? undefined : String(p.limit) } };
+  return { words: p.words.trim(), o: { domain: text('domain'), kind: text('kind'), topic: text('topic'), raw: p.raw, limit: p.limit === undefined ? undefined : String(p.limit), catalog: p.catalog, group: text('group') } };
 }
 
 // A note read ignores the search fields, and a search ignores a note and heading not given.
@@ -210,7 +224,29 @@ function bestSection(body, terms, labels = new Map()) {
 // no session to tell them apart by.
 const FROM_VAULT = !/[\\/]\.live[\\/]/.test(toolsPath());
 
+// The notes' filters (domain, kind, topic, raw) are ignored, as a note read ignores them.
+function searchCatalog(query, o) {
+  if (!query) throw new UsageError();
+  if (o.group !== undefined && !GROUPS.includes(o.group)) throw new UsageError(`group is one of ${joinList(GROUPS, 'or')}.`);
+  const top = o.limit === undefined ? 5 : /^\d+$/.test(o.limit) && Number(o.limit) > 0 ? Number(o.limit) : null;
+  if (!top) throw new UsageError();
+  const cat = openCatalog();
+  const hits = cat.search(query, { top, group: o.group ?? null });
+  cat.close();
+  if (!hits.length) return `No parts in the catalog match "${query}"${o.group ? ` in group ${o.group}` : ''}.`;
+  const json = x => JSON.stringify(x);
+  return hits.flatMap((h, i) => [
+    `${i + 1}. ${h.name} · ${h.part_class} · ${h.source_file}${h.also_in.length ? ` (also in ${h.also_in.join(', ')})` : ''}`,
+    `   id ${h.id} · ${h.path}`,
+    ...(Object.keys(h.props).length ? [`   settings ${json(h.props)}`] : []),
+    ...(Object.keys(h.attrs).length ? [`   attributes ${json(h.attrs)}`] : []),
+    ...(Object.keys(h.holds).length ? [`   holds ${json(h.holds)}`] : []),
+  ]).join('\n');
+}
+
 function search(query, o) {
+  if (o.catalog) return searchCatalog(query, o);
+  if (o.group !== undefined) throw new UsageError('group needs catalog.');
   if (!query) throw new UsageError();
   const limit = o.limit === undefined ? 10 : /^\d+$/.test(o.limit) && Number(o.limit) > 0 ? Number(o.limit) : null;
   if (!limit || (o.kind !== undefined && !KINDS.includes(o.kind))) throw new UsageError();
@@ -237,13 +273,13 @@ function search(query, o) {
 
 const OPTIONS = {
   domain: { type: 'string' }, kind: { type: 'string' }, topic: { type: 'string' }, raw: { type: 'boolean' }, limit: { type: 'string' },
-  note: { type: 'string' }, heading: { type: 'string' }, help: { type: 'boolean' },
+  note: { type: 'string' }, heading: { type: 'string' }, catalog: { type: 'boolean' }, group: { type: 'string' }, help: { type: 'boolean' },
 };
 
 // The output is returned rather than printed before an exit: a pipe on POSIX is written asynchronously, so exiting at
 // once could cut a long section short.
 function main(argv) {
-  if (schemaArg(argv)) return JSON.stringify(schemaOf(SUMMARY, FIELDS));
+  if (schemaArg(argv)) return JSON.stringify(schemaOf(SUMMARY, fs.existsSync(catalogFile()) ? [...FIELDS, ...CATALOG_FIELDS] : FIELDS));
   if (argv[0] === '--json') {
     if (argv.length > 1) throw new UsageError();
     const { words: w, o, note } = optionsOf(readInput());

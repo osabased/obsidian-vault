@@ -12,6 +12,8 @@ vault.local.json
 /raw/*/*
 !/raw/*/.gitkeep
 /derived/
+# The parts catalog is pulled out of the user's own reference files.
+/catalog/
 /active.md
 /index.md
 /decisions.md

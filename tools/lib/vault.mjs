@@ -33,6 +33,7 @@ export const DEFAULTS = {
   pages: { maxOfferChars: 4000, entityAfterRules: 3, rollupAfterRules: 3, unusedAfterDays: 30 },
   // Empty means ~/.vault-bench (lib/bench.mjs).
   bench: { privateDir: '' },
+  catalog: { file: 'catalog/ref.jsonl' },
 };
 // domains holds one setting of its own beside the domains it maps.
 export const DOMAIN_SETTINGS = { suggestAfterProjects: 2 };

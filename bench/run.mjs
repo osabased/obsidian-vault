@@ -13,7 +13,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
 // The name claude gives the plugin loaded with --plugin-dir.
 const INLINE = 'obsidian-vault@inline';
-const ISOLATE = ['--setting-sources', 'project,local', '--disable-slash-commands'];
+// --setting-sources leaves the user's ~/.claude/CLAUDE.md loaded (a probe without the excludes quoted its first heading,
+// 2026-12-09), so it is excluded by path, and auto memory is off; both through --settings, which every arm then shares.
+const isolate = (extra = {}) => ['--setting-sources', 'project,local', '--disable-slash-commands', '--settings', JSON.stringify({
+  claudeMdExcludes: [path.join(os.homedir(), '.claude', 'CLAUDE.md').replaceAll('\\', '/')], autoMemoryEnabled: false, ...extra,
+})];
 // Both arms are asked for the answer alone, so neither says where it came from: graders mustn't tell the arms apart.
 const SUFFIX = 'Answer in under ~200 words or a short snippet. Give only the answer itself, not where it came from or how you found it.';
 const ARMS = ['on', 'raw', 'off'];
@@ -109,7 +113,7 @@ function claude(prompt, { args, marker, env }) {
         const why = Array.isArray(r.errors) && r.errors.length ? r.errors.join('; ') : String(r.result ?? '');
         return reject(new Error(`claude reported an error (${r.subtype ?? 'no subtype'}): ${why.slice(0, 300)}`));
       }
-      resolve({ text: r.text, seconds: (Date.now() - began) / 1000, tokens: r.tokens, cost: r.total_cost_usd ?? 0 });
+      resolve({ text: r.text, seconds: (Date.now() - began) / 1000, tokens: r.tokens, cost: r.total_cost_usd ?? 0, stream: out });
     });
     child.stdin.end(prompt);
   });
@@ -159,10 +163,10 @@ function answerJobs(set, dir, arm, { vault, sources, env = {} } = {}) {
   // one to ask, so it denies any call it would have asked about: the on arm is let read the copy and call the plugin's
   // tools, or it answers from memory like the off arm.
   const armArgs = {
-    on: () => [...ISOLATE, '--plugin-dir', vault, '--settings', JSON.stringify({ pluginConfigs: { [INLINE]: { options: { vault } } } }),
+    on: () => [...isolate({ pluginConfigs: { [INLINE]: { options: { vault } } } }), '--plugin-dir', vault,
       '--add-dir', vault, '--allowedTools', 'mcp__plugin_obsidian-vault_vault__search', 'mcp__plugin_obsidian-vault_vault__status', 'Read', 'Grep', 'Glob'],
-    raw: () => [...ISOLATE, '--add-dir', sources, '--append-system-prompt', sourcesNote(sources), '--allowedTools', 'Read', 'Grep', 'Glob'],
-    off: () => ISOLATE,
+    raw: () => [...isolate(), '--add-dir', sources, '--append-system-prompt', sourcesNote(sources), '--allowedTools', 'Read', 'Grep', 'Glob'],
+    off: () => isolate(),
   };
   if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are ${ARMS.join(', ')}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -181,6 +185,9 @@ function answerJobs(set, dir, arm, { vault, sources, env = {} } = {}) {
         });
         answers[t.id] = res.text;
         writeJson(file, answers);
+        // The stream shows the route an answer took (the lookup, a search, a source read), which the reply alone doesn't.
+        fs.mkdirSync(path.join(dir, 'streams', run), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'streams', run, `${t.id}.jsonl`), res.stream);
         // Read afresh: the other arms' jobs write this file too.
         const usage = readJson(usageFile, {});
         const u = usage[run] ?? { seconds: 0, tokens: 0, cost: 0 };
@@ -338,7 +345,7 @@ function gradeJobs(dir, set) {
   const blind = readJson(path.join(dir, 'blind.json'), null);
   if (!blind) die(`no blind.json; run node tools/bench.mjs blind ${set.name} first`);
   const rules = fs.readFileSync(path.join(HERE, 'grading.md'), 'utf8');
-  const args = [...ISOLATE, '--tools', '', '--strict-mcp-config', '--no-session-persistence'];
+  const args = [...isolate(), '--tools', '', '--strict-mcp-config', '--no-session-persistence'];
   const jobs = [];
   for (let g = 1; g <= graderCount; g++) {
     const file = path.join(dir, `grade_g${g}.jsonl`);

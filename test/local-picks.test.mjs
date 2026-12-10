@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { makeVault, sessionId, userTurn, offerOf, keepAllowed, gitIn, undoAllowed } from './fixture.mjs';
 
 // Picks are local: they record in any project, domain or not, under its root, and back a rule only when the user asks.
@@ -28,7 +27,7 @@ function started(v, cwd = v.project, said) {
 function folder(t, { git = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-local-')).replace(/\\/g, '/');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  if (git) execFileSync('git', ['init', '--quiet'], { cwd: dir });
+  if (git) gitIn(dir)('init', '-q');
   fs.mkdirSync(`${dir}/src/ui`, { recursive: true });
   return dir;
 }

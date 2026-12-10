@@ -174,7 +174,8 @@ export function promptExcerpts(notes, said, { budget = 6000, top = 3, perPage = 
   const byEntry = new Map(entries.map(e => [e.n.key, e]));
   // Pages and sources rank their sections apart, so a source's words can't move which page sections show. Sources pick
   // first, within rawShare of the budget, the best one free of perPage, and the pages fill what they leave. In the replay
-  // below, 0.2 found as many answer-key terms as 0.35 and kept more page text, and 0.5 found one more (2026-12-09).
+  // below, 0.2 found as many answer-key terms as 0.35 and kept more page text, and 0.5 found one more (2026-12-09); see
+  // lookupExcerpts for the share a lookup gives them.
   const fresh = list => rankSections(list, said).filter(s => !seen(sectionMark(s)));
   const isRaw = e => e.label === 'raw file';
   const fromSources = sources && rawShare > 0 ? pickSections(fresh(entries.filter(isRaw)), budget * rawShare, perPage, { lead: top + 1, leadShare: 1 }) : [];
@@ -201,8 +202,12 @@ export function questionsIn(text) {
 // (in a replay of 322 bench lookups, 24000 chars this way showed 0.32 of the answer pages' text against 0.16 capped).
 // The files under raw/refs/ that the pool's pages name come after them, through the index, so the part of a source its
 // page leaves out still answers (with a docs bundle saved there, the answer-key terms the fresh-a search seeds held on
-// tasks no page covers rose from 11 of 23 to 18, and stayed 77 of 77 on covered tasks, 2026-12-09). Empty when no question finds any.
-export function lookupExcerpts(notes, text, { budget = 24000, most = 8, top = 40, perPage = 2, lead = 1, leadShare = 0.5, raw = true, rawShare = 0.2 } = {}) {
+// tasks no page covers rose from 11 of 23 to 18, and stayed 77 of 77 on covered tasks, 2026-12-09). A later question is
+// searched with the first one's words too, since it often names its subject only there ("What check do the docs recommend
+// instead?"). With that and sources at 0.35 of each question's share, against neither at 0.2, the exact-match answer-key
+// items the excerpts held rose from 92 of 102 to 97 on fresh-a's search split and from 20 of 23 to 22 on cross-a's, and the
+// page excerpts held the same 81 and 13 (2026-12-09). Empty when no question finds any.
+export function lookupExcerpts(notes, text, { budget = 24000, most = 8, top = 40, perPage = 2, lead = 1, leadShare = 0.5, raw = true, rawShare = 0.35 } = {}) {
   const pool = eligible(notes);
   if (!pool.length) return [];
   const qs = questionsIn(text).slice(0, most);
@@ -210,7 +215,7 @@ export function lookupExcerpts(notes, text, { budget = 24000, most = 8, top = 40
   const taken = new Set();
   const share = Math.max(1500, Math.floor(budget / qs.length));
   return qs.map(q => {
-    const found = promptExcerpts(pool, q, { budget: share, top, perPage, lead, leadShare, seen: m => taken.has(m), ranker, raw, rawShare });
+    const found = promptExcerpts(pool, q === qs[0] ? q : `${q} ${qs[0]}`, { budget: share, top, perPage, lead, leadShare, seen: m => taken.has(m), ranker, raw, rawShare });
     for (const s of found) taken.add(sectionMark(s));
     return { question: q, found };
   }).filter(x => x.found.length);

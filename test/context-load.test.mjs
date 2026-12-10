@@ -143,3 +143,14 @@ test('the vault\'s tools/list for Claude Code stays within 12,600 characters', a
   const total = sizes.reduce((sum, [, n]) => sum + n, 0);
   assert.ok(total <= 12600, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
 });
+
+test("with a parts catalog, search offers catalog and group, and the vault's tools/list stays within 12,900 characters", async t => {
+  const v = makeVault(t);
+  v.write('catalog/ref.jsonl', `${JSON.stringify({ id: 'a#1', source_file: 'a.rbxm', part_class: 'Beam', name: 'Beam', props: {} })}\n`);
+  v.makeLive();
+  const tools = await toolsListed(v.root, { name: 'claude-code', version: '2.1.309' });
+  const search = tools.find(x => x.name === 'search');
+  assert.ok(search.inputSchema.properties.catalog && search.inputSchema.properties.group);
+  const total = tools.reduce((sum, x) => sum + JSON.stringify(x).length, 0);
+  assert.ok(total <= 12900, `tools/list is ${total} characters`);
+});
