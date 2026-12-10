@@ -23,6 +23,7 @@ import { trackedFacts, contradictions, staleStamps } from './facts.mjs';
 import { transcriptFor, sessionsByName, sessionName, carryRehash, chainRehash } from './sessions.mjs';
 import { undoneMoves } from './changes.mjs';
 import { saidIn, quoteTexts, userPageTexts } from './quotes.mjs';
+import { claimLines, CITES } from './claims.mjs';
 import { loadExtractor } from './extractors.mjs';
 import { CLOSING, kindsThat } from './queue.mjs';
 import {
@@ -539,21 +540,6 @@ const pageShape = () => {
 // One line more or less swings a short page's share, so the share is read only from this many claim lines up.
 const MIN_CLAIM_LINES = 8;
 const CITED_KINDS = ['concept', 'guide', 'synthesis'];
-const NO_CLAIMS = new Set(['rules', 'sources', 'see also', 'related', 'checklist', 'docs read']);
-const CITES = /\[\^[^\]\s]+\]|\[\[[^\]\n]+\]\]|\]\([^)\s]+\)|https?:\/\//;
-// A table row is data, which the size checks send to raw/refs/, so only prose lines with some words count as claims.
-function claimLines(n) {
-  let under = '';
-  const out = [];
-  for (const line of proseBody(n).split(/\r?\n/)) {
-    const t = line.trim();
-    const h = /^#{1,6}[ \t]+(.*)$/.exec(t);
-    if (h) under = h[1].trim().toLowerCase();
-    else if (!NO_CLAIMS.has(under) && !/^(?:\||>|\[\^[^\]\s]+\]:|<!--)/.test(t) && (t.match(/\p{L}/gu)?.length ?? 0) >= 20) out.push(t);
-  }
-  return out;
-}
-
 // A page an agent can't read whole, a section a lookup can't show whole, and claims an agent can't trace. A page over the
 // size limit gets only that warning, since moving its data out changes the rest.
 function lintShape(n, shape, add) {

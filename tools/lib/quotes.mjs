@@ -57,7 +57,7 @@ export const htmlText = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>
   .replace(/&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi, decodeEntity);
 
 // Link text without its target, and words without their emphasis or code marks. An underscore inside a word is kept.
-const markdownText = md => md
+export const markdownText = md => md
   .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
   .replace(/\[\[(?:[^\]|]*\|)?([^\]|]*)\]\]/g, '$1')
   .replace(/[*`]+|~~|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '');
@@ -67,7 +67,10 @@ const markdownText = md => md
 // is quoted either as written or as it reads.
 export function sourceTexts(rel) {
   const text = fileText(vaultPath(...rel.split('/')));
-  if (text === null) return null;
+  return text === null ? null : readings(rel, text);
+}
+
+export function readings(rel, text) {
   if (/\.html?$/i.test(rel)) return [htmlText(text)];
   return /\.(?:md|markdown)$/i.test(rel) ? [text, markdownText(text)] : [text];
 }
