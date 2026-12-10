@@ -58,12 +58,13 @@ export function undoneFrom(key, { said, pick }) {
 
 // The change of this kind to this key the user undid, while every file it wrote still holds what the undo put back: a
 // change no words of the user's back would otherwise come back on the next run that finds the same thing. Given text, only
-// an undone change that wrote that text counts, so a different change to the same page still goes through.
+// an undone change that wrote that text counts, and given null, an undone deletion, so a different change to the same page
+// still goes through.
 export function undoneAsLeft(kind, key, text) {
   const rows = changeRows();
   const undone = undoneIds(rows);
   return rows.findLast(r => undone.has(r.id) && r.kind === kind && r.key === key
-    && (text === undefined || r.files.some(f => f.after !== null && sameBare(f.after, text)))
+    && (text === undefined || r.files.some(f => (text === null ? f.after === null : f.after !== null && sameBare(f.after, text))))
     && r.files.every(f => holds(vaultPath(...f.rel.split('/')), f.before)))?.id ?? null;
 }
 

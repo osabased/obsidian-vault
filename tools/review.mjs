@@ -332,6 +332,19 @@ const addDays = (d, n) => {
   return today(new Date(y, m - 1, day + n));
 };
 
+// The latest deletion drafted for each page, open or dropped, by its path: upkeep runs daily, so it skips a page whose
+// deletion waits for the user or that the user turned down.
+const deletions = once(() => {
+  const rows = queueRows();
+  const decided = new Map(rows.filter(r => r.decides && ['kept', 'dropped'].includes(r.decision)).map(r => [r.decides, r.decision]));
+  const out = new Map();
+  for (const r of rows) {
+    if (r.decides || r.kind !== 'page' || r.fields?.delete !== true || typeof r.fields.page !== 'string' || decided.get(r.id) === 'kept') continue;
+    out.set(r.fields.page, { id: r.id, decision: decided.get(r.id) ?? 'open' });
+  }
+  return out;
+});
+
 // Pages no session outside the vault folder was served or opened in the last unusedAfterDays, with what to do with each.
 // Nothing is listed until usage has been recorded that long, or every page would look unused on the day it starts.
 // A source page counts as used when its source was, and stays while another page links it, since it backs that page.
@@ -361,7 +374,9 @@ const unused = once(() => {
         action = top ? `merge into ${top.key}` : "delete with the user's yes";
       }
       const mine = n.author === 'user' ? "; it is the user's page" : '';
-      return [{ n, line: `- ${n.key} (${n.kind ?? 'page'}, created ${created}): ${action}${mine}` }];
+      const asked = deletions().get(n.rel);
+      const mark = !asked ? '' : asked.decision === 'dropped' ? `; the user dropped its deletion, \`${asked.id}\`` : `; its deletion is queued as \`${asked.id}\``;
+      return [{ n, line: `- ${n.key} (${n.kind ?? 'page'}, created ${created}): ${action}${mine}${mark}` }];
     }).sort((a, b) => cmp(a.n.key, b.n.key)),
   };
 });

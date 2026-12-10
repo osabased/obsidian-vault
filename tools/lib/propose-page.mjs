@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import { vaultPath, writeSettled, appendLog, config, plainText, readPlain, restore, inside } from './vault.mjs';
-import { PAGE_WHERE, parseNote, noteErrors, noteLinks, vaultFile, joinList, loadNotes, rulePath, isOpen, QUOTED } from './rules.mjs';
+import { vaultPath, writeSettled, appendLog, config, plainText, readPlain, restore, inside, removeFile } from './vault.mjs';
+import { PAGE_WHERE, parseNote, noteErrors, noteLinks, vaultFile, joinList, loadNotes, rulePath, isOpen, QUOTED, resolver, linkedKeys } from './rules.mjs';
 import { userNoteGuard, pagePlace, placeProblem, PAGE_KEEPS, pageKept } from './note-guards.mjs';
 import { lintLinks, linkIndex, markdownFiles } from './lint.mjs';
 import { openOffers } from './offers.mjs';
@@ -13,7 +13,7 @@ import { refuse, line } from './input.mjs';
 // file the offer was made against, comes only from a stored offer or a review queue entry, so keep can tell the page
 // changed since, and an entry offered again can tell the page changed since it was made.
 
-const PAGE_FIELDS = ['page', 'text', 'hold', 'asked'];
+const PAGE_FIELDS = ['page', 'text', 'delete', 'hold', 'asked'];
 
 // The fewest removed and added lines that turn a into b, by Myers' diff, with the common head and tail taken off first,
 // since a page change touches few lines of many. Removed lines come before added ones where both fit. Its work grows
@@ -173,9 +173,10 @@ const quotedLines = n => n.body.split(/^## /m).slice(1).filter(s => QUOTED.inclu
 
 // What the change would write, checked as lint checks a page, and the lines the user is shown. queued is the review
 // queue entry the change is offered again from, and base the hash the offer or the entry was made against.
-export function pageChange(p, { sid, domains, vault, kept, queued = null, base: expected = null }) {
+export function pageChange(p, { sid, domains, vault, kept, queued = null, base: expected = null, drafting = false }) {
   const unknown = Object.keys(p).find(k => !PAGE_FIELDS.includes(k));
   if (unknown) refuse(`${unknown} isn't a field of a page change, which takes ${joinList(PAGE_FIELDS, 'and')}.`);
+  if (Object.hasOwn(p, 'delete')) return pageDeletion(p, { domains, vault, kept, queued, expected, drafting });
   const page = line(p, 'page').normalize('NFC');
   if (typeof p.text !== 'string' || !p.text.trim()) refuse("text is missing: give the page's whole new text.");
   // keep compares the lines it is passed after turning every line ending into \n, so the offer holds none but \n.
@@ -216,8 +217,42 @@ export function pageChange(p, { sid, domains, vault, kept, queued = null, base: 
   return { rel, key, domain, file, text: after, base, layout, waits, lines: offerLines(rel, bareBefore, bareAfter, was?.type === 'page' && !isOpen(was) && isOpen(n)) };
 }
 
+// Deleting waits for the user, so a deletion is always an offer, and undo brings the page back from its change row. It
+// is drafted while a page still links it, since a merge drafts the change that takes the link out before it, but written
+// only once no page does, so it leaves no broken link.
+function pageDeletion(p, { domains, vault, kept, queued, expected, drafting }) {
+  if (Object.hasOwn(p, 'text')) refuse('give delete or text, not both: delete takes the page away, text rewrites it.');
+  if (p.delete !== true) refuse('delete must be true.');
+  const page = line(p, 'page').normalize('NFC');
+  const rel = (vaultFile(page) ?? page).normalize('NFC');
+  const file = vaultPath(...rel.split('/'));
+  if (!rel.startsWith('wiki/') ||!fs.existsSync(file)) refuse(`there's no page at ${rel} to delete.`);
+  const notes = loadNotes();
+  const place = pagePlace(rel, { domains, vault, notes: notes.filter(n => n.rel.toLowerCase() !== rel.toLowerCase()) });
+  if (place.why) refuse(place.why);
+  const { text: before } = readPlain(file);
+  const was = parseNote(before, rel);
+  if (was.type !== 'page') refuse(`${rel} is a rule. Retire it with change and key.`);
+  const base = sha256(withoutTldr(before));
+  if (kept && expected !== base) refuse(`${rel} changed since the offer, so it isn't what the user agreed to. Propose the change again.`);
+  if (queued && expected !== base) refuse(`${rel} changed since \`${queued.id}\` was made from it. Drop \`${queued.id}\` and draft the deletion again if it still holds.`);
+  if (!drafting) {
+    const resolve = resolver(notes);
+    const linking = notes.filter(n => n.key !== place.key && linkedKeys(n, resolve).includes(place.key)).map(n => n.key).sort();
+    if (linking.length) refuse(`${joinList(linking, 'and')} ${linking.length > 1 ? 'link' : 'links'} it. Take the link out first, then offer the deletion again.`);
+  }
+  const summary = typeof was.data.summary === 'string' ? was.data.summary.trim() : '';
+  const lines = [`**Delete this page?** ${rel}`, ...(summary ? [`Its summary: ${summary}`] : []), 'Undo brings it back.'];
+  return { rel, key: place.key, domain: place.domain, file, delete: true, text: null, base, waits: true, lines };
+}
+
 // In the page's own line endings and byte order mark, settled so the page reaches sessions at once.
 export function writePage(c, name) {
+  if (c.delete) {
+    removeFile(c.file);
+    appendLog([`deleted page ${c.key} · session ${name}`]);
+    return `Deleted ${c.rel}.`;
+  }
   writeSettled(c.file, restore(c.text, c.layout));
   appendLog([`wrote page ${c.key} · session ${name}`]);
   return `Wrote ${c.rel}.`;
