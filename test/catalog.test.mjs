@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeVault } from './fixture.mjs';
+import { makeVault, sessionId, pageNote } from './fixture.mjs';
 
 const row = (id, source_file, part_class, name, props = {}, extra = {}) => JSON.stringify({
   id, source_file, creator: null, part_group: part_class === 'KeyframeSequence' ? 'animation' : part_class === 'ModuleScript' ? 'code' : 'effect',
@@ -78,4 +78,35 @@ test("the search tool's schema offers catalog and group only where a catalog fil
   const none = schema(makeVault(t));
   assert.equal(none.catalog, undefined);
   assert.equal(none.group, undefined);
+});
+
+const contextOf = out => out?.hookSpecificOutput?.additionalContext ?? '';
+const say = (v, sid, prompt) => contextOf(v.hook('prompt', { session_id: sid, cwd: v.project, prompt, hook_event_name: 'UserPromptSubmit' }));
+
+test('a typed prompt that asks for an effect or animation gets the catalog parts it names, fenced, once a session', t => {
+  const v = withCatalog(t);
+  const sid = sessionId();
+  const first = say(v, sid, 'make me a fire slash vfx for the sword');
+  assert.match(first, /Parts from the user's parts catalog that this request names/);
+  assert.match(first, /<saved-source-[0-9a-f]{8}>\n- Stylized Fire Slash · ParticleEmitter · fancyslash\.rbxl\n {2}id fire#1 · Model\/Stylized Fire Slash\n/);
+  assert.doesNotMatch(say(v, sid, 'now make the fire slash vfx brighter please'), /Stylized Fire Slash/, 'a part shown once stays in context');
+  assert.match(say(v, sessionId(), 'add a walk animation to the rig'), /- Walk · KeyframeSequence · runningwalking\.rbxm/);
+});
+
+test('a prompt that cues no part group, or uses effect in its everyday sense, gets no parts, and catalogParts 0 turns them off', t => {
+  const v = withCatalog(t);
+  for (const prompt of ['fix the fire slash datastore bug', 'will that effect the slash timing at all', 'the side effect of the slash patch'])
+    assert.doesNotMatch(say(v, sessionId(), prompt), /parts catalog/, prompt);
+  const off = makeVault(t, { config: { delivery: { catalogParts: 0 } } });
+  off.write('catalog/ref.jsonl', `${ROWS.join('\n')}\n`);
+  assert.doesNotMatch(say(off, sessionId(), 'make me a fire slash vfx for the sword'), /parts catalog/);
+});
+
+test('a refused lookup carries the catalog parts its questions name after the passages', t => {
+  const v = withCatalog(t);
+  v.write('wiki/glim/code/slashes.md', pageNote({ kind: 'concept', body: ['## Slash timing', 'A slash effect fades over a quarter second.'] }));
+  const out = v.hook('lookup-call', { session_id: sessionId(), cwd: v.project, hook_event_name: 'PreToolUse', tool_name: 'Agent',
+    tool_input: { subagent_type: 'obsidian-vault:vault-lookup', description: 'vault lookup', prompt: 'how long should a fire slash effect take to fade' } });
+  const why = out?.hookSpecificOutput?.permissionDecisionReason ?? '';
+  assert.match(why, /A slash effect fades over a quarter second[\s\S]*Parts from the user's parts catalog[\s\S]*- Stylized Fire Slash · ParticleEmitter/, why);
 });
