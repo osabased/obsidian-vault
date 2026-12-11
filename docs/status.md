@@ -30,6 +30,11 @@ The numbers are in `docs/design-ingest.md` §5, under Measurements. In short:
 - On general knowledge, every arm scores about the same.
 - On task-b, the fresh confirmation set, the vault tied raw sources inside the noise, and both beat no vault.
 - Refusing the lookup agent's call, with the passages in the refusal, beat seeding it, so the refusal is now the default.
+- AGENTS.md was cut from 26.4 KB to 7.8 KB on 2026-12-11. A blind quiz checked the cut: `claude -p` Sonnet sessions in folder copies, 3 runs per arm, graded by Opus against a key.
+  - On 15 questions the cut covers, the cut scored 14.67 against 14.50 for the original, at $0.112 against $0.137 a run.
+  - On 10 held-out questions about facts moved to `reference/`, it scored 9.83 against 9.33. Those runs cost $0.28 against $0.15, because the agent read `reference/` for them.
+  - `test/context-load.test.mjs` holds AGENTS.md under 8 KiB.
+- Format breaks are guarded by `test/shapes.test.mjs` over `test/fixtures/shapes.json`: the shape of each note and row the real vault held, with no user text. Re-run `node test/census.mjs <vault folder>` after the tools start writing a new shape. Rule notes have no shapes yet, since the vault holds none.
 
 ## The efficiency push (started 2026-12-07)
 

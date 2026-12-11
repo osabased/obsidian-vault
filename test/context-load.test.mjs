@@ -37,6 +37,13 @@ test('AGENTS.md fits within Codex\'s 32 KiB project-doc limit as checked out', (
   assert.ok(bytes <= 32 * 1024, `AGENTS.md is ${bytes} bytes; move a section that only some work needs to reference/`);
 });
 
+// Every session in this folder loads AGENTS.md whole. It holds the layout, pointers and decisions; a fact only some work
+// needs goes in reference/, where a blind quiz showed agents find it (2026-12-11, docs/status.md).
+test('AGENTS.md stays within 8 KiB', () => {
+  const bytes = fs.statSync(path.join(ROOT, 'AGENTS.md')).size;
+  assert.ok(bytes <= 8 * 1024, `AGENTS.md is ${bytes} bytes; move what only some work needs to reference/ and point to it`);
+});
+
 test('every section AGENTS.md, reference/, the skills and the tools send a reader to exists', () => {
   const bad = [];
   const check = (from, doc, name) => {
