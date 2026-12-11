@@ -42,7 +42,7 @@ Sessions run the hooks from a copy of `tools/` as of the last commit, `.live/<tr
 git config core.hooksPath .githooks
 ```
 
-`pre-commit` runs the tests, rebuilds the generated files and lints. It commits the generated files only when the notes they are built from are all in the commit, so a commit never names a rule you kept out of git. `post-commit` makes the new copy in `.live/` after each commit, and the other hooks run it after a checkout, merge or rebase.
+`pre-commit` rebuilds the generated files and lints; when the commit changes code, agents, the plugin's manifest or the oxlint rules, it also runs oxlint and the tests the change can reach (`node test/affected.mjs`), refusing the commit where oxlint is missing. It refuses a commit that rewrites, renames or removes a file in `raw/` unless `VAULT_ALLOW_RAW_CHANGES=1` is set. It commits the generated files only when the notes they are built from are all in the commit, so a commit never names a rule you kept out of git. `post-commit` makes the new copy in `.live/` after each commit, and the other hooks run it after a checkout, merge or rebase.
 
 ## Extractors
 
