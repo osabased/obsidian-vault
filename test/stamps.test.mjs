@@ -23,6 +23,7 @@ const INFRA = {
   'versions.mjs': 'version fit, decided at delivery',
 };
 // Per stamp, keyed by its file and its list as written: files it leaves out on purpose, each with why.
+// The file a stamp is in counts as imported too: a helper only it calls shapes what its cache keeps.
 const LEFT_OUT = {
   'rules.mjs frontmatter.mjs,cache.mjs,tldr.mjs,digest.mjs': {
     'rules.mjs': 'the stamp holds the source of parsed(), the only part of rules.mjs the note cache keeps the output of',
@@ -42,6 +43,7 @@ const LEFT_OUT = {
     'cache.mjs': 'builds and stores derived.json and the TL;DRs; derive() in sources.mjs and tldr.mjs decide what they hold',
   },
   'sources.mjs frontmatter.mjs,rules.mjs,cache.mjs': {
+    'sources.mjs': 'the stamp holds the source of read(), the only part of sources.mjs the copy cache keeps the output of',
     'digest.mjs': 'the cached value is a copy\'s frontmatter, which parsedHead() in rules.mjs reads with frontmatter.mjs',
     'tldr.mjs': 'the cached value is a copy\'s frontmatter, which parsedHead() in rules.mjs reads with frontmatter.mjs',
   },
@@ -74,7 +76,7 @@ test('every libStamp() is found, and names files that exist', () => {
 });
 
 test('a stamp names every file its files import, but for infrastructure and the files it leaves out with a reason', () => {
-  const gaps = sites.flatMap(({ key, list }) => [...closure(list)]
+  const gaps = sites.flatMap(({ key, file, list }) => [...closure([...list, file])]
     .filter(f => !list.includes(f) && !INFRA[f] && !LEFT_OUT[key]?.[f])
     .map(f => `${key}: imports ${f}, which it doesn't stamp`));
   assert.deepEqual(gaps, [], 'add each file to its stamp, or to LEFT_OUT or INFRA in this test with the reason');
@@ -84,7 +86,7 @@ test('each file left out with a reason is still imported and still left out', ()
   const keys = new Set(sites.map(s => s.key));
   for (const [key, files] of Object.entries(LEFT_OUT)) {
     assert.ok(keys.has(key), `LEFT_OUT names ${key}, which is no libStamp() call now`);
-    const { list } = sites.find(s => s.key === key);
-    for (const f of Object.keys(files)) assert.ok(closure(list).has(f) && !list.includes(f), `${key}: ${f} needs no entry in LEFT_OUT`);
+    const { list, file } = sites.find(s => s.key === key);
+    for (const f of Object.keys(files)) assert.ok(closure([...list, file]).has(f) && !list.includes(f), `${key}: ${f} needs no entry in LEFT_OUT`);
   }
 });
