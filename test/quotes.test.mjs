@@ -162,6 +162,14 @@ test('a saved web page is read with its entities, without scripts, and with inli
   assert.equal(v.propose(SID, knowledge('raw/refs/post.html', 'var x = 1', { slug: 'script' })).code, 1);
 });
 
+test('a copy refresh saved as HTML under .md is read as its text too', t => {
+  const v = session(t, [userTurn('hi')]);
+  v.write('raw/refs/post.md', withFields({ url: 'https://example.com/post', fetched: '2026-10-01' },
+    '<!doctype html>\n<html><body><p>Don&#8217;t pad the <b>T</b>abs&#x2014;ever</p></body></html>\n'));
+  const r = v.propose(SID, knowledge('raw/refs/post.md', "Don't pad the Tabs—ever"));
+  assert.equal(r.code, 0, r.stderr);
+});
+
 test('a saved web page is read with its Latin-1 and typographic entities', t => {
   const v = session(t, [userTurn('hi')]);
   v.write('raw/refs/menu.html', '<p>The caf&eacute; costs &euro;5 &ndash; na&iuml;ve&trade; &bull; &Agrave; la carte, &frac12; off</p>');

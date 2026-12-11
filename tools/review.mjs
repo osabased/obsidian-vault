@@ -9,14 +9,14 @@ import {
   namesPackage, checkedWithOnly, hasRequires, pastVersions, filled,
 } from './lib/rules.mjs';
 import { lint, tally } from './lib/lint.mjs';
-import { lintRan, lintDone, upkeepDone, errorsSinceLint, tidy, trackedSessions, sessionDomains, sessionName, sessionHits, callerEntry } from './lib/sessions.mjs';
+import { lintRan, lintDone, lintSince, upkeepDone, errorsSinceLint, tidy, trackedSessions, sessionDomains, sessionName, sessionHits, callerEntry } from './lib/sessions.mjs';
 import { recordFound } from './lib/changes.mjs';
 import { currentSession, shortName } from './lib/agents.mjs';
 import { anyReaders, liveRoots, projectVersions, rootOutside } from './lib/versions.mjs';
 import { retirementsAsked } from './lib/queue.mjs';
 import { subjectRows, liveRows, newestFirst, projectName } from './lib/picks.mjs';
 import { UsageError, readInput, refuse, line, lines } from './lib/input.mjs';
-import { refSources, sourceIds, sourceChains, noteCitations, newerCopies, alsoSaved } from './lib/sources.mjs';
+import { refSources, sourceIds, sourceChains, noteCitations, newerCopies, alsoSaved, webTextOf } from './lib/sources.mjs';
 
 // Each section reads these once a run; a read that fails is tried again by the next section, which reports it too.
 const once = f => {
@@ -188,7 +188,11 @@ function unverifiedNotes() {
   const tail = g => `since ${g.since ?? '(no date)'}${g.pages.length ? ` · source page${g.pages.length > 1 ? 's' : ''} ${g.pages.join(', ')}` : ''}`
     + `${g.notes.length ? ` · ${plural(g.notes.length, 'note')}: ${g.notes.join(', ')}` : ''}`;
   return [
-    ...[...bySource].sort(byKey).map(([id, g]) => `- ${id}: newer copy ${chains().chains.get(id).at(-1)} ${tail(g)}`),
+    ...[...bySource].sort(byKey).map(([id, g]) => {
+      const copy = chains().chains.get(id).at(-1);
+      const text = webTextOf(copy);
+      return `- ${id}: newer copy ${copy}${text ? `, as text ${text}` : ''} ${tail(g)}`;
+    }),
     ...(gone.notes.length ? [`- (sources no longer in raw/refs/) ${tail(gone)}`] : []),
   ];
 }
@@ -410,11 +414,25 @@ function unusedPages(max = 20) {
     ...(more > 0 ? [`${more} more: node tools/review.mjs unused lists them all.`] : [])];
 }
 
+// /lint's reading step takes these topics whole, since a contradiction or repeat new since the last run has a changed
+// note in it. Read before runStatus stamps this run.
+function changedTopics() {
+  const since = lintSince();
+  if (!since) return ['- No /lint has run yet: read the whole wiki.'];
+  const by = new Map();
+  for (const n of notes().filter(n => n.saved > since)) {
+    const t = `${n.domain}/${n.topic ?? 'general'}`;
+    by.set(t, [...(by.get(t) ?? []), n.slug]);
+  }
+  return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([t, slugs]) => `- ${t}: ${plural(slugs.length, 'changed note')}: ${clip(slugs.sort().join(', '), 200)}`);
+}
+
 const status = () => [
   lintLine(), '', 'Hook health', ...hookHealth(),
   ...section('Listed topics no rule has yet', emptyTopics),
   ...section('Rules corrected again in later sessions', correctedAgain),
   ...section('Rules no session was shown', neverShown),
+  ...section('Topics with notes changed since the last /lint', changedTopics),
   ...section('Rules on one topic whose globs overlap', globPairs),
   ...section('Knowledge rules a newer source on their topic may override', newerSources),
   ...section('Notes a changed source has left unverified', unverifiedNotes),

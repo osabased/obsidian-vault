@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { vaultPath } from './vault.mjs';
 import { escapeRegExp, isUserPage, parseNote, userWords } from './rules.mjs';
+import { parse } from './frontmatter.mjs';
 import { fileText, derivedText, hashFile, isAnchor } from './sources.mjs';
 import { typedFor } from './agents.mjs';
 
@@ -56,6 +57,21 @@ function decodeEntity(m, name) {
 export const htmlText = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(INLINE_TAGS, '').replace(/<[^>]*>/g, ' ')
   .replace(/&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi, decodeEntity);
 
+// A page saved as HTML is read as its visible text, its headings kept as markdown headings and its blocks as lines, so it
+// splits into sections as a markdown source does. The head and anything before the body go.
+export const isHtml = text => /^\s*<(?:!doctype html|html)[\s>]/i.test(text);
+export const htmlBody = html => htmlText(html.replace(/^[\s\S]*?<body\b[^>]*>/i, '')
+  .replace(/<h([1-6])\b[^>]*>/gi, (_, n) => `\n\n${'#'.repeat(Number(n))} `).replace(/<\/h[1-6]\s*>/gi, '\n\n')
+  .replace(/<(?:p|div|li|br|tr|section|article|blockquote|pre)\b[^>]*>/gi, '\n'))
+  .split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).filter((l, i, a) => l || (a[i - 1] ?? '') !== '').join('\n').trim();
+
+// The markup of a saved web page: an .html file's text, or a body that is a page, as refresh saves a fetched page under .md.
+// Null for any other file.
+export function pageHtml(rel, body) {
+  if (/\.html?$/i.test(rel)) return body;
+  return /\.(?:md|markdown)$/i.test(rel) && isHtml(body) ? body : null;
+}
+
 // Link text without its target, and words without their emphasis or code marks. An underscore inside a word is kept.
 export const markdownText = md => md
   .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -72,7 +88,8 @@ export function sourceTexts(rel) {
 
 export function readings(rel, text) {
   if (/\.html?$/i.test(rel)) return [htmlText(text)];
-  return /\.(?:md|markdown)$/i.test(rel) ? [text, markdownText(text)] : [text];
+  if (!/\.(?:md|markdown)$/i.test(rel)) return [text];
+  return [text, pageHtml(rel, parse(text).body) === null ? markdownText(text) : htmlText(text)];
 }
 
 // The image types a quote may meet, wider than the sheets pick.mjs takes, so a .gif quote is told it is an image rather

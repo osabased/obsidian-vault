@@ -63,3 +63,17 @@ test("review status's hook health counts only the errors since /lint last ran, a
   assert.deepEqual(health(), ['Hook health', `1 hook error in ${v.at('.state', 'errors.log').replace(/\\/g, '/')} since /lint last ran`, '  newest: 2026-10-01T10:00:00.000Z vault mcp: pick.mjs --schema prompt failed: Cannot find module']);
   assert.deepEqual(health(), ['Hook health', 'No hook errors since /lint last ran.']);
 });
+
+test("status lists the topics with a note saved since the last /lint, for step 4 to read whole", t => {
+  const v = makeVault(t, { config: { lint: { upkeep: false } } });
+  const topics = out => out.split('\n\n').find(s => s.startsWith('Topics with notes changed since the last /lint')) ?? '';
+  note(v, 1, ago(30 * DAY));
+  assert.match(topics(v.run('review.mjs', ['status']).stdout), /No \/lint has run yet: read the whole wiki/);
+
+  stamp(v, ago(20 * DAY));
+  v.write('wiki/glim/art/r9.md', ruleNote({ topic: 'art', doLine: 'Do art.', because: 'It reads better.' }), { saved: ago(40 * DAY) });
+  note(v, 2, ago(3600e3));
+  const listed = topics(v.run('review.mjs', ['status']).stdout);
+  assert.match(listed, /- glim\/code: 1 changed note: r2/);
+  assert.doesNotMatch(listed, /glim\/art/);
+});

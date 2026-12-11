@@ -184,7 +184,7 @@ test('lint errors on each extractor that can not run, and extract refuses to run
     "extractors names missing, and tools/ext/extractors/missing.mjs doesn't exist",
     'extractors: "Bad Name" must name an extension in lowercase letters, digits, - or _',
     'extractors: noextract: tools/ext/extractors/noextract.mjs exports no extract function',
-    'extractors: tools/ext/extractors/kinds.mjs must export kinds, a non-empty list of pdf, video, audio, image or catalog',
+    'extractors: tools/ext/extractors/kinds.mjs must export kinds, a non-empty list of pdf, video, audio, image, catalog or web',
     'extractors: tools/ext/extractors/exts.mjs must export extensions, a list of lowercase file extensions each with its dot, such as .pdf',
     'extractors: tools/ext/extractors/unversioned.mjs must export version, a non-empty string',
   ];
@@ -343,4 +343,19 @@ test('the pdftotext extractor writes one anchored part per page', { skip: !hasPd
   const text = v.read(`derived/${hashOf(v, 'raw/refs/deck.pdf')}.md`);
   assert.match(text, /^kind: pdf\nextractor: pdftotext\n/m);
   assert.match(text, /\[p\. 1\]\nFirst page words\n\[p\. 2\]\nSecond page words\n$/);
+});
+
+test('a page saved as HTML gets its text as it reads, once, and lint finds nothing in it', async t => {
+  const v = archive(t);
+  const rel = 'raw/refs/post.md';
+  v.write(rel, '---\nurl: https://example.com/post\nfetched: 2026-10-01\n---\n<!doctype html>\n<html><head><title>T</title>'
+    + '<script>var x = 1;</script></head><body><h2>Padding</h2><p>Don&#8217;t pad the <b>T</b>abs.</p><p>[p. 3] is a page</p></body></html>\n');
+  const out = `derived/${hashOf(v, rel)}.md`;
+  let r = extract(v, rel);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), `wrote ${rel}: ${out} (html 1, 1 part)`);
+  assert.equal(v.read(out), `---\nkind: web\nextractor: html\nextractor_version: '1'\nsource: ${rel}\n---\n## Padding\n\nDon’t pad the Tabs.\n\\[p. 3] is a page\n`);
+  r = extract(v, rel);
+  assert.equal(r.stdout.trim(), `unchanged ${rel}: ${out}`);
+  assert.deepEqual((await found(v)).filter(f => f.file === out), []);
 });

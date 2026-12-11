@@ -402,15 +402,19 @@ export function claimUpkeep() {
   });
 }
 
+// When /lint or upkeep last ran or finished, whichever is later, or 0 before either: a note saved after it is new to the
+// next run.
+export const lintSince = () => { const { at, done, upkeep } = lastLint(); return Math.max(...[at, done, upkeep].map(t => Date.parse(t) || 0)); };
+
 // Counts every note in the vault, whichever domains the session walks, since /lint or upkeep last ran, whichever is later.
 // upkeepDays is set only when upkeep ran after /lint.
 export function sinceLint(times = noteTimes()) {
-  const { at, done, upkeep } = lastLint();
+  const { at, upkeep } = lastLint();
   const ran = Date.parse(at) || 0;
   const kept = Date.parse(upkeep) || 0;
   const daysAgo = t => Math.floor((Date.now() - t) / DAY);
   const last = Math.max(ran, kept);
-  const since = Math.max(last, Date.parse(done) || 0);
+  const since = lintSince();
   return {
     days: last ? daysAgo(last) : null, changed: last ? times.filter(m => m > since).length : times.length,
     lintDays: ran ? daysAgo(ran) : null, upkeepDays: kept > ran ? daysAgo(kept) : null,

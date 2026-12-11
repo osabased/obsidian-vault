@@ -443,3 +443,12 @@ test("a page deleted while the build runs is passed over, and logs nothing", asy
   assert.deepEqual(refreshTldrs(notes), { pages: ['wiki/glim/code/saving.md'], waiting: [] });
   assert.equal(v.exists('.state/errors.log'), false);
 });
+
+test("lint warns on a TL;DR marker the build can't read as a block, and not on one in code", async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/broken.md', page({ kind: 'concept', body: ['# Saving', '', START, '> [!tldr] TL;DR', 'A line the block lost its > on.', END, '', ...MISTAKES] }));
+  v.write('wiki/glim/code/quoted.md', page({ kind: 'concept', body: ['# Markers', '', '```', START, END, '```', '', ...MISTAKES] }));
+  v.run('build.mjs');
+  const found = await lintFound(v, /TL;DR marker/);
+  assert.deepEqual(found.map(f => f.file), ['wiki/glim/code/broken.md']);
+});

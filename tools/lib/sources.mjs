@@ -10,7 +10,7 @@ import {
   isSourcePage, undelivered, resolver, cmp, isMap, joinList, clip, isRetired, sourceItem,
 } from './rules.mjs';
 
-export const KINDS = ['pdf', 'video', 'audio', 'image', 'catalog'];
+export const KINDS = ['pdf', 'video', 'audio', 'image', 'catalog', 'web'];
 export const LOCATORS = 'Use #page=3, #t=00:12:31 or #L10-L20';
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -151,6 +151,13 @@ export function anchorsIn(text) {
 }
 
 export const derivedText = hash => parsedFile(`derived/${hash}.md`);
+
+// The text version extraction wrote of a web page saved as HTML, as a path, or null when it has none.
+export function webTextOf(rel) {
+  let hash;
+  try { hash = hashFile(rel); } catch { return null; }
+  return derivedText(hash)?.data.kind === 'web' ? `derived/${hash}.md` : null;
+}
 
 export function derivedAnchors(hash) {
   const parsed = derivedText(hash);

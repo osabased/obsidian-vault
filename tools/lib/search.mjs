@@ -1,7 +1,7 @@
 import { vaultPath, filesIn } from './vault.mjs';
 import { loadNotes, undelivered, isRetired, kindLabel, normTopic, clip, cmp, PAGE_KINDS, footnotes, labelText, validLabel, uncommented } from './rules.mjs';
 import { parse } from './frontmatter.mjs';
-import { quoteTexts, sourceTexts, IMAGES, htmlText } from './quotes.mjs';
+import { quoteTexts, sourceTexts, IMAGES, isHtml, htmlBody } from './quotes.mjs';
 import { cachedHashes, fileText } from './sources.mjs';
 import { shownBody } from './tldr.mjs';
 import { indexRanker } from './index.mjs';
@@ -102,13 +102,6 @@ const noteDoc = n => {
 export const isRawSource = rel => rel.startsWith('raw/refs/') && !rel.split('/').slice(2, -1).some(d => d.endsWith('_files')) && !IMAGES.test(rel);
 export const rawRels = () => filesIn(vaultPath('raw', 'refs')).map(f => `raw/refs/${f}`).filter(isRawSource);
 
-// A page saved as HTML is read as its visible text, its headings kept as markdown headings and its blocks as lines, so it
-// splits into sections as a markdown source does. The head and anything before the body go.
-const isHtml = text => /^\s*<(?:!doctype html|html)[\s>]/i.test(text);
-const htmlBody = html => htmlText(html.replace(/^[\s\S]*?<body\b[^>]*>/i, '')
-  .replace(/<h([1-6])\b[^>]*>/gi, (_, n) => `\n\n${'#'.repeat(Number(n))} `).replace(/<\/h[1-6]\s*>/gi, '\n\n')
-  .replace(/<(?:p|div|li|br|tr|section|article|blockquote|pre)\b[^>]*>/gi, '\n'))
-  .split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).filter((l, i, a) => l || (a[i - 1] ?? '') !== '').join('\n').trim();
 
 // A source file as search reads it, or null when it has no text: texts is sourceTexts' answer, read again when undefined,
 // and hashOf gives a binary's hash, for its derived text. replaces names the copy it supersedes.

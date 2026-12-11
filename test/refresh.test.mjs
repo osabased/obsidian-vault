@@ -291,8 +291,13 @@ test('a web page served again with only its markup changed is unchanged, and one
   const changed = page('1795763394', 'a6101f814882db5c', 'drop');
   server.set('/sbd', { body: changed });
   r = await refresh(v);
-  assert.ok(lines(r).includes(`changed ${url}: raw/refs/sbd.${sha256(changed).slice(0, 8)}.md`), r.stdout);
+  const copy = `raw/refs/sbd.${sha256(changed).slice(0, 8)}.md`;
+  const text = `derived/${sha256(fs.readFileSync(v.at(...copy.split('/'))))}.md`;
+  assert.ok(lines(r).includes(`changed ${url}: ${copy}, as text ${text}`), r.stdout);
+  assert.match(v.read(text), /\nsource: raw\/refs\/sbd\.[0-9a-f]{8}\.md\n---\nAssume variability; drop options\.\n$/);
+  assert.deepEqual(fs.readdirSync(v.at('derived')), [path.posix.basename(text)], 'an unchanged page got a text version');
   assert.deepEqual(derived(v).unverified['glim/sbd-fact'].sources, [url]);
+  assert.match(v.run('review.mjs', ['status']).stdout, new RegExp(`newer copy ${copy.replace(/\./g, '\\.')}, as text ${text}`));
 });
 
 test('a block of text two pages of a site share does not count as a change, and one only the page holds does', async t => {
@@ -313,7 +318,7 @@ test('a block of text two pages of a site share does not count as a change, and 
   const changed = page('Engine 5 ships', 'twice');
   server.set('/a', { body: changed });
   r = await refresh(v);
-  assert.ok(lines(r).includes(`changed ${a}: raw/refs/a.${sha256(changed).slice(0, 8)}.md`), r.stdout);
+  assert.ok(lines(r).some(l => l.startsWith(`changed ${a}: raw/refs/a.${sha256(changed).slice(0, 8)}.md, as text derived/`)), r.stdout);
 });
 
 test('a news list two pages of a site share that reshuffles labels it repeats does not count as a change', async t => {
@@ -425,7 +430,7 @@ test('values that swap places or blocks that change order count as a change', as
 });
 
 test('a news item only one page shows still counts as a change when no other page of the site was fetched', async t => {
-  const page = news => `<!doctype html>\n<html><body><p>Hold the button down to charge.</p><aside><a href="/n">${news}</a></aside></body></html>\n`;
+  const page = news => `<!doctype html>\n<html><body><p>Hold the button down to charge.</p><div><a href="/n">${news}</a></div></body></html>\n`;
   const server = await serve(t, { '/a': { body: page('Engine 5 ships') }, '/b': { status: 500 } });
   const v = makeVault(t);
   const [a, b] = [server.url('/a'), server.url('/b')];
@@ -620,4 +625,24 @@ test("a check takes the latest copy's frontmatter from the file as it is now, no
   v.write('raw/refs/a.md', copy('f'.repeat(40)), { saved: old });
   const r = await refresh(v);
   assert.ok(lines(r).includes(`failed ${repo.dir} docs/a.md: commit ${'f'.repeat(40)} isn't in ${repo.dir}`), r.stdout);
+});
+
+test("a change only in a page's asides, navs, headers or footers is unchanged, with no other page of its site to share it", async t => {
+  const page = deal => `<!doctype html>\n<html><body><header>Shop ${deal}</header><article><p>Hold the button down to charge.</p><aside><nav>${deal}</nav><p>${deal} off</p></aside></article><footer>${deal}</footer></body></html>\n`;
+  const server = await serve(t, { '/a': { body: page('$91') } });
+  const v = makeVault(t);
+  const url = server.url('/a');
+  saved(v, 'raw/refs/a.md', { url, fetched: '2026-10-01', sha256: sha256(page('$107')) }, page('$107'));
+  const r = await refresh(v);
+  assert.ok(lines(r).includes(`unchanged ${url} (same text)`), r.stdout);
+});
+
+test('a page whose nav never closes compares all of its text, so a change after the nav still counts', async t => {
+  const page = text => `<!doctype html>\n<html><body><nav><a href="/">Home</a><p>${text}</p></body></html>\n`;
+  const server = await serve(t, { '/a': { body: page('Hold the button down to charge.') } });
+  const v = makeVault(t);
+  const url = server.url('/a');
+  saved(v, 'raw/refs/a.md', { url, fetched: '2026-10-01', sha256: sha256(page('Tap to charge.')) }, page('Tap to charge.'));
+  const r = await refresh(v);
+  assert.ok(lines(r).some(l => l.startsWith(`changed ${url}: `)), r.stdout);
 });

@@ -3,7 +3,8 @@ import path from 'node:path';
 import { config, vaultPath, writeText, today, plural, toPosix, shortHash, removeDir } from './lib/vault.mjs';
 import { isUrl, normUrl, cmp, readDerived, parsedFile } from './lib/rules.mjs';
 import { yamlQuote } from './lib/frontmatter.mjs';
-import { sourceChains, copyStem, sourceProblems, sha256 } from './lib/sources.mjs';
+import { sourceChains, copyStem, sourceProblems, sha256, webTextOf } from './lib/sources.mjs';
+import { extractOne } from './lib/extract.mjs';
 import { clone, hasOrigin, fetchOrigin, hasCommit, remoteHead, lastChange, sizeAt, showAt } from './lib/git.mjs';
 import { build } from './lib/build.mjs';
 import { htmlText } from './lib/quotes.mjs';
@@ -92,31 +93,34 @@ const blocksOf = html => maskTimes(htmlText(noScripts(html).replace(BLOCK_TAGS, 
   .split('\n').map(b => b.replace(/\s+/g, ' ').trim()).filter(Boolean);
 const wordCount = text => (isHtml(text) ? htmlText(noScripts(text)) : text).split(/\s+/).filter(Boolean).length;
 
-// Sites nest a nav in a nav, so the chrome is cut by depth, not up to its first closing tag.
+// A page's asides, navs, headers and footers: a store widget, a news list or a menu, never what a note cites. Sites nest
+// a nav in a nav, so the chrome is cut by depth, not up to its first closing tag, and a page whose tags don't close is
+// kept whole, since cutting from an unclosed tag would hide the rest of the page.
 const withoutChrome = html => {
   let out = '', from = 0, depth = 0;
   for (const m of html.matchAll(/<(\/?)(?:aside|nav|header|footer)\b[^>]*>/gi)) {
     if (!m[1]) { if (!depth++) out += html.slice(from, m.index) + ' '; }
     else if (depth && !--depth) from = m.index + m[0].length;
   }
-  return depth ? out : out + html.slice(from);
+  return depth ? html : out + html.slice(from);
 };
-// The blocks of a page's <article>, less the asides, navs, headers and footers inside it: the text a note cites, where a
-// site marks it. Not <main>: gamedeveloper.com's wraps the whole page, news lists in plain divs included.
+const pageBlocks = html => blocksOf(withoutChrome(noScripts(html)));
+// The blocks of a page's <article>, less its chrome: the text a note cites, where a site marks it. Not <main>: gamedeveloper.com's wraps the whole page, news lists in plain divs included.
 const articleBlocks = html => {
   const bare = withoutChrome(noScripts(html));
   return new Set([...bare.matchAll(/<article\b[^>]*>([\s\S]*)<\/article\s*>/gi)].flatMap(m => blocksOf(m[1])));
 };
 
-// A news list or footer that pages of one site share changes on every page at once, and isn't what a note cites, so a
-// page whose every change another page of its site also made this run reads the same. A change is a whole run of
+// A change in a page's chrome isn't a change. A news list in a plain div that pages of one site share changes on every
+// page at once, and isn't what a note cites either, so a page whose every change another page of its site also made this
+// run reads the same. A change is a whole run of
 // blocks a line diff removes and adds, not a block's text, so values that swap places are a change, and a word another
 // page already held, added to this page alone, still counts. Past MAX_EDITS blocks the diff stops, and the change is
 // everything between the blocks both versions start and end with. A change wholly inside the page's article is its own
 // even when another page made the same one: the page reads as changed, and its other changes still count for the site.
 const MAX_EDITS = 400;
 function blockChanges(before, after) {
-  const [a, b] = [blocksOf(before), blocksOf(after)];
+  const [a, b] = [pageBlocks(before), pageBlocks(after)];
   const [inBefore, inAfter] = [articleBlocks(before), articleBlocks(after)];
   const own = run => run['-'].every(x => inBefore.has(x)) && run['+'].every(x => inAfter.has(x));
   const ops = lineOps(a, b, MAX_EDITS);
@@ -362,6 +366,15 @@ async function main() {
     },
   });
   const after = readDerived() ?? {};
+  // An agent reads a changed page through its text version: a page saved as HTML is mostly markup.
+  const texts = new Map();
+  for (const { copy } of results.values()) {
+    if (!copy?.rel) continue;
+    let line;
+    try { line = await extractOne(copy.rel, [], false, new Map()); } catch (e) { line = `failed ${copy.rel}: ${e.message}`; }
+    if (line.startsWith('failed ')) texts.set(copy.rel, `, no text version: ${line.split('\n')[0].slice(`failed ${copy.rel}: `.length)}`);
+    else if (!line.startsWith('skipped ')) texts.set(copy.rel, `, as text ${webTextOf(copy.rel)}`);
+  }
   const tally = { unchanged: 0, changed: 0, baseline: 0, failed: 0 };
   const lines = ids.map(id => {
     const r = results.get(id);
@@ -369,7 +382,7 @@ async function main() {
     if (r.result === 'failed') return `failed ${id}: ${r.why}`;
     if (!r.copy) return `unchanged ${id}${r.note ?? ''}`;
     const shown = chains.files.get(r.copy.after).manifest ? r.copy.rel.slice(id.length + 1) : r.copy.rel;
-    return `${r.result} ${id}: ${shown}${r.detail ?? ''}`;
+    return `${r.result} ${id}: ${shown}${r.detail ?? ''}${texts.get(r.copy.rel) ?? ''}`;
   });
   const unverified = Object.keys(after.unverified ?? {}).length;
   console.log([

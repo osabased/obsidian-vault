@@ -10,8 +10,10 @@ import {
   vaultFile, loadNotes, noteErrors, ruleText, ruleTextParts, liveRules, knownDomain, alwaysSize, isUrl, validDay, validLabel, normTopic, topicError, topicNotes, rawFile, toKey, resolver, linksUnder, noteLinks, byTopic, isTopicPage, isSourcePage, PAGE_KINDS, joinList,
   hasSection, sectionLines, footnotes, youSaid, linkedKeys, clip, citedSources, evidenceQuotes, keyOf, noteFolder, notePlace, KEBAB, linkTo, maxChars, bundleOf, locate,
   filled, isMap, sourceItem, escapeRegExp, authoredByUser, rebase, diskRel, parseNote, isUserPage, parsedFile, notTextError, manifestNames, isRetired, packageId, editBody, relink, comparedKeys, PACKAGE_SHAPE, notesByKey,
-  proseBody, headingsOf,
+  proseBody, headingsOf, unfenced,
 } from './rules.mjs';
+import { HTML_EXTRACTOR } from './extract.mjs';
+import { withoutTldr, START as TLDR_START, END as TLDR_END } from './tldr.mjs';
 import { hasFormat, reachOf, compileFor } from './compile.mjs';
 import { setField } from './frontmatter.mjs';
 import { routesOf } from './reach.mjs';
@@ -151,6 +153,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
   lintSourcePages(notes, chains, add);
   lintFacts(notes, add);
   lintOrphans(notes, resolve, add);
+  lintTldrMarkers(notes, add);
   lintDuplicates(notes.filter(n => n.type === 'page'), shape.duplicateShare, add);
   lintPicks(add);
   lintPackages(notes, resolve, add);
@@ -520,6 +523,17 @@ function lintOrphans(notes, resolve, add) {
   }
 }
 
+// A marker line left once the build's blocks are taken out belongs to a block it can't read, such as one whose lines
+// lost their >, so it stays in the page and the build places a second block beside it.
+function lintTldrMarkers(notes, add) {
+  for (const n of notes) {
+    if (n.type !== 'page' || !n.body.includes('<!-- tldr:')) continue;
+    if (unfenced(withoutTldr(n.body)).split(/\r?\n/).some(l => l === TLDR_START || l === TLDR_END)) {
+      add('warn', n.rel, "a TL;DR marker the build can't read as a block. Delete the old block's lines; the next build writes it again");
+    }
+  }
+}
+
 // The defaults sit at the edge of this vault's pages on 2026-12-09 (505 pages, before the texture pages became digests):
 // the 37 over 40,000 characters were all tables of VFX data, against 12,162 at the 90th percentile; a section runs to
 // the next heading of any level, as a lookup cuts it (sectionsOf in excerpts.mjs), and was 2,344 at the 95th percentile
@@ -795,7 +809,7 @@ function lintDerived(add, hashOf, versions) {
 function lintExtractors(add) {
   const { merged: { extractors }, fileOf } = configView();
   const file = fileOf('extractors');
-  const versions = new Map();
+  const versions = new Map([[HTML_EXTRACTOR.name, HTML_EXTRACTOR.mod.version]]);
   if (extractors === undefined) return versions;
   if (!Array.isArray(extractors)) {
     add('error', file, 'extractors must be a list of extractor extension names');
