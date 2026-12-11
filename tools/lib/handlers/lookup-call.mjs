@@ -6,9 +6,9 @@ import { sessionView } from '../reach.mjs';
 import { warmIndex } from '../index.mjs';
 
 // A call to the lookup agent costs a subagent's whole run, about 50k tokens on the bench, to fetch passages a ranker can
-// fetch for nothing. So the passages that best match each of its questions are written into the agent's prompt, and it
-// answers from them; with lookupSeed off the call is refused with them as the reason, which the main agent reads in its
-// place. When no question finds a passage the agent runs as asked, since search would find none either.
+// fetch for nothing. So the call is refused with the passages that best match each of its questions as the reason, which
+// the main agent reads in its place; with lookupSeed on they are written into the agent's prompt instead, and it answers
+// from them. The refusal is the default: on task-b's graded A/B (reference/delivery.md) its answers scored higher. When no question finds a passage the agent runs as asked, since search would find none either.
 // A call the session repeats word for word after a refusal runs the agent, so a refusal can't loop.
 // The budget counts the passages' text; headings and the questions' lines can take the reason up to a third past it.
 // A question's passages, each page named once with its key and label above its first section, and each section after

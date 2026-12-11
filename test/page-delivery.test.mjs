@@ -231,6 +231,9 @@ const lookup = (v, prompt, { type = 'obsidian-vault:vault-lookup', tool = 'Agent
 }, { env });
 
 const denying = { config: { delivery: { lookupSeed: false } } };
+const seeding = { config: { delivery: { lookupSeed: true } } };
+// A lookup's passages, written into the agent's prompt with lookupSeed on or into the refusal's reason with it off.
+const passages = out => out?.hookSpecificOutput?.updatedInput?.prompt ?? out?.hookSpecificOutput?.permissionDecisionReason ?? '';
 
 test('with lookupSeed off, a call to the lookup agent is refused with the passages that best match each of its questions', t => {
   const v = makeVault(t, denying);
@@ -289,7 +292,7 @@ test('the passages of a lookup show its best page in depth and at most two secti
   v.write('wiki/glim/code/zq-rotate.md', pushed({ body: ['## Rotate one', 'Widget rotation turns the frame.', '## Rotate two', 'Widget rotation spins the frame.', '## Rotate three', 'Widget rotation flips the frame.'] }));
   v.write('wiki/glim/code/zq-turn.md', pushed({ body: ['## Turn one', 'A widget frame can turn.', '## Turn two', 'A widget frame turns slowly.', '## Turn three', 'A widget frame turns back.'] }));
   v.write('wiki/glim/code/zq-spin.md', pushed({ body: ['## Spin', 'Rotation of a widget frame is clamped.'] }));
-  const why = lookup(v, 'how does widget rotation turn the frame?')?.hookSpecificOutput?.updatedInput?.prompt ?? '';
+  const why = passages(lookup(v, 'how does widget rotation turn the frame?'));
   assert.equal(why.match(/### zq rotate/g)?.length, 1, 'a page is named once');
   assert.equal(why.match(/#### Rotate/g)?.length, 3, why);
   assert.equal(why.match(/#### Turn/g)?.length, 2, why);
@@ -299,7 +302,7 @@ test('the passages of a lookup show its best page in depth and at most two secti
 const INDEXED = { VAULT_INDEX: '1' };
 const indexed = (v, prompt) => {
   v.run('index-watch.mjs', ['--build'], { env: INDEXED });
-  return lookup(v, prompt, { env: INDEXED })?.hookSpecificOutput?.updatedInput?.prompt ?? '';
+  return passages(lookup(v, prompt, { env: INDEXED }));
 };
 
 const saved = (title, text) => ['---', `url: https://example.com/${title}`, 'fetched: 2026-01-01', '---', '', `## ${title}`, text].join('\n');
@@ -316,7 +319,7 @@ test("with the index built, a lookup's passages draw on the sources saved under 
   v.write('raw/refs/zq-unread.md', saved('Unread', 'The frobnicate flag is unread.'));
   v.write('raw/refs/zq-manual.md', ['---', 'url: https://example.com/zq', 'fetched: 2026-01-01', '---', '', '## Frobnicate', 'The frobnicate flag was zq 1.'].join('\n'));
   v.write('raw/refs/zq-manual.0a1b2c3d.md', ['---', 'url: https://example.com/zq', 'fetched: 2026-02-01', "replaces: 'raw/refs/zq-manual.md'", '---', '', '## Frobnicate', 'The frobnicate flag doubles the frame rate.'].join('\n'));
-  assert.doesNotMatch(lookup(v, 'what does the frobnicate flag do?')?.hookSpecificOutput?.updatedInput?.prompt ?? '', /raw file/, 'sources come only through the index');
+  assert.doesNotMatch(passages(lookup(v, 'what does the frobnicate flag do?')), /raw file/, 'sources come only through the index');
   const prompt = indexed(v, 'what does the frobnicate flag do?');
   assert.match(prompt, /### zq manual \(raw\/refs\/zq-manual\.0a1b2c3d\.md, raw file\)/, prompt);
   assert.match(prompt, /doubles the frame rate/);
@@ -431,8 +434,8 @@ test("a source saved as an HTML page reaches a lookup as its visible text, split
   assert.doesNotMatch(prompt, /<(?!\/?saved-source-[0-9a-f]+>)\w|var frobnicate/);
 });
 
-test('a call to the lookup agent runs it with the passages that best match each question written into its prompt', t => {
-  const v = makeVault(t);
+test('with lookupSeed on, a call to the lookup agent runs it with the passages that best match each question written into its prompt', t => {
+  const v = makeVault(t, seeding);
   v.write('wiki/glim/code/zq-types.md', pushed({ body: ['## Strict mode', 'Strict mode rejects an implicit any; turn it on with the zq strict flag.'] }));
   const out = lookup(v, '1. How does strict mode treat an implicit any?')?.hookSpecificOutput;
   assert.equal(out?.permissionDecision, 'allow');
@@ -446,7 +449,7 @@ test('a call to the lookup agent runs it with the passages that best match each 
 test('lookup passages show links as their labels, drop link citations and a title heading, and leave out sections that only link onward', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/zq-types.md', pushed({ body: ['# Zq Types', '## Strict mode', 'Strict mode rejects an implicit any ([[glim/zq-src]], [[glim/zq-src2]]); see [[glim/zq-flags|the strict flag]] and [[glim/zq-net]].', '## See also', '- [[glim/zq-strict-any|Strict mode and implicit any]]'] }));
-  const prompt = lookup(v, '1. How does strict mode treat an implicit any?')?.hookSpecificOutput?.updatedInput?.prompt ?? '';
+  const prompt = passages(lookup(v, '1. How does strict mode treat an implicit any?'));
   assert.match(prompt, /### zq types \(glim\/zq-types, concept page\)\n#### Strict mode\nStrict mode rejects an implicit any; see the strict flag and glim\/zq-net\./);
   assert.doesNotMatch(prompt, /See also|Zq Types|\[\[/);
 });

@@ -18,7 +18,7 @@ export const vaultPath = (...xs) => path.join(ROOT, ...xs);
 export const toolsPath = (...xs) => path.join(import.meta.dirname, '..', ...xs);
 
 export const DEFAULTS = {
-  delivery: { maxRulesPerEdit: 3, maxRuleChars: 300, maxKnowledgeRuleChars: 600, maxBlockChars: 1200, maxPromptExcerpts: 3, maxPages: 3, promptExcerpts: 0, lookupExcerpts: 24000, lookupSeed: true, maxContextChars: 8000, activeMaxLines: 60, activeMaxBytes: 4096, settleSeconds: 60, tidyMaxMarkers: 2000 },
+  delivery: { maxRulesPerEdit: 3, maxRuleChars: 300, maxKnowledgeRuleChars: 600, maxBlockChars: 1200, maxPromptExcerpts: 3, maxPages: 3, promptExcerpts: 0, lookupExcerpts: 24000, lookupSeed: false, maxContextChars: 8000, activeMaxLines: 60, activeMaxBytes: 4096, settleSeconds: 60, tidyMaxMarkers: 2000 },
   knowledge: { staleAfterDays: 180, checkAfterDays: 14, movedOn: 'major' },
   refresh: { timeoutSeconds: 20, maxBytes: 5_000_000 },
   docSets: { manifests: ['llms.txt'] },
