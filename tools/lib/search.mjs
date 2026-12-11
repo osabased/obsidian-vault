@@ -2,7 +2,7 @@ import { vaultPath, filesIn } from './vault.mjs';
 import { loadNotes, undelivered, isRetired, kindLabel, normTopic, clip, cmp, PAGE_KINDS, footnotes, labelText, validLabel, uncommented } from './rules.mjs';
 import { parse } from './frontmatter.mjs';
 import { quoteTexts, sourceTexts, IMAGES, htmlText } from './quotes.mjs';
-import { cachedHashes } from './sources.mjs';
+import { cachedHashes, fileText } from './sources.mjs';
 import { shownBody } from './tldr.mjs';
 import { indexRanker } from './index.mjs';
 import { logError } from './vault.mjs';
@@ -77,7 +77,8 @@ export function docFields(n) {
   const body = uncommented(shownBody(n));
   return {
     key: n.key, rel: n.rel, body, topic: n.topic, label: label(n), why: undelivered(n),
-    labels: new Map(footnotes(n).labels.filter(validLabel).map(l => [l.id, labelText(l)])),
+    // A footnote defined twice reads as its first definition, as Markdown renders it.
+    labels: new Map(footnotes(n).labels.filter(validLabel).reverse().map(l => [l.id, labelText(l)])),
     line: n.type === 'rule' ? (n.do ? `Do: ${clip(n.do, 150)}` : '') : clip(n.summary, 150), tldr: n.tldr ?? [],
   };
 }
@@ -115,8 +116,10 @@ export function rawDoc(rel, hashOf, texts) {
   try { texts ??= sourceTexts(rel); } catch { return null; }
   if (texts === null) try { texts = quoteTexts(rel, hashOf).texts; } catch { return null; }
   if (!texts) return null;
-  const parsed = parse(texts[0]);
-  const body = isHtml(parsed.body) ? htmlBody(parsed.body) : parsed.body;
+  // sourceTexts reads an .html file as one run of text, which has no sections to split, so its markup is read here.
+  const html = /\.html?$/i.test(rel) ? fileText(vaultPath(...rel.split('/'))) : null;
+  const parsed = parse(html ?? texts[0]);
+  const body = html !== null || isHtml(parsed.body) ? htmlBody(parsed.body) : parsed.body;
   const { data } = parsed;
   const fields = [[3, rel.slice('raw/refs/'.length).replace(/\.[^./]+$/, '').replace(/[-_/]/g, ' ')], [2, ''], [1, body]];
   return { key: rel, rel, body, topic: '', label: 'raw file', why: null, line: '', fields, replaces: typeof data?.replaces === 'string' ? data.replaces : null };

@@ -307,6 +307,23 @@ const indexed = (v, prompt) => {
 
 const saved = (title, text) => ['---', `url: https://example.com/${title}`, 'fetched: 2026-01-01', '---', '', `## ${title}`, text].join('\n');
 
+test('a saved .html page splits into sections at its headings, so a passage from a long one fits a lookup', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/zq-types.md', page({ kind: 'concept', body: ['## Strict mode', 'Strict mode rejects an implicit any.'] }));
+  v.write('wiki/glim/code/source-zq-blog.md', sourcePage({ source: 'raw/refs/zq-blog.html' }));
+  const sections = Array.from({ length: 6 }, (_, i) => `<h2>Part ${i}</h2><p>${i === 3 ? 'The frobnicate flag doubles the frame rate. ' : ''}${'Filler words about nothing. '.repeat(100)}</p>`);
+  v.write('raw/refs/zq-blog.html', `<!doctype html><html><body><h1>Manual</h1>${sections.join('')}</body></html>`);
+  assert.match(indexed(v, 'what does the frobnicate flag do?'), /frobnicate flag doubles/);
+});
+
+test('a source page that spells its source in another case than the disk still brings that source to a lookup', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/zq-types.md', pushed({ body: ['## Strict mode', 'Strict mode rejects an implicit any.'] }));
+  v.write('wiki/glim/code/source-zq-manual.md', sourcePage({ source: 'raw/refs/ZQ-Manual.md' }));
+  v.write('raw/refs/zq-manual.md', saved('Frobnicate', 'The frobnicate flag doubles the frame rate.'));
+  assert.match(indexed(v, 'what does the frobnicate flag do?'), /doubles the frame rate/);
+});
+
 test("with the index built, a lookup's passages draw on the sources saved under raw/refs/ that a page it reads names, the latest copy of each", t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/zq-types.md', pushed({ body: ['## Strict mode', 'Strict mode rejects an implicit any.'] }));
@@ -494,4 +511,6 @@ test('a section shows the footnote definitions it cites, and the last section no
     'Measured here[^m]: and here.\n[^m]: measured 2026-01-01 · by hand',
     'End, citing nothing.',
   ]);
+  const twice = sectionsOf({ key: 'd/p', summary: '' }, 'Cites[^a].\n\n[^a]: first\n[^a]: second\n');
+  assert.equal(twice[0].text, 'Cites[^a].\n[^a]: first');
 });

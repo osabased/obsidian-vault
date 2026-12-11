@@ -172,8 +172,9 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
     'for i = 1, 3 do',
     '  local e = Instance.new("ParticleEmitter")',
     '  e.Name = "Spark" .. i',
-    '  e.Rate = 10 * i + 5',
-    '  e.Color = ColorSequence.new(Color3.fromRGB(255, 128, 0))',
+    // A rate past six digits stays whole, and an HDR color past 1 prints as #ff.
+    '  e.Rate = i == 2 and 1234567 or 10 * i + 5',
+    '  e.Color = ColorSequence.new(i == 3 and Color3.new(2, 0, 0) or Color3.fromRGB(255, 128, 0))',
     '  e.Parent = a0',
     'end',
     'local s = Instance.new("ModuleScript")',
@@ -189,11 +190,12 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
   v.write(rel, fs.readFileSync(out));
   const r = v.run('extract.mjs', [rel]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 1, 4 rows\)\n$/);
+  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 2, 4 rows\)\n$/);
   const rows = catalogRows(v);
   assert.deepEqual(rows.map(x => `${x.part_class} ${x.name}`).sort(), ['ModuleScript Run', 'ParticleEmitter Spark1', 'ParticleEmitter Spark2', 'ParticleEmitter Spark3']);
   const spark = rows.find(x => x.name === 'Spark2');
-  assert.deepEqual([spark.creator, spark.file_class, spark.path, spark.props.Rate, spark.props.Parent, spark.props.Color], ['tester', 'effect', 'Burst/Attachment/Spark2', 25, 'Attachment', [[0, '#ff8000'], [1, '#ff8000']]]);
+  assert.deepEqual([spark.creator, spark.file_class, spark.path, spark.props.Rate, spark.props.Parent, spark.props.Color], ['tester', 'effect', 'Burst/Attachment/Spark2', 1234567, 'Attachment', [[0, '#ff8000'], [1, '#ff8000']]]);
+  assert.deepEqual(rows.find(x => x.name === 'Spark3').props.Color, [[0, '#ff0000'], [1, '#ff0000']]);
   assert.deepEqual(rows.find(x => x.name === 'Run').derived, { lines: 2, source_bytes: 41, uses_require: true });
   const search = v.run('search.mjs', ['--json'], { input: { catalog: true, words: 'spark', group: 'effect' } });
   assert.equal(search.code, 0, search.stderr);
@@ -219,6 +221,17 @@ test('an .rbxanim, though it reads as text, is extracted into one animation row 
   assert.doesNotMatch(lint.stdout, /derived\/|throw\.rbxanim/, lint.stdout);
   v.write('raw/refs/anims/bad.rbxanim', 'not an animation');
   assert.match(extract(v, 'raw/refs/anims/bad.rbxanim').stdout, /^failed raw\/refs\/anims\/bad\.rbxanim: rbxanim threw: it isn't base64 of zlib-deflated JSON/);
+});
+
+test('scan.mjs reads an .rbxanim through its rows, not its base64', t => {
+  const v = makeVault(t, { config: { extractors: ['rbxanim'] } });
+  const rel = 'raw/refs/anims/walk.rbxanim';
+  const kfs = Array.from({ length: 30 }, (_, i) => ({ t: i / 10, kf: Object.fromEntries(['Torso', 'Head', 'Left Arm', 'Right Arm', 'Left Leg', 'Right Leg'].map((j, k) => [j, cframe.map(c => c + Math.sin(i + k) / 3)])) }));
+  v.write(rel, rbxanim(3, kfs));
+  assert.match(v.run('scan.mjs', [rel]).stdout, /^skipped raw\/refs\/anims\/walk\.rbxanim: .*extract\.mjs/);
+  assert.equal(extract(v, rel).code, 0);
+  const scan = v.run('scan.mjs', [rel]);
+  assert.equal(scan.code, 0, scan.stdout);
 });
 
 // A .forgelib: "FVB1", a chunk count, then tag, length and payload chunks; META and PACK are zstd JSON.

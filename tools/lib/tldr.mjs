@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { vaultPath, toolsPath, statePath, readJsonSafe, writeJson, rewriteText, readPlain, restore, shortHash, logError, guarded } from './vault.mjs';
-import { currentCopy, TREE } from './current.mjs';
+import { superseded } from './current.mjs';
 import { headingsOf, unfenced, linksUnder, resolver, isLive, isUserPage, isSourcePage, isOpen, settledByTime } from './rules.mjs';
 import { codeStamp } from './cache.mjs';
 import { parse } from './frontmatter.mjs';
@@ -297,11 +297,10 @@ const STATE = () => statePath('tldr.json');
 // longer names, and whose code for blocks differs from the current copy's, leaves a block that would change to the
 // current copy. That code is all in the index's stamp (stampOf in index.mjs), so such a copy's watcher has an index file
 // of its own and the current copy's watcher isn't left on standby behind it.
-const BLOCK_CODE = ['tldr.mjs', 'rules.mjs', 'frontmatter.mjs'];
+const BLOCK_CODE = ['tldr.mjs', 'rules.mjs', 'frontmatter.mjs', 'digest.mjs'];
 function staleCopy() {
-  const tree = path.basename(toolsPath());
-  const current = currentCopy(vaultPath());
-  if (!TREE.test(tree) || current === null || path.basename(current) === tree) return false;
+  const current = superseded(toolsPath(), vaultPath());
+  if (!current) return false;
   const read = file => { try { return fs.readFileSync(file); } catch { return null; } };
   return BLOCK_CODE.some(f => {
     const theirs = read(path.join(current, 'lib', f));

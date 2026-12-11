@@ -53,10 +53,9 @@ const sqlite = (() => {
   if (process.env.VAULT_INDEX === '0') return null;
   try { return process.getBuiltinModule('node:sqlite'); } catch { return null; }
 })();
-export const indexEnabled = () => Boolean(sqlite);
 
 // The words, the parse and this file decide what the index holds, so a change to any of them makes a new file.
-const stampOf = () => `${VERSION}:${libStamp('search.mjs', 'frontmatter.mjs', 'rules.mjs', 'tldr.mjs', 'index.mjs')}`;
+const stampOf = () => `${VERSION}:${libStamp('search.mjs', 'quotes.mjs', 'frontmatter.mjs', 'rules.mjs', 'digest.mjs', 'tldr.mjs', 'index.mjs')}`;
 
 // Tokens are written as words() gives them, joined by spaces, and the ascii tokenizer splits only on ASCII
 // non-alphanumerics, so each token is one FTS5 term, CJK grams and accents included.
@@ -77,8 +76,18 @@ function open(stamp, busy) {
   return db;
 }
 
-const getMeta = (db, k) => db.prepare('select v from meta where k = ?').get(k)?.v ?? null;
-const setMeta = (db, k, v) => db.prepare('insert into meta(k, v) values(?, ?) on conflict(k) do update set v = excluded.v').run(k, String(v));
+// Statements are prepared once per connection: indexing a note runs four of them, at a full build 100,000 or so.
+const prepared = new WeakMap();
+function stmt(db, sql) {
+  let m = prepared.get(db);
+  if (!m) prepared.set(db, (m = new Map()));
+  let s = m.get(sql);
+  if (!s) m.set(sql, (s = db.prepare(sql)));
+  return s;
+}
+
+const getMeta = (db, k) => stmt(db, 'select v from meta where k = ?').get(k)?.v ?? null;
+const setMeta = (db, k, v) => stmt(db, 'insert into meta(k, v) values(?, ?) on conflict(k) do update set v = excluded.v').run(k, String(v));
 
 function tx(db, fn) {
   db.exec('begin immediate');
@@ -123,12 +132,12 @@ function listedAs(rel, listed) {
 // SQLite binds only scalars, and a half-typed note's frontmatter can hold anything.
 const str = x => (typeof x === 'string' ? x : null);
 
-const clearNote = (db, id) => db.prepare('delete from nt where rowid = ?').run(id);
+const clearNote = (db, id) => stmt(db, 'delete from nt where rowid = ?').run(id);
 
 // One note or source file read from disk into the index, or out of it when the file is gone or, for a source, has no
 // text.
 function indexFile(db, rel, listed) {
-  const old = db.prepare('select id from notes where rel = ?').get(rel);
+  const old = stmt(db, 'select id from notes where rel = ?').get(rel);
   let st, fields, row;
   try {
     st = listedAs(rel, listed) ? fs.statSync(fullOf(rel), { throwIfNoEntry: false }) : null;
@@ -149,7 +158,7 @@ function indexFile(db, rel, listed) {
   if (!st || !fields) {
     if (old) {
       clearNote(db, old.id);
-      db.prepare('delete from notes where id = ?').run(old.id);
+      stmt(db, 'delete from notes where id = ?').run(old.id);
     }
     return;
   }
@@ -159,12 +168,12 @@ function indexFile(db, rel, listed) {
   let id;
   if (old) {
     id = old.id;
-    db.prepare('update notes set key=?, domain=?, type=?, kind=?, topic=?, retired=?, replaces=?, m=?, s=?, at=?, len=? where id=?').run(...row, id);
+    stmt(db, 'update notes set key=?, domain=?, type=?, kind=?, topic=?, retired=?, replaces=?, m=?, s=?, at=?, len=? where id=?').run(...row, id);
     clearNote(db, id);
   } else {
-    id = Number(db.prepare('insert into notes(rel, key, domain, type, kind, topic, retired, replaces, m, s, at, len) values(?,?,?,?,?,?,?,?,?,?,?,?)').run(rel, ...row).lastInsertRowid);
+    id = Number(stmt(db, 'insert into notes(rel, key, domain, type, kind, topic, retired, replaces, m, s, at, len) values(?,?,?,?,?,?,?,?,?,?,?,?)').run(rel, ...row).lastInsertRowid);
   }
-  db.prepare('insert into nt(rowid, name, mid, body) values(?, ?, ?, ?)').run(id, ...toks.map(t => t.join(' ')));
+  stmt(db, 'insert into nt(rowid, name, mid, body) values(?, ?, ?, ?)').run(id, ...toks.map(t => t.join(' ')));
 }
 
 // A note that fails to index is logged and left out, in a savepoint so the rest of its batch stands; it is tried again
@@ -212,15 +221,45 @@ const trimPending = () => {
   if ((fs.statSync(PENDING_FILE(), { throwIfNoEntry: false })?.size ?? 0) > PENDING_CAP) pendingRels();
 };
 
+// The mtime of each folder under raw/refs/, by rel: a file added to or removed from a folder changes its mtime.
+function refsFolders() {
+  const out = {};
+  const walk = (d, rel) => {
+    let entries;
+    try {
+      out[rel] = fs.statSync(d).mtimeMs;
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch { return; }
+    for (const e of entries) if (e.isDirectory()) walk(path.join(d, e.name), `${rel}/${e.name}`);
+  };
+  walk(vaultPath('raw', 'refs'), 'raw/refs');
+  return out;
+}
+// raw/refs/ is append-only and large, so a check that isn't full lists it only when a folder's mtime moved since a
+// listing found nothing new there, which a stat of each folder tells. The watcher hears of new files there itself.
+function refsMoved(db) {
+  let seen = null;
+  try { seen = JSON.parse(getMeta(db, 'refs') ?? 'null'); } catch {}
+  if (!seen) return true;
+  for (const [rel, m] of Object.entries(seen)) {
+    if (fs.statSync(vaultPath(...rel.split('/')), { throwIfNoEntry: false })?.mtimeMs !== m) return true;
+  }
+  return false;
+}
+
 // What changed since the index last looked: notes added and removed, from a listing; the pending marks and the notes read
 // too soon after a save to trust their mtime, with every note in wiki/, or with full every note and source, by a stat.
 function toCheck(db, full, every = false) {
   const listed = listWiki();
-  // raw/refs/ is append-only and large, so only a full stat lists it, and the watcher hears of new files there.
-  if (full) for (const rel of rawRels()) listed.set(rel, fullOf(rel));
+  const listRaw = full || refsMoved(db);
+  // Read before the listing, so a file added while it runs moves a folder past what is recorded.
+  const folders = listRaw ? refsFolders() : null;
+  if (listRaw) for (const rel of rawRels()) listed.set(rel, fullOf(rel));
   const known = new Map(db.prepare('select rel, m, s, at from notes').all().map(r => [r.rel, r]));
   const todo = new Set([...listed.keys()].filter(r => !known.has(r)));
-  for (const rel of known.keys()) if (!listed.has(rel) && (full || !isRaw(rel))) todo.add(rel);
+  for (const rel of known.keys()) if (!listed.has(rel) && (listRaw || !isRaw(rel))) todo.add(rel);
+  // Recorded only once a listing finds nothing to index there, so a source a catch-up ran out of time for is listed again.
+  if (listRaw && ![...todo].some(isRaw)) try { setMeta(db, 'refs', JSON.stringify(folders)); } catch {}
   const check = full ? [...known.keys()].filter(r => listed.has(r))
     : [...new Set([...pendingRels(), ...[...known].filter(([, r]) => isRacy(r.at, r.m)).map(([rel]) => rel), ...(every ? [...listed.keys()].filter(r => known.has(r)) : [])])];
   const stale = (rel, st) => {
@@ -267,7 +306,10 @@ function built() {
   }
   return db;
 }
-// The tables and columns indexRanker and noteHeads read: preparing them fails on an index whose format differs.
+// The tables and columns indexRanker and the catch-up read: preparing them fails on an index whose format differs.
+// What words() makes of a sample of folding, stop words, stems and CJK grams. A previous version's index whose terms
+// another tokenizer wrote would miss what this one asks for, so it is served only while the two agree here.
+const TOKENS = () => shortHash(words('The Naïve CAFÉS were running quickly; 東京タワー x2 isn’t').join(' '));
 const PROBES = [
   'select id, rel, key, domain, type, kind, topic, retired, m, s, at, len, replaces from notes limit 0',
   'select bm25(nt, 3, 2, 1), name, mid, body from nt where nt match ? limit 0',
@@ -289,7 +331,7 @@ function previous() {
       db = new sqlite.DatabaseSync(path.join(DIR(), name), { readOnly: true });
       db.exec(`pragma busy_timeout=${READER_BUSY_MS}`);
       const stamp = getMeta(db, 'stamp');
-      if (stamp?.startsWith(`${VERSION}:`) && getMeta(db, 'ready') === stamp) {
+      if (stamp?.startsWith(`${VERSION}:`) && getMeta(db, 'ready') === stamp && getMeta(db, 'words') === TOKENS()) {
         for (const sql of PROBES) db.prepare(sql);
         found.push({ db, live: Boolean(isLive(watcherOf(db))), at: at(name) });
         continue;
@@ -416,23 +458,23 @@ function filterOf({ domain, domains, kind, topic, raw, sources }, db) {
 const quoted = t => `"${t.replace(/"/g, '""')}"`;
 
 // A hit's body, labels and lines are read from its file when a caller first reads one, so a search that shows ten hits
-// reads ten notes, as they are then. A file gone since it was indexed reads as empty. A note whose key another note shares is marked as loadNotes marks it, so undelivered() says so.
-function lazyHit(db, row, score) {
+// reads ten notes, as they are then. A file gone or unreadable since it was indexed reads as empty: the getters run where a
+// caller formats its answer, which a throw would cut off. A note whose key another note shares is marked as loadNotes marks it, so undelivered() says so.
+// loaded holds what one ranker read, by rel: a lookup ranks each of its questions in the same pages.
+function readHit(db, row) {
+  if (isRaw(row.rel)) return rawDoc(row.rel, hashFile) ?? { body: '', label: 'raw file', why: null, line: '' };
+  let text = '';
+  try { text = fs.readFileSync(fullOf(row.rel), 'utf8'); } catch {}
+  const n = noteFrom(parse(text), row.rel);
+  const clash = stmt(db, 'select rel from notes where key = ? and rel <> ?').all(row.key, row.rel).map(r => r.rel);
+  if (clash.length) n.clash = clash;
+  return docFields(n);
+}
+function lazyHit(db, row, score, loaded) {
   const hit = { key: row.key, rel: row.rel, topic: row.topic ?? '', score };
-  let fields = null;
   const load = () => {
-    if (fields) return fields;
-    if (isRaw(row.rel)) {
-      fields = rawDoc(row.rel, hashFile) ?? { body: '', label: 'raw file', why: null, line: '' };
-      return fields;
-    }
-    let text = '';
-    try { text = fs.readFileSync(fullOf(row.rel), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    const n = noteFrom(parse(text), row.rel);
-    const clash = db.prepare('select rel from notes where key = ? and rel <> ?').all(row.key, row.rel).map(r => r.rel);
-    if (clash.length) n.clash = clash;
-    fields = docFields(n);
-    return fields;
+    if (!loaded.has(row.rel)) loaded.set(row.rel, readHit(db, row));
+    return loaded.get(row.rel);
   };
   for (const k of ['body', 'label', 'why', 'labels', 'line', 'tldr']) {
     Object.defineProperty(hit, k, { get: () => load()[k], enumerable: true, configurable: true });
@@ -453,6 +495,7 @@ export function indexRanker(opts = {}) {
   const pool = db.prepare(`select notes.id, notes.rel, notes.key, notes.topic, notes.len, nt.name, nt.mid, nt.body from nt
     join notes on notes.id = nt.rowid where nt match ? and ${f.sql} order by bm25(nt, 3, 2, 1) limit ?`);
   const weights = weightedFields.WEIGHTS;
+  const loaded = new Map();
   return query => {
     const terms = [...new Set(words(query))];
     if (!terms.length || !docs) return { terms, hits: [], total: 0 };
@@ -471,18 +514,9 @@ export function indexRanker(opts = {}) {
       let score = 0;
       for (const [t, x] of tf) score += (idf.get(t) * x * (K1 + 1)) / (x + K1 * (1 - B + (B * r.len) / avgLen));
       return { r, score };
-    }).filter(x => x.score > 0).sort((a, b) => b.score - a.score || cmp(a.r.key, b.r.key)).map(x => lazyHit(db, x.r, x.score));
+    }).filter(x => x.score > 0).sort((a, b) => b.score - a.score || cmp(a.r.key, b.r.key)).map(x => lazyHit(db, x.r, x.score, loaded));
     return { terms, hits, total };
   };
-}
-
-// The note rows without their text, retired ones included, for a hook that needs to know what notes exist and not what
-// they say. Null when the index can't serve.
-export function noteHeads(opts = {}) {
-  const db = ready();
-  if (!db) return null;
-  const f = filterOf(opts, db);
-  return db.prepare(`select rel, key, domain, type, kind, topic, retired, m, s from notes where ${f.sql.replace('notes.retired = 0', '1')}`).all(...f.args);
 }
 
 // Files of other versions that no watcher has touched for a day. One a process still holds fails to delete, which is fine.
@@ -500,6 +534,7 @@ function prune(stamp) {
 // Brings this version's index up to date and marks it ready.
 async function build(db, stamp, between) {
   setMeta(db, 'stamp', stamp);
+  setMeta(db, 'words', TOKENS());
   const { todo, listed } = await changed(db, true);
   indexFiles(db, todo, between, listed);
   setMeta(db, 'ready', stamp);

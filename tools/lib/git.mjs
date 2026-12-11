@@ -139,6 +139,9 @@ export const backupLog = (gitDir, workTree, file, limit) => backupRun(gitDir, wo
   'log', `--max-count=${limit}`, '--format=%h  %cI  %s', ...(file ? ['--name-status', '--', file] : []),
 ]).out;
 
+// The full hash rev names, or '' when it names no snapshot.
+export const backupCommit = (gitDir, workTree, rev) => backupRun(gitDir, workTree, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`], { ok: [0, 1, 128] }).out.trim();
+
 // The paths under file (a page or a folder) in the snapshot at rev; empty when rev has none.
 export const backupFiles = (gitDir, workTree, rev, file) => backupRun(gitDir, workTree, ['ls-tree', '-r', '--name-only', '-z', rev, '--', file], { ok: [0, 128] }).out.split('\0').filter(Boolean);
 

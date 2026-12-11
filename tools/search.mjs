@@ -186,7 +186,9 @@ function showNote(ref, heading) {
   if (heading === undefined) return [...top, ...secs.map(s => `${name(s)} · ${tokens(text(s))}`)].join('\n');
   const found = sectionsNamed(secs, heading);
   if (!found.length) refuse(`${n.key} has no heading holding "${heading}". ${secs.length ? `Its headings: ${secs.map(s => s.text).join(', ')}.` : 'It has none.'}`);
-  const defs = new Map(lines.flatMap((l, i) => (def[i] ? [[def[i], l]] : [])));
+  // A footnote defined twice reads as its first definition, as Markdown renders it.
+  const defs = new Map();
+  lines.forEach((l, i) => { if (def[i] && !defs.has(def[i])) defs.set(def[i], l); });
   const cited = [...new Set(found.flatMap(s => [...citing.slice(s.line, s.end).join('\n').matchAll(CITATION)].map(m => m[1])))].filter(id => defs.has(id));
   return [...top, '', found.map(s => text(s).trimEnd()).join('\n\n'), ...(cited.length ? ['', ...cited.map(id => defs.get(id))] : [])].join('\n');
 }
@@ -212,7 +214,11 @@ function bestSection(body, terms, labels = new Map()) {
   if (Buffer.byteLength(text) / 4 > SECTION) {
     const kept = [];
     for (const l of text.split('\n')) {
-      if (Buffer.byteLength([...kept, l].join('\n')) / 4 > SECTION) break;
+      if (Buffer.byteLength([...kept, l].join('\n')) / 4 > SECTION) {
+        // A first paragraph longer than the cap, with no line breaks, is cut rather than dropped.
+        if (!kept.some(k => k.trim() && !/^#{1,6}\s/.test(k))) kept.push(clip(l, SECTION * 4 - Buffer.byteLength(kept.join('\n'))));
+        break;
+      }
       kept.push(l);
     }
     text = `${kept.join('\n')}\n[… section continues; read it with note and heading]`;

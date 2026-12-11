@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { vaultPath, plural, fromRoot } from './lib/vault.mjs';
+import { vaultPath, plural, fromRoot, config } from './lib/vault.mjs';
 import { vaultFile, bundleOf, diskRel } from './lib/rules.mjs';
 import { hashPath, fileText } from './lib/sources.mjs';
+import { loadExtractor } from './lib/extractors.mjs';
 import { unallowedSecrets, secretLine, unallowedInstructions, instructionLine } from './lib/secrets.mjs';
 
 const USAGE = `usage: node tools/scan.mjs <file, bundle or doc set folder>...
@@ -10,12 +11,23 @@ Lists the key- and token-shaped values in each file in the vault, or in every fi
 binary through its derived text, and the lines shaped as instructions to an agent that reads them. Exits 1 when it
 finds one that privacy.allow in vault.local.json doesn't allow.`;
 
-// The text a file's quotes come from: its own, or a binary's derived text, whose lines the line numbers count.
-function textOf(rel) {
+// The extensions a catalog extractor reads. Such a file may be text, as base64 is, whose run of letters reads as a
+// token, so it is scanned through the rows extract.mjs pulls out of it.
+function catalogExtensions() {
+  return new Set(config().extractors.flatMap(name => {
+    const { mod } = loadExtractor(name);
+    return mod?.kinds.includes('catalog') ? mod.extensions : [];
+  }));
+}
+
+// The text a file's quotes come from: its own, or a binary's or catalog source's derived text, whose lines the line
+// numbers count.
+function textOf(rel, catalogs) {
   const file = vaultPath(...rel.split('/'));
-  const own = fileText(file);
+  const catalog = catalogs.has(path.posix.extname(rel).toLowerCase());
+  const own = catalog ? null : fileText(file);
   if (own !== null) return { text: own, derived: false };
-  try { return { text: fs.readFileSync(vaultPath('derived', `${hashPath(file)}.md`), 'utf8'), derived: true }; } catch { return { text: null }; }
+  try { return { text: fs.readFileSync(vaultPath('derived', `${hashPath(file)}.md`), 'utf8'), derived: true }; } catch { return { text: null, catalog }; }
 }
 
 // Every file under a folder, dotfiles included, since a key in kit/.env sits in raw/ and gets committed like any other.
@@ -45,6 +57,7 @@ function main(args) {
     return 2;
   }
   const texts = [];
+  const catalogs = catalogExtensions();
   for (const ref of args) {
     const rel = vaultFile(fromRoot(ref));
     const rels = rel ? [rel] : sourceFiles(fromRoot(ref));
@@ -54,7 +67,7 @@ function main(args) {
     }
     for (const r of rels) {
       try {
-        texts.push([r, textOf(r)]);
+        texts.push([r, textOf(r, catalogs)]);
       } catch (e) {
         console.error(`${r} can't be read (${e.code ?? e.message}). Close whatever holds it open or fix its permissions, then scan again.`);
         return 2;
@@ -66,9 +79,9 @@ function main(args) {
   const told = new Set();
   let count = 0;
   let orders = 0;
-  for (const [rel, { text, derived }] of texts) {
+  for (const [rel, { text, derived, catalog }] of texts) {
     if (text === null) {
-      lines.push(`skipped ${rel}: it isn't UTF-8 and has no derived text. Run node tools/extract.mjs ${rel}, then scan again.`);
+      lines.push(`skipped ${rel}: ${catalog ? 'its extractor reads it, and it' : "it isn't UTF-8 and"} has no derived text. Run node tools/extract.mjs ${rel}, then scan again.`);
       continue;
     }
     for (const s of unallowedSecrets(text, { derived })) {

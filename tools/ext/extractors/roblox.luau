@@ -95,10 +95,18 @@ local function num(n)
 	elseif n == -math.huge then
 		return "-inf"
 	end
+	-- An integer such as an asset id stays whole; %.6g would round it.
+	if n == math.floor(n) and math.abs(n) < 2 ^ 53 then
+		return n
+	end
 	return tonumber(string.format("%.6g", n))
 end
+-- A Color3 may go past 1, as an HDR color does, which would print a channel in three digits.
+local function byte(x)
+	return math.clamp(math.floor(x * 255 + 0.5), 0, 255)
+end
 local function hex(c)
-	return string.format("#%02x%02x%02x", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+	return string.format("#%02x%02x%02x", byte(c.R), byte(c.G), byte(c.B))
 end
 local function ser(v)
 	local t = typeof(v)

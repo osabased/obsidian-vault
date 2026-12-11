@@ -13,3 +13,11 @@ export function currentCopy(root) {
   } catch {}
   return null;
 }
+
+// The copy of current a .live copy of tools/ at tools was made from, when current names another copy now: a process
+// started before a commit keeps running the copy it started from. Null for tools outside .live, or still current.
+export function superseded(tools, root) {
+  const tree = path.basename(tools);
+  const current = currentCopy(root);
+  return TREE.test(tree) && current !== null && path.basename(current) !== tree ? current : null;
+}

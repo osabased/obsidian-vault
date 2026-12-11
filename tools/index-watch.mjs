@@ -8,7 +8,8 @@
 // that finds no heartbeat stats every note itself.
 import { parseArgs } from 'node:util';
 import { Worker, isMainThread } from 'node:worker_threads';
-import { logError, skipIfLocked } from './lib/vault.mjs';
+import { logError, skipIfLocked, toolsPath, vaultPath } from './lib/vault.mjs';
+import { superseded } from './lib/current.mjs';
 import { watchIndex, buildIndex, stopIndex } from './lib/index.mjs';
 import { build } from './lib/build.mjs';
 import { loadNotes, readDerived } from './lib/rules.mjs';
@@ -16,8 +17,11 @@ import { changedSinceBuild } from './lib/cache.mjs';
 
 const QUIET_MS = 3000;
 
+// A watcher whose copy of tools/ a commit has since replaced leaves the generated files to the current copy: its older
+// code stamps them differently, so each copy's builds would find the other's stale and build again.
 function buildIfChanged() {
   try {
+    if (superseded(toolsPath(), vaultPath())) return;
     if (readDerived() && !changedSinceBuild(loadNotes(), null)) return;
     skipIfLocked(() => build({ waitMs: 0 }));
   } catch (e) {

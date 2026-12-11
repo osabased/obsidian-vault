@@ -16,7 +16,7 @@ const NAV = /^(?:mentioned in|see also|related(?: pages| notes)?|connected notes
 // A passage reads as the page renders: a link as its label, and the parenthesised links that cite a claim's sources
 // dropped, since a passage names its page and an agent answers from the text. Wikilink syntax took 8% of the bench
 // vault's page text, and the citations 2%.
-export const plainLinks = text => text
+const plainLinks = text => text
   .replace(/[ \t]*\(\[\[[^\]\n]+\]\](?:,\s*\[\[[^\]\n]+\]\])*\)/g, '')
   .replace(/\[\[[^\]|\n]+\|([^\]\n]+)\]\]/g, '$1')
   .replace(/\[\[([^\]|\n]+)\]\]/g, '$1');
@@ -31,7 +31,7 @@ export function sectionsOf(n, body) {
   const lines = body.split(/\r?\n/).map(l => {
     const m = /^\[\^([^\]\s]+)\]:/.exec(l);
     if (!m) return l;
-    defs.set(m[1], l);
+    if (!defs.has(m[1])) defs.set(m[1], l);
     return '';
   });
   const cite = t => {
@@ -55,12 +55,13 @@ export function sectionsOf(n, body) {
   return out.map(s => ({ ...s, ctx: `${title} › ${s.path} · ${str(n.summary) ?? ''}` }));
 }
 
-// The sections of the notes given, best first for the words, by BM25 over those sections alone with a section's context
-// weighing twice its text. entries are { n, body, rank }, rank being the note's place among the search's hits.
-export function rankSections(entries, query) {
-  const terms = [...new Set(words(query))];
-  if (!terms.length) return [];
-  const docs = entries.flatMap(({ n, body, rank }) => sectionsOf(n, body).filter(s => s.text && !s.nav).map(s => {
+// A note's sections, all of them and those a ranking reads with their words counted. memo keeps them by note key for
+// one lookup, whose questions rank the same pages again.
+function tokenized(n, body, memo) {
+  const kept = memo?.get(n.key);
+  if (kept?.body === body) return kept;
+  const all = sectionsOf(n, body);
+  const docs = all.filter(s => s.text && !s.nav).map(s => {
     const tf = new Map();
     const ctx = words(s.ctx);
     const text = words(`${s.heading} ${s.text}`);
@@ -68,8 +69,19 @@ export function rankSections(entries, query) {
     for (const w of text) tf.set(w, (tf.get(w) ?? 0) + 1);
     // Bare numbers, such as asset ids, don't count toward a section's length, so a table of ids isn't ranked as a long
     // section that only mentions the words it lists them for.
-    return { ...s, rel: n.rel, key: n.key, rank, tf, len: 2 * ctx.length + text.length - text.filter(w => /^\d+$/.test(w)).length };
-  }));
+    return { ...s, tf, len: 2 * ctx.length + text.length - text.filter(w => /^\d+$/.test(w)).length };
+  });
+  const out = { body, all, docs };
+  memo?.set(n.key, out);
+  return out;
+}
+
+// The sections of the notes given, best first for the words, by BM25 over those sections alone with a section's context
+// weighing twice its text. entries are { n, body, rank }, rank being the note's place among the search's hits.
+export function rankSections(entries, query, memo = null) {
+  const terms = [...new Set(words(query))];
+  if (!terms.length) return [];
+  const docs = entries.flatMap(({ n, body, rank }) => tokenized(n, body, memo).docs.map(s => ({ ...s, rel: n.rel, key: n.key, rank })));
   if (!docs.length) return [];
   const avg = docs.reduce((s, d) => s + d.len, 0) / docs.length || 1;
   const idf = new Map(terms.map(t => {
@@ -90,7 +102,7 @@ export function rankSections(entries, query) {
 // past perPage from its note for sections of other notes.
 // With lead, the lead best notes first get up to leadShare of the budget, free of perPage: the answer to a question is
 // most often a detail of its best page, which a cap per page would cut to two sections.
-export function pickSections(ranked, budget, perPage = Infinity, { lead = 0, leadShare = 0 } = {}) {
+function pickSections(ranked, budget, perPage = Infinity, { lead = 0, leadShare = 0 } = {}) {
   const chosen = new Set();
   const per = new Map();
   let used = 0;
@@ -151,29 +163,41 @@ const stemOf = rel => `${rel.slice(0, rel.lastIndexOf('/') + 1)}${copyStem(rel)}
 const isCopy = rel => /\.[0-9a-f]{8}(?:-\d+)?$/.test(rel.slice(rel.lastIndexOf('/') + 1).replace(/\.[^.]*$/, ''));
 function sourcesNamed(pool) {
   const named = new Set();
+  const paths = new Set();
   const stems = new Set();
   for (const n of pool) {
     for (const s of [n.data?.source].flat()) {
       if (typeof s !== 'string' || !s.startsWith('raw/refs/')) continue;
       const rel = s.replace(/\/+$/, '');
-      named.add(rel);
-      stems.add(stemOf(rel));
+      paths.add(rel);
+      named.add(rel.toLowerCase());
+      stems.add(stemOf(rel).toLowerCase());
     }
   }
-  const reaches = rel => named.has(rel) || (isCopy(rel) && stems.has(stemOf(rel)))
-    || rel.split('/').slice(2, -1).some((_, i, dirs) => named.has(`raw/refs/${dirs.slice(0, i + 1).join('/')}`));
-  return { reaches, paths: [...named] };
+  // A page may spell a source's name in another case than the disk does, which Windows and macOS read as one file.
+  const reaches = file => {
+    const rel = file.toLowerCase();
+    return named.has(rel) || (isCopy(file) && stems.has(stemOf(file).toLowerCase()))
+      || rel.split('/').slice(2, -1).some((_, i, dirs) => named.has(`raw/refs/${dirs.slice(0, i + 1).join('/')}`));
+  };
+  return { reaches, paths: [...paths] };
 }
 
 export const sectionMark = s => `sec|${s.key}|${s.line}|${shortHash(s.text)}`;
 
 // The sections of the best `top` pages for a prompt that fit in budget characters of text, less those seen(mark) says the
 // session was shown, each with its note's title and label.
-export function promptExcerpts(notes, said, { budget = 6000, top = 3, perPage = Infinity, lead = 0, leadShare = 0, seen = () => false, ranker = null, raw = false, rawShare = 1, topSources = 10 } = {}) {
+export function promptExcerpts(notes, said, opts = {}) {
+  return excerptsOf(prepare(notes, opts.raw), said, opts);
+}
+// What excerpts read of a set of notes, made once for all of a lookup's questions.
+function prepare(notes, raw) {
   const pool = eligible(notes);
-  if (!pool.length) return [];
-  const byKey = new Map(pool.map(n => [n.key, n]));
   const { reaches, paths } = raw ? sourcesNamed(pool) : { reaches: () => false, paths: [] };
+  return { pool, byKey: new Map(pool.map(n => [n.key, n])), reaches, paths, memo: new Map() };
+}
+function excerptsOf({ pool, byKey, reaches, paths, memo }, said, { budget = 6000, top = 3, perPage = Infinity, lead = 0, leadShare = 0, seen = () => false, ranker = null, rawShare = 1, topSources = 10 } = {}) {
+  if (!pool.length) return [];
   const entries = [];
   // Sources rank after the pages and are counted apart, so they neither take the best page's lead share nor its place.
   let pages = 0;
@@ -182,7 +206,7 @@ export function promptExcerpts(notes, said, { budget = 6000, top = 3, perPage = 
     const page = byKey.get(h.key);
     const n = page ?? (h.label === 'raw file' && reaches(h.rel) ? rawNote(h) : null);
     if (!n || (page ? pages >= top : sources >= topSources)) continue;
-    if (!sectionsOf(n, h.body).some(s => s.text && !seen(sectionMark({ ...s, key: n.key })))) continue;
+    if (!tokenized(n, h.body, memo).all.some(s => s.text && !seen(sectionMark({ ...s, key: n.key })))) continue;
     entries.push({ n, body: h.body, rank: page ? pages++ : top + sources++, label: h.label });
   }
   const byEntry = new Map(entries.map(e => [e.n.key, e]));
@@ -190,7 +214,7 @@ export function promptExcerpts(notes, said, { budget = 6000, top = 3, perPage = 
   // first, within rawShare of the budget, the best one free of perPage, and the pages fill what they leave. In the replay
   // below, 0.2 found as many answer-key terms as 0.35 and kept more page text, and 0.5 found one more (2026-12-09); see
   // lookupExcerpts for the share a lookup gives them.
-  const fresh = list => rankSections(list, said).filter(s => !seen(sectionMark(s)));
+  const fresh = list => rankSections(list, said, memo).filter(s => !seen(sectionMark(s)));
   const isRaw = e => e.label === 'raw file';
   const fromSources = sources && rawShare > 0 ? pickSections(fresh(entries.filter(isRaw)), budget * rawShare, perPage, { lead: top + 1, leadShare: 1 }) : [];
   const left = budget - fromSources.reduce((n, x) => n + x.text.length, 0);
@@ -240,14 +264,14 @@ export function questionsIn(text) {
 // items the excerpts held rose from 92 of 102 to 97 on fresh-a's search split and from 20 of 23 to 22 on cross-a's, and the
 // page excerpts held the same 81 and 13 (2026-12-09). Empty when no question finds any.
 export function lookupExcerpts(notes, text, { budget = 24000, most = 8, top = 40, perPage = 2, lead = 1, leadShare = 0.5, raw = true, rawShare = 0.35 } = {}) {
-  const pool = eligible(notes);
-  if (!pool.length) return [];
+  const prepared = prepare(notes, raw);
+  if (!prepared.pool.length) return [];
   const qs = questionsIn(text).slice(0, most);
-  const ranker = rank(pool, raw ? sourcesNamed(pool).paths : []);
+  const ranker = rank(prepared.pool, prepared.paths);
   const taken = new Set();
   const share = Math.max(1500, Math.floor(budget / qs.length));
   return qs.map(q => {
-    const found = promptExcerpts(pool, q === qs[0] ? q : `${q} ${qs[0]}`, { budget: share, top, perPage, lead, leadShare, seen: m => taken.has(m), ranker, raw, rawShare });
+    const found = excerptsOf(prepared, q === qs[0] ? q : `${q} ${qs[0]}`, { budget: share, top, perPage, lead, leadShare, seen: m => taken.has(m), ranker, rawShare });
     for (const s of found) taken.add(sectionMark(s));
     return { question: q, found };
   }).filter(x => x.found.length);

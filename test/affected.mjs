@@ -2,7 +2,7 @@
 //   node test/affected.mjs           the test files whose processes loaded a file changed since the map was made
 //   node test/affected.mjs --list    print that selection and why, without running it
 //   node test/affected.mjs --all     every test file, each with NODE_V8_COVERAGE, rewriting the map
-//   node test/affected.mjs --every   every test file, without coverage, leaving the map; the pre-commit hook runs this
+//   node test/affected.mjs --every   every test file, without coverage, leaving the map
 // In each, a test file that fails is run once more on its own (see withRetry).
 // The map records, per test file, every source file any of its processes loaded (child processes inherit the coverage
 // variable, so the tool scripts a test spawns count), and the hash of each source file when the map was made. A file
@@ -10,7 +10,7 @@
 // changed file under the code paths that no test loaded (a prompt template, an agent, the pre-commit hook) runs
 // everything, as does a missing or unreadable map. A test file that failed while the map was made may have stopped
 // before loading all it reaches, so it runs on every selection until a later map records it passing. The pre-commit
-// hook runs --every, which slows a session start by 15 to 25% and a full run from about 220 s
+// hook runs the default selection, since coverage slows a session start by 15 to 25% and a full run from about 220 s
 // to about 240 s, so the map is as fresh as the last --all; an older map selects more, never less.
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';

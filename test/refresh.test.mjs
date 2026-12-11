@@ -328,6 +328,16 @@ test('a block added to one page counts as a change even when another page of the
   assert.ok(lines(r).some(l => l.startsWith(`changed ${ua}: `)), r.stdout);
 });
 
+test('values that swap places or blocks that change order count as a change', async t => {
+  const page = (x, y) => `<!doctype html>\n<html><body><table><tr><td>Max size</td><td>${x}</td></tr><tr><td>Min size</td><td>${y}</td></tr></table></body></html>\n`;
+  const server = await serve(t, { '/a': { body: page('5', '10') } });
+  const v = makeVault(t);
+  const url = server.url('/a');
+  saved(v, 'raw/refs/a.md', { url, fetched: '2026-10-01', sha256: sha256(page('10', '5')) }, page('10', '5'));
+  const r = await refresh(v);
+  assert.ok(lines(r).some(l => l.startsWith(`changed ${url}: `)), r.stdout);
+});
+
 test('a news item only one page shows still counts as a change when no other page of the site was fetched', async t => {
   const page = news => `<!doctype html>\n<html><body><p>Hold the button down to charge.</p><aside><a href="/n">${news}</a></aside></body></html>\n`;
   const server = await serve(t, { '/a': { body: page('Engine 5 ships') }, '/b': { status: 500 } });

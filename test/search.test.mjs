@@ -211,6 +211,9 @@ test('the three best results print the section holding the most of the words, cu
   const big = search(v, 'huge', 'zebra').stdout;
   assert.match(big, /\n\[… section continues; read it with note and heading\]\n/);
   assert.ok(Buffer.byteLength(big) / 4 < 1300, String(Buffer.byteLength(big)));
+  // A paragraph longer than the cap on one line is cut, not dropped.
+  v.write('wiki/glim/motion/wide.md', page({ kind: 'concept', topic: 'motion', body: ['## Wide quagga', '', `Quagga wide ${'stripes run on '.repeat(600)}`] }));
+  assert.match(search(v, 'wide', 'quagga').stdout, /\n\nQuagga wide stripes run on [^\n]*…\n\[… section continues/);
   // Past the third result, and with --raw, a result keeps its one line.
   for (const n of [1, 2, 3, 4]) v.write(`wiki/glim/motion/z${n}.md`, page({ kind: 'concept', topic: 'motion', keywords: ['zebra', 'huge'], body: ['Zebra huge one.'] }));
   const many = search(v, 'huge', 'zebra').stdout;
@@ -383,6 +386,12 @@ test('a section brings only the footnotes its prose cites, and footnote-shaped l
   assert.ok(!read('syntax').includes('measured'), read('syntax'));
   assert.ok(read('you said').includes('[^9]: the user typed this'), read('you said'));
   assert.ok(read('notes').includes('[^1]: measured 2026-10-02'), read('notes'));
+  // A footnote defined twice reads as its first definition, as Markdown renders it.
+  v.write('wiki/glim/code/twice.md', page({ kind: 'concept', body: ['## Notes', '', 'Real.[^1]', '', '[^1]: measured 2026-10-02 · first', '[^1]: measured 2026-10-03 · second'] }));
+  assert.match(search(v, '--note', 'glim/twice', '--heading', 'notes').stdout, /\[\^1\]: measured 2026-10-02 · first\n?$/);
+  const ranked = search(v, 'twice', 'real').stdout;
+  assert.match(ranked, /measured 2026-10-02 · first/, ranked);
+  assert.doesNotMatch(ranked, /second/);
 });
 
 test('--note takes a key or slug in any case, with spaces or underscores, or the note\'s path', t => {
@@ -598,6 +607,36 @@ test('the watcher indexes a source saved under raw/refs/ after it started', asyn
     await until(() => indexed('raw/refs/old-guide.md'), 'the first build');
     v.write('raw/refs/new-guide.md', ['---', 'url: https://example.com/n', 'fetched: 2026-01-01', '---', '', 'The zqwarp flag.'].join('\n'));
     await until(found, 'the new source in the index');
+  } finally {
+    v.run('index-watch.mjs', ['--stop'], ON);
+    await watching;
+  }
+});
+
+test('with no watcher, a search indexes a source saved under raw/refs/ since the index was built, a bundle\'s file included', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  v.write('raw/refs/kit/a.md', ['---', 'url: https://example.com/a', 'fetched: 2026-01-01', '---', '', 'Nothing here.'].join('\n'));
+  v.run('index-watch.mjs', ['--build'], ON);
+  assert.doesNotMatch(v.run('search.mjs', ['zqwarp', '--raw'], ON).stdout, /zq-guide/);
+  v.write('raw/refs/zq-guide.md', ['---', 'url: https://example.com/z', 'fetched: 2026-01-01', '---', '', 'The zqwarp flag.'].join('\n'));
+  assert.match(v.run('search.mjs', ['zqwarp', '--raw'], ON).stdout, /zq-guide/);
+  v.write('raw/refs/kit/b.md', 'The vexilloid curve.');
+  assert.match(v.run('search.mjs', ['vexilloid', '--raw'], ON).stdout, /kit\/b\.md/);
+});
+
+test('a watcher whose copy of tools/ a commit replaced indexes but leaves the generated files to the current copy', async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  const old = v.makeLive({ tree: 'a'.repeat(40) });
+  v.makeLive({ tree: 'b'.repeat(40) });
+  const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 60e3 });
+  const listed = () => fs.existsSync(v.at('index.md')) && v.read('index.md').includes('zqwarp');
+  try {
+    for (const end = Date.now() + 30e3; !fs.existsSync(v.at('.state', 'index')) && Date.now() < end;) await new Promise(r => setTimeout(r, 200));
+    v.write('wiki/glim/code/zqwarp.md', page({ kind: 'concept', summary: "'The zqwarp flag.'" }));
+    await new Promise(r => setTimeout(r, 8000));
+    assert.ok(!listed(), 'the old copy built the generated files');
   } finally {
     v.run('index-watch.mjs', ['--stop'], ON);
     await watching;

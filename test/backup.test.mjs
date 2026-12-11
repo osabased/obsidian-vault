@@ -42,8 +42,16 @@ test('a page deleted from wiki/ comes back byte for byte from the backup, and th
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /already exist/);
   assert.equal(v.read('wiki/glim/code/beta.md'), 'Beta edited\n', 'nothing was overwritten');
-  assert.equal(v.run('backup.mjs', ['restore', 'glim/code/beta.md', '--at', 'HEAD~1', '--force']).code, 0);
+  // What --force overwrites is saved first, and --at still names the snapshot it named before that one.
+  v.write('wiki/glim/code/beta.md', 'Beta unsaved\n');
+  const forced = v.run('backup.mjs', ['restore', 'glim/code/beta.md', '--at', 'HEAD~1', '--force']);
+  assert.equal(forced.code, 0, forced.stderr);
+  const saved = /what it overwrote is in snapshot ([0-9a-f]+)/.exec(forced.stdout)?.[1];
+  assert.ok(saved, forced.stdout);
   assert.equal(v.read('wiki/glim/code/beta.md'), 'Beta body\n');
+  assert.equal(v.run('backup.mjs', ['restore', 'glim/code/beta.md', '--at', saved, '--force']).code, 0);
+  assert.equal(v.read('wiki/glim/code/beta.md'), 'Beta unsaved\n');
+  v.write('wiki/glim/code/beta.md', 'Beta body\n');
   assert.deepEqual(pagesOf(v), before);
 });
 

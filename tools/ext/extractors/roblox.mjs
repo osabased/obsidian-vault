@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 // its scripts, and returns its effects, UI objects, animations, meshes and scripts as catalog rows.
 export const kinds = ['catalog'];
 export const extensions = ['.rbxm', '.rbxl'];
-export const version = '1';
+export const version = '2';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

@@ -19,9 +19,11 @@ export function claimLines(n) {
   return out;
 }
 
-// A source writes .2 where a page writes 0.2, and 1,000 where it writes 1000, so both are read as one number.
-const NUMBER = /(?<![\p{L}\p{N}_.,])(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?!\p{N})/gu;
+// A source writes .2 where a page writes 0.2, and 1,000 where it writes 1000, so both are read as one number. A version
+// such as 1.2.3 is read whole and as written, so it backs neither 1.2 nor 1.2.30.
+const NUMBER = /(?<![\p{L}\p{N}_.,])(?:\d+(?:\.\d+){2,}|\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?!\p{N})/gu;
 const canon = s => {
+  if (/\..*\./.test(s)) return s;
   let n = s.replace(/,/g, '');
   if (n.includes('.')) n = n.replace(/0+$/, '').replace(/\.$/, '');
   n = n.replace(/^0+(?=\d)/, '');

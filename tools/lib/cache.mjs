@@ -430,14 +430,13 @@ export function cleanFromGit(notes, stamp) {
 const BUILT = () => vaultPath(...CACHE, '.built.json');
 const STOPPED = () => vaultPath(...CACHE, '.stopped.json');
 const CONFIG = '.config';
-const REFS = '.refs';
 const CODE = '.derive';
 
 // derived.json and the pages' TL;DRs are products of the code that writes them too: a commit that changes how derive
 // reads the chains or the notes, or how a block is rendered, must not keep what the old code wrote. This names that
 // code, as the note cache's stamp names its reader. A page's TL;DR fingerprint holds it too, so a build this stamp
 // starts renders the blocks again.
-export const codeStamp = () => libStamp('sources.mjs', 'rules.mjs', 'frontmatter.mjs', 'tldr.mjs');
+export const codeStamp = () => libStamp('sources.mjs', 'rules.mjs', 'frontmatter.mjs', 'tldr.mjs', 'digest.mjs');
 
 // The path of each file in raw/refs/, hashed. Derive reads every copy there, and a copy pulled from another machine
 // changes no note, so a build skips derive only while this holds too. Paths alone, not sizes and times: raw/ is
@@ -463,7 +462,7 @@ function fingerprints(notes, refs) {
   const by = Map.groupBy(notes, n => bucketOf(n.rel));
   return new Map([
     [CONFIG, shortHash(JSON.stringify({ ...c, domains }))],
-    [REFS, refs],
+    [REFS_BUCKET, refs],
     [CODE, codeStamp()],
     ...[...by].map(([b, ns]) => [b, shortHash(ns.map(n => `${n.rel}\0${n.contentHash}`).sort().join('\n'))]),
   ]);
@@ -473,7 +472,7 @@ function changedSince(file, notes, buckets, refs) {
   const built = readJsonSafe(file);
   if (!built || typeof built !== 'object') return true;
   const now = fingerprints(notes, refs);
-  const names = buckets ? new Set([CONFIG, REFS, CODE, ...buckets.map(nfc)]) : new Set([...Object.keys(built), ...now.keys()]);
+  const names = buckets ? new Set([CONFIG, REFS_BUCKET, CODE, ...buckets.map(nfc)]) : new Set([...Object.keys(built), ...now.keys()]);
   return [...names].some(b => (built[b] ?? '') !== (now.get(b) ?? ''));
 }
 

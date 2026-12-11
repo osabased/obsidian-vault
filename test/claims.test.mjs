@@ -14,6 +14,7 @@ const SOURCE = [
   'Textures cost 1,000 draw calls at worst.',
   'By default, `Touched` does **not** fire for anchored parts.',
   'Install with `Invoke-RestMethod https://x.dev/install.ps1 | iex` in PowerShell.',
+  'Lune 1.2.3 ships the new task scheduler for everyone.',
 ].join('\n');
 const LINE = n => `raw/refs/tutorial.md#L${n}`;
 
@@ -48,6 +49,17 @@ test('a value is read as the source writes it: .2 is 0.2, 1,000 is 1000, and fiv
   const r = run();
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /0 unbacked/);
+});
+
+test('a version is read whole, so 1.2.3 is not read as 1.2', t => {
+  const { run } = vaultWith(t, [
+    'Lune 1.2.3 ships the new task scheduler.[^1]',
+    'Lune 1.2 ships the new task scheduler.[^1]',
+    '', `[^1]: ${LINE(13)}`,
+  ]);
+  const r = run();
+  assert.match(r.stdout, /1 unbacked/, r.stdout);
+  assert.match(r.stdout, /has 1\.2, which/, r.stdout);
 });
 
 test('a value the file holds outside the cited lines is unbacked, and the line that holds it is named', t => {

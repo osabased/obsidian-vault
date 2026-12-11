@@ -97,8 +97,9 @@ const wordCount = text => (isHtml(text) ? htmlText(noScripts(text)) : text).spli
 // or a number another page already held, added to this page alone, still counts. A page whose site had no other page
 // fetched this run has no change to share, so any change counts.
 function blockChanges(before, after) {
-  const [was, now] = [new Set(blocksOf(before)), new Set(blocksOf(after))];
-  return { added: [...now].filter(b => !was.has(b)), removed: [...was].filter(b => !now.has(b)) };
+  const [seqA, seqB] = [blocksOf(before), blocksOf(after)];
+  const [was, now] = [new Set(seqA), new Set(seqB)];
+  return { added: [...now].filter(b => !was.has(b)), removed: [...was].filter(b => !now.has(b)), seqA, seqB };
 }
 
 function siteChanges(pages) {
@@ -114,8 +115,13 @@ function siteChanges(pages) {
 
 function sameText(url, a, b, shared) {
   if (isHtml(a) && isHtml(b)) {
-    const { added, removed } = blockChanges(a, b);
-    return added.every(x => shared(url, 'added', x)) && removed.every(x => shared(url, 'removed', x));
+    const { added, removed, seqA, seqB } = blockChanges(a, b);
+    if (!added.every(x => shared(url, 'added', x)) || !removed.every(x => shared(url, 'removed', x))) return false;
+    // The blocks left once the site's changes are taken out must stay in order and count: values that swap places
+    // change no block's text.
+    const [gone, come] = [new Set(removed), new Set(added)];
+    const [restA, restB] = [seqA.filter(x => !gone.has(x)), seqB.filter(x => !come.has(x))];
+    return restA.length === restB.length && restA.every((x, i) => x === restB[i]);
   }
   return !isHtml(a) && !isHtml(b) && maskTimes(a) === maskTimes(b);
 }

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { vaultPath, vaultRel, withLock, isFileAt, writeText } from './lib/vault.mjs';
-import { backupInit, backupSnapshot, backupLog, backupFiles, backupRestore } from './lib/git.mjs';
+import { backupInit, backupSnapshot, backupLog, backupFiles, backupRestore, backupCommit } from './lib/git.mjs';
 
 const USAGE = `usage: node tools/backup.mjs [snapshot]
        node tools/backup.mjs log [<page or folder under wiki/>]
@@ -55,8 +55,14 @@ try {
       if (/^(?:raw|derived|\.state|\.live)(?:\/|$)/i.test(vaultRel(dest) ?? '')) fail(`${flags.to} is a folder only the vault's tools write; restore into wiki/ or a folder of your own`, 2);
       const there = files.filter(f => isFileAt(path.join(dest, ...f.split('/'))));
       if (there.length && !flags.force) fail(`${there.length} of ${files.length} file${files.length === 1 ? '' : 's'} already exist in ${dest}, such as ${there[0]}; add --force to overwrite, or --to <folder> to restore elsewhere`, 1);
-      backupRestore(GIT_DIR, dest, flags.at, files);
-      console.log(`restored ${files.length} file${files.length === 1 ? '' : 's'} from ${flags.at} into ${dest}`);
+      // The pages --force overwrites in wiki/ are saved in a snapshot first, so a restore can itself be undone. The
+      // snapshot moves HEAD, so the revision is pinned before it.
+      const at = backupCommit(GIT_DIR, WIKI, flags.at) || fail(`${flags.at} is not a snapshot`, 1);
+      const saved = there.length && /^wiki(?:\/|$)/.test(vaultRel(dest) ?? '')
+        ? withLock(vaultPath('.state', 'backup.lock'), () => backupSnapshot(GIT_DIR, WIKI, `snapshot before restoring ${want} from ${flags.at} ${new Date().toISOString()}`).commit)
+        : null;
+      backupRestore(GIT_DIR, dest, at, files);
+      console.log(`restored ${files.length} file${files.length === 1 ? '' : 's'} from ${flags.at} into ${dest}${saved ? `; what it overwrote is in snapshot ${saved}` : ''}`);
     }
   }
 } catch (e) {
