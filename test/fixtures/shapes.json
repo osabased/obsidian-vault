@@ -1,0 +1,3394 @@
+{
+ "notes": [
+  {
+   "n": 94,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 63,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules",
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 56,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(concept)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 49,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 34,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "aliases": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(concept)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 30,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 28,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(guide)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 21,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(concept)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 19,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(topic)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Rules",
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 11,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(concept)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 11,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(concept)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "dq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 11,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 10,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(topic)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Rules",
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 10,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "also": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "block-list"
+    },
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 10,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 7,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 7,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(entity)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 7,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "aliases": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(guide)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 6,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(concept)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 4,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 4,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "dq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 3,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(guide)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 3,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "aliases": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Rules",
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 3,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "aliases": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Rules",
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 3,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "aliases": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(entity)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 2,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(guide)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 2,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(synthesis)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(topic)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Rules",
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(entity)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": true,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(entity)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "compares": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(synthesis)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": true,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules",
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "also": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "block-list"
+    },
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules",
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "also": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "block-list"
+    },
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(entity)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(source)",
+     "style": "plain"
+    },
+    "source": {
+     "t": "str",
+     "style": "plain"
+    },
+    "source_date": {
+     "t": "day",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "dq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Agent's reading",
+    "Rules"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "aliases": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(concept)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "Rules",
+    "other"
+   ],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "kind": {
+     "t": "enum(concept)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "sq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [],
+   "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(entity)",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "dq"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
+  }
+ ],
+ "rows": [
+  {
+   "n": 10,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "change": "enum(reword)",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "id": "str",
+    "kind": "enum(stated)",
+    "note": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 10,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "decides": "str",
+    "decision": "enum(kept)",
+    "id": "str",
+    "offer": "str",
+    "session": "str"
+   }
+  },
+  {
+   "n": 9,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "id": "str",
+    "kind": "enum(stated)",
+    "note": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 8,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "fix": "str",
+    "id": "str",
+    "kind": "enum(failure)",
+    "note": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 6,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "id": "str",
+    "kind": "enum(other)",
+    "note": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 6,
+   "dir": "changes",
+   "keys": {
+    "at": "ts",
+    "files": {
+     "list": []
+    },
+    "id": "str",
+    "key": "str",
+    "keys": {
+     "list": [
+      "str"
+     ]
+    },
+    "kind": "enum(found)",
+    "session": "str",
+    "unattended": "bool",
+    "what": "str"
+   }
+  },
+  {
+   "n": 5,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "change": "enum(reword)",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "fix": "str",
+    "id": "str",
+    "kind": "enum(failure)",
+    "note": "str",
+    "queued": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 5,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "str",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "str",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "str",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 4,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "change": "enum(reword)",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "id": "str",
+    "kind": "enum(other)",
+    "note": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 4,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "str",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "null",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "str",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 4,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "str",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "str",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "empty",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 3,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "null",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "null",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "empty",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 3,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "null",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "str",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "empty",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "str",
+    "session": "str",
+    "sheet": "str",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 3,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "decides": "str",
+    "decision": "enum(dropped)",
+    "id": "str",
+    "offer": "null",
+    "session": "str"
+   }
+  },
+  {
+   "n": 3,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "base": "null",
+      "page": "str",
+      "text": "str"
+     }
+    },
+    "from": "null",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(page)",
+    "quote": "null",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(drafted)"
+   }
+  },
+  {
+   "n": 2,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "str",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "str",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "empty",
+        "label": "str"
+       }
+      },
+      {
+       "map": {
+        "description": "str",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 2,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "str",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "null",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "empty",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 2,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "basis": "str",
+      "because": "str",
+      "change": "str",
+      "error": "str",
+      "file": "str",
+      "fix": "str",
+      "key": "str"
+     }
+    },
+    "from": "null",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(reword)",
+    "quote": "null",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(drafted)"
+   }
+  },
+  {
+   "n": 2,
+   "dir": "changes",
+   "keys": {
+    "at": "ts",
+    "files": {
+     "list": [
+      {
+       "map": {
+        "after": "str",
+        "before": "str",
+        "rel": "str"
+       }
+      }
+     ]
+    },
+    "id": "str",
+    "key": "str",
+    "kind": "enum(domain)",
+    "session": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "change": "enum(reword)",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "id": "str",
+    "kind": "enum(other)",
+    "note": "str",
+    "queued": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "id": "str",
+    "kind": "enum(source)",
+    "note": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "id": "str",
+    "kind": "enum(stated)",
+    "note": "str",
+    "queued": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "change": "enum(reword)",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "id": "str",
+    "kind": "enum(source)",
+    "note": "str",
+    "queued": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "inbox",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "consent": "enum(prompt)",
+    "cwd": "str",
+    "domain": "str",
+    "fix": "str",
+    "id": "str",
+    "kind": "enum(failure)",
+    "note": "str",
+    "queued": "str",
+    "session": "str",
+    "source": "enum(agent)",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "null",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "str",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "empty",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "null",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "str",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "str",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "null",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "str",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "str",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "str",
+    "session": "str",
+    "sheet": "str",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "str",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "str",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "empty",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "str",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "id": "str",
+    "project": "str",
+    "session": "str",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "text": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "str",
+    "header": "str",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "null",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "empty",
+        "label": "str"
+       }
+      },
+      {
+       "map": {
+        "description": "str",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "null",
+    "header": "null",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "str",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "empty",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "picks",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "cwd": "str",
+    "domain": "null",
+    "header": "null",
+    "id": "str",
+    "multiSelect": "bool",
+    "notes": "null",
+    "options": {
+     "list": [
+      {
+       "map": {
+        "description": "str",
+        "label": "str"
+       }
+      }
+     ]
+    },
+    "pick": "str",
+    "project": "str",
+    "question": "str",
+    "reason": "null",
+    "session": "str",
+    "sheet": "null",
+    "source": "enum(pick)",
+    "status": "enum(user)",
+    "subject": "str",
+    "transcript": "str"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "basis": "str",
+      "change": "str",
+      "key": "str",
+      "not": "str",
+      "reading": "str"
+     }
+    },
+    "from": "null",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(reword)",
+    "quote": "null",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(drafted)"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "basis": "str",
+      "change": "str",
+      "do": "str",
+      "key": "str",
+      "not": "str",
+      "reading": "str"
+     }
+    },
+    "from": "null",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(reword)",
+    "quote": "null",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(drafted)"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "basis": "str",
+      "because": "str",
+      "do": "str",
+      "domain": "str",
+      "keywords": {
+       "list": [
+        "str"
+       ]
+      },
+      "kind": "str",
+      "not": "str",
+      "quote": "str",
+      "slug": "str",
+      "topic": "str"
+     }
+    },
+    "from": "str",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(rule)",
+    "quote": "str",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(unreleased)"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "basis": "str",
+      "change": "str",
+      "do": "str",
+      "error": "str",
+      "file": "str",
+      "fix": "str",
+      "key": "str",
+      "not": "str"
+     }
+    },
+    "from": "null",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(reword)",
+    "quote": "null",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(drafted)"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "basis": "str",
+      "change": "str",
+      "key": "str",
+      "quote": "str",
+      "source": "str",
+      "source_date": "day",
+      "topic": "str"
+     }
+    },
+    "from": "null",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(reword)",
+    "quote": "null",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(drafted)"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "applies_to": {
+       "list": [
+        "str"
+       ]
+      },
+      "basis": "str",
+      "change": "str",
+      "do": "str",
+      "error": "str",
+      "file": "str",
+      "fix": "str",
+      "key": "str",
+      "not": "str"
+     }
+    },
+    "from": "null",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(reword)",
+    "quote": "null",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(drafted)"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "basis": "str",
+      "because": "str",
+      "do": "str",
+      "domain": "str",
+      "error": "str",
+      "file": "str",
+      "fix": "str",
+      "keywords": {
+       "list": [
+        "str"
+       ]
+      },
+      "kind": "str",
+      "not": "str",
+      "slug": "str",
+      "topic": "str"
+     }
+    },
+    "from": "str",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(rule)",
+    "quote": "null",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(unreleased)"
+   }
+  },
+  {
+   "n": 1,
+   "dir": "queue",
+   "keys": {
+    "agent": "str",
+    "at": "ts",
+    "checked": "day",
+    "cwd": "str",
+    "domain": "str",
+    "fields": {
+     "map": {
+      "applies_to": {
+       "list": [
+        "str"
+       ]
+      },
+      "basis": "str",
+      "because": "str",
+      "change": "str",
+      "do": "str",
+      "error": "str",
+      "file": "str",
+      "fix": "str",
+      "key": "str",
+      "keywords": {
+       "list": [
+        "str"
+       ]
+      },
+      "not": "str"
+     }
+    },
+    "from": "null",
+    "id": "str",
+    "key": "str",
+    "kind": "enum(reword)",
+    "quote": "null",
+    "session": "str",
+    "text": "str",
+    "transcript": "str",
+    "unattended": "null",
+    "why": "enum(drafted)"
+   }
+  }
+ ]
+}
