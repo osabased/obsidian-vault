@@ -29,6 +29,20 @@ The numbers are in `docs/design-ingest.md` §5, under Measurements. In short:
 - On task-b, the fresh confirmation set, the vault tied raw sources inside the noise, and both beat no vault.
 - Refusing the lookup agent's call, with the passages in the refusal, beat seeding it, so the refusal is now the default.
 
+## The efficiency push (started 2026-12-07)
+
+The targets were set with the user and are recorded in auto memory (`efficiency-effort.md`), since `docs/design-efficiency.md` was never written. Each try's numbers are in the climb's record, `~/.autoresearch/runs/vault-tokens/TASK.md`, outside the repo.
+
+| Target | Result | Source |
+|---|---|---|
+| Tokens per answer ≥30% below the baseline | Met by try 7, the seeded lookup: −44% on confirm. The shipped default is the refusal instead, which has no fresh-a confirm number. Try 5, the nearest to it, scored −47% on holdout. On task-b the refusal used 131.7k tokens per answer against 169.8k for the seeded lookup, but its runs cost more ($2.48 against $1.63). | TASK.md (try 5, try 7 confirm); `design-ingest.md` §5 |
+| Answer quality holds (gain lower bound ≥ −0.03) | Met: try 7's confirm gain was +0.006 [−0.023, +0.036]. | TASK.md |
+| Lift doubled, or ≥0.25 | Missed: lift was 0.298 against 0.292 for the code before the push. The target was double that, 0.58; the lift stayed flat. | TASK.md (try 7 confirm) |
+| Session start ≤0.3 s | Last timed 2026-12-08: 220–256 ms warm on the working tree, 1.8–2.0 s from `.live`. Not timed at `680cd1a`. | TASK.md |
+| Off-topic prompts get no pages | The planned labeler test of the nudge never ran. Prompt excerpts were measured instead (18–26% of them helped) and are off by default. | TASK.md |
+| Test suite ≤60 s | Missed. The user accepted about 125 s. | memory |
+| Scale to 25k notes | Search passes. The prompt hook is borderline, and two slow no-index cases are open. | memory, linked sessions |
+
 ## Measuring
 
 - **How to run the bench.** The method and its gotchas are in `bench/DESIGN.md`, and where the data lives is in `~/.vault-bench/README.md`. An `answer` run uses the bench vault's last commit unless `VAULT_WORKING_TOOLS=1` is set.
