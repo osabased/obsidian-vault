@@ -38,8 +38,8 @@ test('refresh labels a rule unverified once the URL source it cites has changed'
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^changed http:\/\/127\.0\.0\.1:\d+\/ledger: raw\/refs\/ledger-guide\.[0-9a-f]{8}\.md$/m);
   const unverified = sectionOf(v.run('review.mjs', ['status'], { cwd }).stdout, 'Notes a changed source has left unverified') ?? [];
-  assert.match(unverified.join('\n'), /^- almanac\/ledger-v2: /m);
-  assert.match(unverified.join('\n'), /^- almanac\/ledger-v3: /m);
+  assert.match(unverified.join('\n'), / notes?: (?:.*, )?almanac\/ledger-v2(?:,|$)/m);
+  assert.match(unverified.join('\n'), / notes?: (?:.*, )?almanac\/ledger-v3(?:,|$)/m);
   const sid = sessionId();
   v.startSession(sid, { cwd });
   assert.match(ledgerEdit(v, sid), /- almanac\/ledger-v2: .* source changed on \d{4}-\d\d-\d\d/);

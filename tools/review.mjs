@@ -166,14 +166,31 @@ function newerSources() {
   });
 }
 
-// A note stays listed until its text changes, as the hooks label it, with the sources build found changed.
+// A note stays listed until its text changes, as the hooks label it, under each source build found changed. A line a
+// source, since one refresh can leave a hundred notes on a few sources; its source page comes first, since re-pointing
+// it clears the notes that cite the source only through a link to it.
 function unverifiedNotes() {
-  return notes().filter(n => unverifiedNow(derived(), n)).sort((a, b) => cmp(a.key, b.key)).map(n => {
-    const { since, sources } = unverifiedNow(derived(), n);
+  const ofPage = sourceIds(chains()).ofPage;
+  const group = () => ({ since: null, pages: [], notes: [] });
+  const bySource = new Map(), gone = group();
+  for (const n of [...notes()].sort((a, b) => cmp(a.key, b.key))) {
+    const unverified = unverifiedNow(derived(), n);
+    if (!unverified) continue;
+    const { since, sources } = unverified;
     const ids = Array.isArray(sources) ? sources.filter(id => chains().chains.has(id)) : [];
-    const changed = ids.map(id => `${id}, newer copy ${chains().chains.get(id).at(-1)}`);
-    return `- ${n.key}: since ${validDay(since) ? since : '(no date)'} · ${changed.join('; ') || '(the source is no longer in raw/refs/)'}`;
-  });
+    for (const id of ids.length ? ids : [null]) {
+      const g = id === null ? gone : bySource.get(id) ?? bySource.set(id, group()).get(id);
+      if (validDay(since) && (!g.since || since < g.since)) g.since = since;
+      if (id !== null && isSourcePage(n) && ofPage(n) === id) g.pages.push(n.key);
+      else g.notes.push(n.key);
+    }
+  }
+  const tail = g => `since ${g.since ?? '(no date)'}${g.pages.length ? ` · source page${g.pages.length > 1 ? 's' : ''} ${g.pages.join(', ')}` : ''}`
+    + `${g.notes.length ? ` · ${plural(g.notes.length, 'note')}: ${g.notes.join(', ')}` : ''}`;
+  return [
+    ...[...bySource].sort(byKey).map(([id, g]) => `- ${id}: newer copy ${chains().chains.get(id).at(-1)} ${tail(g)}`),
+    ...(gone.notes.length ? [`- (sources no longer in raw/refs/) ${tail(gone)}`] : []),
+  ];
 }
 
 function failedChecks() {

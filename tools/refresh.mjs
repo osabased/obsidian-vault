@@ -7,6 +7,7 @@ import { sourceChains, copyStem, sourceProblems, sha256 } from './lib/sources.mj
 import { clone, hasOrigin, fetchOrigin, hasCommit, remoteHead, lastChange, sizeAt, showAt } from './lib/git.mjs';
 import { build } from './lib/build.mjs';
 import { htmlText } from './lib/quotes.mjs';
+import { commonEnds, lineOps } from './lib/diff.mjs';
 
 const USAGE = 'usage: node tools/refresh.mjs';
 // Set in main, so a config that can't be read fails the run as any other error does.
@@ -91,38 +92,88 @@ const blocksOf = html => maskTimes(htmlText(noScripts(html).replace(BLOCK_TAGS, 
   .split('\n').map(b => b.replace(/\s+/g, ' ').trim()).filter(Boolean);
 const wordCount = text => (isHtml(text) ? htmlText(noScripts(text)) : text).split(/\s+/).filter(Boolean).length;
 
-// A news list or footer that pages of one site share changes on every page at once, and isn't what a note cites. So a
-// page whose every added block was also added to another page of its site this run, and whose every removed block was
-// also removed from another, reads the same. Whether a block is a site's goes by the change, not by the text: a word
-// or a number another page already held, added to this page alone, still counts. A page whose site had no other page
-// fetched this run has no change to share, so any change counts.
+// Sites nest a nav in a nav, so the chrome is cut by depth, not up to its first closing tag.
+const withoutChrome = html => {
+  let out = '', from = 0, depth = 0;
+  for (const m of html.matchAll(/<(\/?)(?:aside|nav|header|footer)\b[^>]*>/gi)) {
+    if (!m[1]) { if (!depth++) out += html.slice(from, m.index) + ' '; }
+    else if (depth && !--depth) from = m.index + m[0].length;
+  }
+  return depth ? out : out + html.slice(from);
+};
+// The blocks of a page's <article>, less the asides, navs, headers and footers inside it: the text a note cites, where a
+// site marks it. Not <main>: gamedeveloper.com's wraps the whole page, news lists in plain divs included.
+const articleBlocks = html => {
+  const bare = withoutChrome(noScripts(html));
+  return new Set([...bare.matchAll(/<article\b[^>]*>([\s\S]*)<\/article\s*>/gi)].flatMap(m => blocksOf(m[1])));
+};
+
+// A news list or footer that pages of one site share changes on every page at once, and isn't what a note cites, so a
+// page whose every change another page of its site also made this run reads the same. A change is a whole run of
+// blocks a line diff removes and adds, not a block's text, so values that swap places are a change, and a word another
+// page already held, added to this page alone, still counts. Past MAX_EDITS blocks the diff stops, and the change is
+// everything between the blocks both versions start and end with. A change wholly inside the page's article is its own
+// even when another page made the same one: the page reads as changed, and its other changes still count for the site.
+const MAX_EDITS = 400;
 function blockChanges(before, after) {
-  const [seqA, seqB] = [blocksOf(before), blocksOf(after)];
-  const [was, now] = [new Set(seqA), new Set(seqB)];
-  return { added: [...now].filter(b => !was.has(b)), removed: [...was].filter(b => !now.has(b)), seqA, seqB };
+  const [a, b] = [blocksOf(before), blocksOf(after)];
+  const [inBefore, inAfter] = [articleBlocks(before), articleBlocks(after)];
+  const own = run => run['-'].every(x => inBefore.has(x)) && run['+'].every(x => inAfter.has(x));
+  const ops = lineOps(a, b, MAX_EDITS);
+  if (!ops) {
+    const [head, tail] = commonEnds(a, b);
+    const run = { '-': a.slice(head, a.length - tail), '+': b.slice(head, b.length - tail) };
+    return { changes: new Set([JSON.stringify(run)]), own: own(run) };
+  }
+  slideUp(ops);
+  const changes = new Set();
+  let run = null, owned = false;
+  const flush = () => { if (run) { owned ||= own(run); changes.add(JSON.stringify(run)); } run = null; };
+  for (const [op, block] of ops) {
+    if (op === ' ') flush();
+    else (run ??= { '-': [], '+': [] })[op].push(block);
+  }
+  flush();
+  return { changes, own: owned };
 }
 
-function siteChanges(pages) {
-  const bySite = new Map();
+// A run that only removes, or only adds, can sit lower or higher when the block before it repeats its last one, and
+// where the diff puts it depends on the blocks around it: a news list that drops [Design, Studio closes] on a page
+// whose body starts with Design reads as [Studio closes, Design]. Moving each such run as high as it goes gives every
+// page the same run.
+function slideUp(ops) {
+  for (let start = 0; start < ops.length; start++) {
+    if (ops[start][0] === ' ') continue;
+    let end = start;
+    while (end < ops.length && ops[end][0] === ops[start][0]) end++;
+    if (end < ops.length && ops[end][0] !== ' ') { start = end; continue; }
+    while (start > 0 && ops[start - 1][0] === ' ' && ops[start - 1][1] === ops[end - 1][1]) {
+      const op = ops[start][0];
+      ops.splice(start - 1, end - start + 1, ...[ops[start - 1], ...ops.slice(start, end - 1)].map(([, block]) => [op, block]), [' ', ops[end - 1][1]]);
+      start--; end--;
+    }
+    start = end - 1;
+  }
+}
+
+function onlySiteWideChanges(pages) {
+  const site = url => URL.parse(url)?.host ?? '';
+  const changesOf = new Map(), madeBy = new Map();
   for (const { url, before, after } of pages) {
     if (!isHtml(before) || !isHtml(after)) continue;
-    const site = URL.parse(url)?.host ?? '';
-    const changes = bySite.get(site) ?? bySite.set(site, new Map()).get(site);
-    changes.set(url, blockChanges(before, after));
+    const made = before === after ? { changes: new Set(), own: false } : blockChanges(before, after);
+    changesOf.set(url, made);
+    const bySite = madeBy.get(site(url)) ?? madeBy.set(site(url), new Map()).get(site(url));
+    for (const c of made.changes) (bySite.get(c) ?? bySite.set(c, new Set()).get(c)).add(url);
   }
-  return (url, side, block) => [...(bySite.get(URL.parse(url)?.host ?? '') ?? [])].some(([u, c]) => u !== url && c[side].includes(block));
+  return url => {
+    const made = changesOf.get(url);
+    return !!made && !made.own && [...made.changes].every(c => madeBy.get(site(url)).get(c).size > 1);
+  };
 }
 
-function sameText(url, a, b, shared) {
-  if (isHtml(a) && isHtml(b)) {
-    const { added, removed, seqA, seqB } = blockChanges(a, b);
-    if (!added.every(x => shared(url, 'added', x)) || !removed.every(x => shared(url, 'removed', x))) return false;
-    // The blocks left once the site's changes are taken out must stay in order and count: values that swap places
-    // change no block's text.
-    const [gone, come] = [new Set(removed), new Set(added)];
-    const [restA, restB] = [seqA.filter(x => !gone.has(x)), seqB.filter(x => !come.has(x))];
-    return restA.length === restB.length && restA.every((x, i) => x === restB[i]);
-  }
+function sameText(url, a, b, sameOnSite) {
+  if (isHtml(a) && isHtml(b)) return sameOnSite(url);
   return !isHtml(a) && !isHtml(b) && maskTimes(a) === maskTimes(b);
 }
 
@@ -155,14 +206,14 @@ async function fetchUrl(chain, was, { data }) {
   return { got, sent };
 }
 
-function checkUrl(id, chain, chains, { got, sent }, { data, body }, shared) {
+function checkUrl(id, chain, chains, { got, sent }, { data, body }, sameOnSite) {
   const latest = chain.at(-1);
   if (got.status === 304) return { result: 'unchanged', note: ' (304)', etag: sent.etag ?? null, lastModified: sent.lastModified ?? null };
   const hash = sha256(got.text);
   const headers = { etag: got.etag, lastModified: got.lastModified };
   if (data.sha256 && hash === data.sha256) return { result: 'unchanged', ...headers };
   const manifest = chains.files.get(latest).manifest;
-  if (data.sha256 && !manifest && sameText(data.url, body, got.text, shared)) return { result: 'unchanged', note: ' (same text)', ...headers };
+  if (data.sha256 && !manifest && sameText(data.url, body, got.text, sameOnSite)) return { result: 'unchanged', note: ' (same text)', ...headers };
   // A sign-in or challenge page served in place of the page would replace the source with itself.
   const [had, has] = [wordCount(body), wordCount(got.text)];
   if (!manifest && had >= 200 && has * 4 < had) {
@@ -273,12 +324,12 @@ async function main() {
   for (const id of ids.filter(isGit)) results.set(id, await guarded(() => checkGit(chains.chains.get(id), copies.get(id))));
   const urls = ids.filter(id => !isGit(id));
   const fetched = await inPool(urls, 8, id => guarded(() => fetchUrl(chains.chains.get(id), before.sources?.[id], copies.get(id))));
-  const shared = siteChanges(urls.flatMap((id, i) => fetched[i].got?.text
+  const sameOnSite = onlySiteWideChanges(urls.flatMap((id, i) => fetched[i].got?.text
     ? [{ url: copies.get(id).data.url, before: copies.get(id).body, after: fetched[i].got.text }]
     : []));
   for (const [i, id] of urls.entries()) {
     results.set(id, fetched[i].result === 'failed' ? fetched[i]
-      : await guarded(() => checkUrl(id, chains.chains.get(id), chains, fetched[i], copies.get(id), shared)));
+      : await guarded(() => checkUrl(id, chains.chains.get(id), chains, fetched[i], copies.get(id), sameOnSite)));
   }
 
   const day = today();

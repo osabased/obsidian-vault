@@ -314,7 +314,7 @@ test('a newer copy with no fetched day labels the rule source changed, as review
   const sid = sessionId();
   v.startSession(sid, { cwd });
   assert.match(lineOf(ledgerEdit(v, sid), 'almanac/ledger-v2'), / · source changed(?: More: \S+\.md)?$/);
-  assert.match(v.run('review.mjs', ['status'], { cwd }).stdout, /^- almanac\/ledger-v2: since \(no date\)/m);
+  assert.match(v.run('review.mjs', ['status'], { cwd }).stdout, / since \(no date\) .* notes?: (?:.*, )?almanac\/ledger-v2(?:,|$)/m);
 });
 
 // A project of the almanac domain, or with marker false a plain folder, whose lockfile pins pkg at version.

@@ -8,62 +8,13 @@ import { entryOf } from './queue.mjs';
 import { sha256 } from './sources.mjs';
 import { withoutTldr, placeTldr, tldrBlock } from './tldr.mjs';
 import { refuse, line } from './input.mjs';
+import { lineOps } from './diff.mjs';
 
 // A page change: the whole new text of a page under wiki/, offered as the diff the user agrees to. base, the hash of the
 // file the offer was made against, comes only from a stored offer or a review queue entry, so keep can tell the page
 // changed since, and an entry offered again can tell the page changed since it was made.
 
 const PAGE_FIELDS = ['page', 'text', 'delete', 'hold', 'asked'];
-
-// The fewest removed and added lines that turn a into b, by Myers' diff, with the common head and tail taken off first,
-// since a page change touches few lines of many. Removed lines come before added ones where both fit. Its work grows
-// with the edits, so it gives null once they pass maxEdits.
-function lineOps(a, b, maxEdits) {
-  let head = 0;
-  while (head < a.length && head < b.length && a[head] === b[head]) head++;
-  let tail = 0;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-  const mid = middleOps(a.slice(head, a.length - tail), b.slice(head, b.length - tail), maxEdits);
-  return mid && [...a.slice(0, head).map(l => [' ', l]), ...mid, ...a.slice(a.length - tail).map(l => [' ', l])];
-}
-
-// v[k] is how far along x the furthest path with k more removals than additions reaches; each round's v is kept to
-// walk the path back.
-function middleOps(x, y, maxEdits) {
-  const [n, m] = [x.length, y.length];
-  if (!n || !m) return n + m > maxEdits ? null : [...x.map(l => ['-', l]), ...y.map(l => ['+', l])];
-  const most = Math.min(n + m, maxEdits);
-  const off = most + 1;
-  const v = new Int32Array(2 * most + 3);
-  const trace = [];
-  for (let d = 0; d <= most; d++) {
-    trace.push(v.slice(off - d, off + d + 1));
-    for (let k = -d; k <= d; k += 2) {
-      let i = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
-      let j = i - k;
-      while (i < n && j < m && x[i] === y[j]) { i++; j++; }
-      v[off + k] = i;
-      if (i >= n && j >= m) return walkBack(x, y, trace);
-    }
-  }
-  return null;
-}
-
-function walkBack(x, y, trace) {
-  const out = [];
-  let [i, j] = [x.length, y.length];
-  for (let d = trace.length - 1; d > 0; d--) {
-    const at = k => trace[d][k + d];
-    const k = i - j;
-    const down = k === -d || (k !== d && at(k - 1) < at(k + 1));
-    const from = down ? k + 1 : k - 1;
-    const [pi, pj] = [at(from), at(from) - from];
-    while (i > pi && j > pj) { out.push([' ', x[--i]]); j--; }
-    out.push(down ? ['+', y[--j]] : ['-', x[--i]]);
-  }
-  while (i > 0) out.push([' ', x[--i]]);
-  return out.reverse();
-}
 
 // The characters any diff of a to b shows at least: a line is kept only against an equal line, so each line one side
 // holds more often than the other is shown removed or added.

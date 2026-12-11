@@ -34,7 +34,7 @@ test('a note saved again with the same text stays unverified in later sessions a
     assert.match(ledgerEdit(v, sid), labelled, `session ${i + 1} after the save`);
   }
   const listed = sectionOf(v.run('review.mjs', ['status'], { cwd }).stdout, 'Notes a changed source has left unverified') ?? [];
-  assert.match(listed.join('\n'), /^- almanac\/ledger-v2: /m);
+  assert.match(listed.join('\n'), / notes?: (?:.*, )?almanac\/ledger-v2(?:,|$)/m);
 });
 
 test('a copy that lands in raw/refs/ with no note changed is derived at the next session start', t => {

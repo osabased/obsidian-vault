@@ -316,6 +316,92 @@ test('a block of text two pages of a site share does not count as a change, and 
   assert.ok(lines(r).includes(`changed ${a}: raw/refs/a.${sha256(changed).slice(0, 8)}.md`), r.stdout);
 });
 
+test('a news list two pages of a site share that reshuffles labels it repeats does not count as a change', async t => {
+  const item = ([tag, title, by]) => `<div><span>${tag}</span><a href="/n">${title}</a><span>by</span><span>${by}</span></div>`;
+  const page = (word, items) => `<!doctype html>\n<html><body><p>Hold the button ${word} to charge.</p><aside>${items.map(item).join('')}</aside></body></html>\n`;
+  const was = [['Programming', 'Engine ships', 'Imran Khan'], ['Design', 'Studio closes', 'Jo Lee']];
+  const now = [['Business', 'Tax credit asked', 'Imran Khan'], ['Programming', 'Engine ships', 'Imran Khan']];
+  const server = await serve(t, { '/a': { body: page('down', now) }, '/b': { body: page('up', now) } });
+  const v = makeVault(t);
+  const [a, b] = [server.url('/a'), server.url('/b')];
+  saved(v, 'raw/refs/a.md', { url: a, fetched: '2026-10-01', sha256: sha256(page('down', was)) }, page('down', was));
+  saved(v, 'raw/refs/b.md', { url: b, fetched: '2026-10-01', sha256: sha256(page('up', was)) }, page('up', was));
+  const before = filesUnder(v, 'raw');
+  const r = await refresh(v);
+  assert.ok(lines(r).includes(`unchanged ${a} (same text)`), r.stdout);
+  assert.ok(lines(r).includes(`unchanged ${b} (same text)`), r.stdout);
+  assert.deepEqual(filesUnder(v, 'raw'), before, 'a reshuffled news list saved a copy');
+});
+
+test('a news list two pages of a site share that reshuffles a label the page body also holds does not count as a change', async t => {
+  const item = ([tag, title]) => `<div><span>${tag}</span><a href="/n">${title}</a></div>`;
+  const page = (word, items) => `<!doctype html>\n<html><body><h2>Programming</h2><p>Hold the button ${word} to charge.</p><h2>Design</h2>`
+    + `<aside>${items.map(item).join('')}</aside></body></html>\n`;
+  const was = [['Programming', 'Engine ships'], ['Design', 'Studio closes']];
+  const now = [['Design', 'Tax credit asked'], ['Programming', 'Engine ships']];
+  const server = await serve(t, { '/a': { body: page('down', now) }, '/b': { body: page('up', now) } });
+  const v = makeVault(t);
+  const [a, b] = [server.url('/a'), server.url('/b')];
+  saved(v, 'raw/refs/a.md', { url: a, fetched: '2026-10-01', sha256: sha256(page('down', was)) }, page('down', was));
+  saved(v, 'raw/refs/b.md', { url: b, fetched: '2026-10-01', sha256: sha256(page('up', was)) }, page('up', was));
+  const r = await refresh(v);
+  assert.ok(lines(r).includes(`unchanged ${a} (same text)`), r.stdout);
+  assert.ok(lines(r).includes(`unchanged ${b} (same text)`), r.stdout);
+});
+
+test('a news list that drops an entry whose label begins only one page\'s body does not count as a change on either', async t => {
+  const page = (body, items) => `<!doctype html>\n<html><body><div>${items.map(x => `<p>${x}</p>`).join('')}</div>${body}</body></html>\n`;
+  const was = ['Programming', 'Engine ships', 'Design', 'Studio closes'], now = was.slice(0, 2);
+  const [bodyA, bodyB] = ['<h2>Design</h2><p>Hold the button down.</p>', '<p>Hold the button up.</p>'];
+  const server = await serve(t, { '/a': { body: page(bodyA, now) }, '/b': { body: page(bodyB, now) } });
+  const v = makeVault(t);
+  const [a, b] = [server.url('/a'), server.url('/b')];
+  saved(v, 'raw/refs/a.md', { url: a, fetched: '2026-10-01', sha256: sha256(page(bodyA, was)) }, page(bodyA, was));
+  saved(v, 'raw/refs/b.md', { url: b, fetched: '2026-10-01', sha256: sha256(page(bodyB, was)) }, page(bodyB, was));
+  const r = await refresh(v);
+  assert.ok(lines(r).includes(`unchanged ${a} (same text)`), r.stdout);
+  assert.ok(lines(r).includes(`unchanged ${b} (same text)`), r.stdout);
+});
+
+test('a news list two pages of a site share does not count as a change however many entries it replaces', async t => {
+  const list = n => `<aside>${Array.from({ length: 300 }, (_, i) => `<p>Story ${n}-${i}</p>`).join('')}</aside>`;
+  const page = (word, n) => `<!doctype html>\n<html><body><p>Hold the button ${word} to charge.</p>${list(n)}</body></html>\n`;
+  const server = await serve(t, { '/a': { body: page('down', 2) }, '/b': { body: page('up', 2) } });
+  const v = makeVault(t);
+  const [a, b] = [server.url('/a'), server.url('/b')];
+  saved(v, 'raw/refs/a.md', { url: a, fetched: '2026-10-01', sha256: sha256(page('down', 1)) }, page('down', 1));
+  saved(v, 'raw/refs/b.md', { url: b, fetched: '2026-10-01', sha256: sha256(page('up', 1)) }, page('up', 1));
+  const r = await refresh(v);
+  assert.ok(lines(r).includes(`unchanged ${a} (same text)`), r.stdout);
+  assert.ok(lines(r).includes(`unchanged ${b} (same text)`), r.stdout);
+});
+
+test('the same edit to the article text of two pages of a site counts as a change on each', async t => {
+  const page = (word, note = '') => `<!doctype html>\n<html><body><nav><a href="/">Home</a></nav><article><p>Hold the button ${word} to charge.</p>${note}</article></body></html>\n`;
+  const note = '<p>This class is deprecated.</p>';
+  const server = await serve(t, { '/a': { body: page('down', note) }, '/b': { body: page('up', note) } });
+  const v = makeVault(t);
+  const [a, b] = [server.url('/a'), server.url('/b')];
+  saved(v, 'raw/refs/a.md', { url: a, fetched: '2026-10-01', sha256: sha256(page('down')) }, page('down'));
+  saved(v, 'raw/refs/b.md', { url: b, fetched: '2026-10-01', sha256: sha256(page('up')) }, page('up'));
+  const r = await refresh(v);
+  assert.ok(lines(r).some(l => l.startsWith(`changed ${a}: `)), r.stdout);
+  assert.ok(lines(r).some(l => l.startsWith(`changed ${b}: `)), r.stdout);
+});
+
+test('a page whose article changed still counts toward the news list it shares, so the other page reads the same', async t => {
+  const page = (word, news, note = '') => `<!doctype html>\n<html><body><article><p>Hold the button ${word} to charge.</p>${note}<p>Let go to fire.</p></article>`
+    + `<div><p>${news}</p></div></body></html>\n`;
+  const server = await serve(t, { '/a': { body: page('down', 'Engine ships', '<p>Deprecated.</p>') }, '/b': { body: page('up', 'Engine ships') } });
+  const v = makeVault(t);
+  const [a, b] = [server.url('/a'), server.url('/b')];
+  saved(v, 'raw/refs/a.md', { url: a, fetched: '2026-10-01', sha256: sha256(page('down', 'Studio closes')) }, page('down', 'Studio closes'));
+  saved(v, 'raw/refs/b.md', { url: b, fetched: '2026-10-01', sha256: sha256(page('up', 'Studio closes')) }, page('up', 'Studio closes'));
+  const r = await refresh(v);
+  assert.ok(lines(r).some(l => l.startsWith(`changed ${a}: `)), r.stdout);
+  assert.ok(lines(r).includes(`unchanged ${b} (same text)`), r.stdout);
+});
+
 test('a block added to one page counts as a change even when another page of the site already holds it', async t => {
   const page = (extra = '') => `<!doctype html>\n<html><body><p>Hold the button down to charge.</p>${extra}</body></html>\n`;
   const b = '<p>Ammo per clip.</p><table><tr><td>Deprecated</td><td>5</td></tr></table>';
