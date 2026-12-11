@@ -206,12 +206,17 @@ export const cuedGroups = text => {
   const tokens = new Set(tokensOf(text));
   return GROUPS.filter(g => CUES[g]?.some(w => tokens.has(w)));
 };
-// A long request names many things, and the part it wants sits by its cue: "add VFX to the roar animation in cat.rbxl".
-const NEAR = 6;
+// The part a request wants is named by the words just before its cue, "a lightning aura", "the wind up effect"; up to
+// three, back to the first stop word. On 1,322 real prompts (2026-12-11), every word within six of a cue gave parts to
+// 30 prompts of which about 4 fit the request, and these words to 18 of which about 5 did.
 const nearCues = text => {
   const tokens = tokensOf(text);
-  const at = tokens.flatMap((w, i) => (CUED.has(w) ? [i] : []));
-  return [...new Set(tokens.filter((w, i) => w.length > 2 && !STOP.has(w) && at.some(c => Math.abs(c - i) <= NEAR)))];
+  const out = [];
+  tokens.forEach((cue, c) => {
+    if (!CUED.has(cue)) return;
+    for (let i = c - 1; i >= 0 && c - i <= 3 && !STOP.has(tokens[i]); i--) if (tokens[i].length > 2) out.push(tokens[i]);
+  });
+  return [...new Set(out)];
 };
 // A cue says what kind of part, not which one, and these words name no part a request means, though some parts carry them
 // ("Skill", "Test", "Fixed circle impact").
@@ -224,6 +229,14 @@ const NOT_SUBJECT = new Set([...Object.values(CUES).flat(), ...`
   roblox studio game games project projects file files folder reference references ref refs part parts model models script
   scripts module session sessions agent agents claude style styled styles tool tools vault rbxm rbxl rbxmx rbxlx
   open main back server quality color colors pipeline pipelines workflow research opensource opensourced`.split(/\s+/).filter(Boolean)]);
+
+// What a request asks the catalog for, from its words alone: its cued groups and the words that may name a part, or '' when
+// it asks for nothing. A hook can tell from this, without opening the catalog, that a request is one it already served.
+export const partsQuery = text => {
+  const groups = cuedGroups(text);
+  const subjects = groups.length ? nearCues(text).filter(w => !NOT_SUBJECT.has(w)) : [];
+  return subjects.length ? `${groups.join(' ')}: ${subjects.join(' ')}` : '';
+};
 
 export const partLines = (h, lead = '', indent = '') => {
   const json = x => JSON.stringify(x);
@@ -241,7 +254,7 @@ export const partLines = (h, lead = '', indent = '') => {
 // an index build of the whole file (427 ms for 13,456 rows, 2026-12-11); a missing catalog gives none.
 export function partsFor(text, { budget = 3000, top = 3, seen = () => false, file = catalogFile() } = {}) {
   const groups = cuedGroups(text);
-  if (!groups.length || !budget || !fs.existsSync(file)) return [];
+  if (!partsQuery(text) || !budget || !fs.existsSync(file)) return [];
   const cat = openCatalog(file);
   try {
     const out = [];
