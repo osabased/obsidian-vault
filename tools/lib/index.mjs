@@ -16,8 +16,9 @@ import { checkBudget, withBudget, remaining } from './deadline.mjs';
 // ranker's exactly; a note outside FTS5's pool could still rank above one inside it, and none did there.
 //
 // On unless VAULT_INDEX=0, and needs a Node whose SQLite has FTS5; until a watcher has built it, searches rank in the
-// previous version's index if one is current (see previous()), and otherwise in memory. A failure while ranking falls back
-// to the in-memory ranker; one while reading a hit's body, after the ranker has returned, does not.
+// previous version's index (see servePrevious()), and otherwise in memory. Notes an index doesn't hold as they are on
+// disk rank from their files (see overlay()). A failure while ranking falls back to the in-memory ranker; one while
+// reading a hit's body, after the ranker has returned, does not.
 //
 // With no live watcher, a search first stats every note to catch the index up, which at 25,000 notes on Windows costs
 // more than the search: callers that can await call warmIndex() first, which runs the stats at once in the thread pool.
@@ -45,8 +46,8 @@ const POOL = 400;
 const READER_BUSY_MS = 250;
 const WRITER_BUSY_MS = 5000;
 const BATCH = 300;
-// A hook brings the index up to date within this, or a quarter of its time left if less, and otherwise ranks in the
-// index as it is; what it indexed by then stays for the next call.
+// A call brings the index up to date within this, or a quarter of a hook's time left if less, and ranks what it left
+// from the files; what it indexed by then stays for the next call.
 const CATCH_UP_MS = 1000;
 
 const sqlite = (() => {
@@ -134,10 +135,9 @@ const str = x => (typeof x === 'string' ? x : null);
 
 const clearNote = (db, id) => stmt(db, 'delete from nt where rowid = ?').run(id);
 
-// One note or source file read from disk into the index, or out of it when the file is gone or, for a source, has no
-// text.
-function indexFile(db, rel, listed) {
-  const old = stmt(db, 'select id from notes where rel = ?').get(rel);
+// What the index holds of one note or source file as it is on disk: its row's columns after rel, in the order the
+// update below sets them, and its fields' tokens joined. Null when the file is gone.
+function derive(rel, listed) {
   let st, fields, row;
   try {
     st = listedAs(rel, listed) ? fs.statSync(fullOf(rel), { throwIfNoEntry: false }) : null;
@@ -155,16 +155,26 @@ function indexFile(db, rel, listed) {
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
   }
-  if (!st || !fields) {
+  if (!st || !fields) return null;
+  const toks = fields.map(([, t]) => words(t));
+  const len = fields.reduce((s, [w], i) => s + w * toks[i].length, 0);
+  row.push(st.mtimeMs, st.size, Date.now(), len);
+  return { row, text: [0, 1, 2].map(i => toks[i]?.join(' ') ?? '') };
+}
+
+// One note or source file read from disk into the index, or out of it when the file is gone or, for a source, has no
+// text.
+function indexFile(db, rel, listed) {
+  const old = stmt(db, 'select id from notes where rel = ?').get(rel);
+  const d = derive(rel, listed);
+  if (!d) {
     if (old) {
       clearNote(db, old.id);
       stmt(db, 'delete from notes where id = ?').run(old.id);
     }
     return;
   }
-  const toks = fields.map(([, t]) => words(t));
-  const len = fields.reduce((s, [w], i) => s + w * toks[i].length, 0);
-  row.push(st.mtimeMs, st.size, Date.now(), len);
+  const { row } = d;
   let id;
   if (old) {
     id = old.id;
@@ -173,16 +183,18 @@ function indexFile(db, rel, listed) {
   } else {
     id = Number(stmt(db, 'insert into notes(rel, key, domain, type, kind, topic, retired, replaces, m, s, at, len) values(?,?,?,?,?,?,?,?,?,?,?,?)').run(rel, ...row).lastInsertRowid);
   }
-  stmt(db, 'insert into nt(rowid, name, mid, body) values(?, ?, ?, ?)').run(id, ...toks.map(t => t.join(' ')));
+  stmt(db, 'insert into nt(rowid, name, mid, body) values(?, ?, ?, ?)').run(id, ...d.text);
 }
 
 // A note that fails to index is logged and left out, in a savepoint so the rest of its batch stands; it is tried again
 // when its file changes or at the next full stat. between() runs after each batch, which the watcher uses to beat. Past
-// the budget it commits what it did and throws EBUDGET.
+// the budget it commits what it did and throws EBUDGET. A Set of rels loses each one once it is indexed, so what is left
+// in it is what the index doesn't hold as it is on disk.
 function indexFiles(db, rels, between = () => {}, listed = null) {
   const list = [...rels];
   for (let i = 0; i < list.length; i += BATCH) {
     let stopped = null;
+    const done = [];
     tx(db, () => {
       for (const rel of list.slice(i, i + BATCH)) {
         try { checkBudget(); } catch (e) { stopped = e; break; }
@@ -190,6 +202,7 @@ function indexFiles(db, rels, between = () => {}, listed = null) {
         try {
           indexFile(db, rel, listed);
           db.exec('release one');
+          done.push(rel);
         } catch (e) {
           db.exec('rollback to one');
           db.exec('release one');
@@ -198,6 +211,7 @@ function indexFiles(db, rels, between = () => {}, listed = null) {
         }
       }
     });
+    if (rels instanceof Set) for (const rel of done) rels.delete(rel);
     if (stopped) throw stopped;
     between();
   }
@@ -290,8 +304,9 @@ const watcherOf = db => {
 };
 const isLive = w => w && Date.now() - w.beat < LIVE_MS;
 
-// undefined until a call has looked; then the index, or null, which warmIndex() keeps for the process. partial is this
-// version's index while a catch-up that ran out of time left it behind, which the next call with time resumes.
+// undefined until a call has looked; then what serves, or null, which warmIndex() keeps for the process: an index, and the
+// rels whose rows it doesn't hold as they are on disk, which rank from their files (see overlay()). partial is this
+// version's while a catch-up that ran out of time left it behind, which the next call with time resumes.
 let cached;
 let partial = null;
 function built() {
@@ -333,7 +348,7 @@ function previous() {
       const stamp = getMeta(db, 'stamp');
       if (stamp?.startsWith(`${VERSION}:`) && getMeta(db, 'ready') === stamp && getMeta(db, 'words') === TOKENS()) {
         for (const sql of PROBES) db.prepare(sql);
-        found.push({ db, live: Boolean(isLive(watcherOf(db))), at: at(name) });
+        found.push({ db, live: Boolean(isLive(watcherOf(db))), at: at(name), name });
         continue;
       }
     } catch {}
@@ -344,8 +359,54 @@ function previous() {
   return found[0] ?? null;
 }
 
-// Whether catchUp ran within the hook's budget. Past it, the index holds what was indexed by then, and serves as it is.
-// A writer holding the lock past the wait is mid-batch: the call reads what is there.
+// Rows of a previous version's index this code derives again, spread over its notes, and its smallest sources.
+const SAMPLE = 40;
+const SAMPLE_RAW = 4;
+// Whether this code derives what a previous version's index holds, on a sample of its rows whose files haven't changed:
+// most changes to the code leave every row as it was (none of 3,454 rows differed across 12 commits, 2026-12-11), and
+// one that changes the format changes most notes, which a sample finds. A change that touches only rare notes passes
+// it, and those rank as the previous version derived them until this version's index is built.
+function derivesAlike(prev) {
+  const { db, dirty, listed } = prev;
+  const { n } = db.prepare("select count(*) as n from notes where type is not 'raw'").get();
+  const step = Math.max(1, Math.floor(n / SAMPLE));
+  const rows = [
+    ...db.prepare(`select * from (select row_number() over (order by id) as i, * from notes where type is not 'raw') where i % ? = 0 limit ?`).all(step, SAMPLE),
+    ...db.prepare("select * from notes where type = 'raw' and retired = 0 order by s limit ?").all(SAMPLE_RAW),
+  ].filter(r => {
+    if (dirty.has(r.rel)) return false;
+    const st = fs.statSync(fullOf(r.rel), { throwIfNoEntry: false });
+    return st && st.mtimeMs === r.m && st.size === r.s;
+  });
+  const text = db.prepare('select name, mid, body from nt where rowid = ?');
+  for (const r of rows) {
+    const d = derive(r.rel, listed);
+    const stored = text.get(r.id);
+    const same = d && stored && ['name', 'mid', 'body'].every((c, i) => (stored[c] ?? '') === d.text[i])
+      && [r.key, r.domain, r.type, r.kind, r.topic, r.retired, r.replaces, r.m, r.s].every((v, i) => v === d.row[i]) && r.len === d.row[10];
+    if (!same) {
+      logError('search index', new Error(`the previous version's index (${prev.name}) holds ${r.rel} otherwise than this code derives it, so it isn't served`));
+      return false;
+    }
+  }
+  return true;
+}
+// The previous version's index, with the rels changed since it was written, when this code derives the rest alike.
+function servePrevious(prev, { todo, listed }) {
+  const served = { db: prev.db, dirty: todo, listed };
+  try {
+    if (derivesAlike({ ...served, name: prev.name })) return served;
+  } catch (e) {
+    prev.db.close();
+    throw e;
+  }
+  prev.db.close();
+  return null;
+}
+const UNCHANGED = () => ({ todo: new Set(), listed: null });
+
+// Whether catchUp ran within the hook's budget. Past it, the index holds what was indexed by then, and the rest ranks
+// from its files. A writer holding the lock past the wait is mid-batch: the call ranks what it hasn't indexed from files.
 function caughtUp(db, catchUp) {
   let done = true;
   try {
@@ -359,38 +420,42 @@ function caughtUp(db, catchUp) {
   } catch {}
   return done;
 }
-// The index of this version, brought up to date by a stat of every note unless a live watcher keeps it so, and as it is
-// when a hook's catch-up outlasts its budget. While this version's isn't built, the previous version's when a live watcher
-// keeps it current. Null when there is neither: this call then ranks in memory.
+// This version's index, brought up to date by a stat of every note unless a live watcher keeps it so, with what a hook's
+// catch-up left to index; while it isn't built, the previous version's (see servePrevious()). Null when there is neither,
+// or a stat outlasts the hook's budget: this call then ranks in memory.
 function ready() {
   if (cached !== undefined) return cached;
-  const db = partial ?? built();
-  if (!db) {
-    const prev = previous();
-    if (prev?.live) return (cached = prev.db);
-    prev?.db.close();
-    return null;
+  if (!partial) {
+    const db = built();
+    if (!db) {
+      const prev = previous();
+      if (!prev) return null;
+      let changes;
+      try {
+        changes = prev.live ? UNCHANGED() : withBudget(remaining() / 2, () => changedSync(prev.db));
+      } catch (e) {
+        prev.db.close();
+        if (e?.code === 'EBUDGET') return null;
+        throw e;
+      }
+      return (cached = servePrevious(prev, changes));
+    }
+    partial = { db, dirty: null, listed: null };
   }
-  partial = db;
+  const state = partial;
+  const { db } = state;
   if (caughtUp(db, () => {
-    if (isLive(watcherOf(db))) return;
-    const { todo, listed } = changedSync(db);
-    if (todo.size) indexFiles(db, todo, undefined, listed);
+    if (!state.dirty) {
+      if (isLive(watcherOf(db))) state.dirty = new Set();
+      else Object.assign(state, (({ todo, listed }) => ({ dirty: todo, listed }))(changedSync(db)));
+    }
+    if (state.dirty.size) indexFiles(db, state.dirty, undefined, state.listed);
   })) {
-    cached = db;
+    cached = state;
     partial = null;
   }
-  return db;
-}
-// The previous version's index when a live watcher keeps it current, or a stat of every note finds none changed since.
-async function currentPrevious() {
-  const prev = previous();
-  if (!prev) return null;
-  if (prev.live) return prev.db;
-  const { todo } = await changed(prev.db, false, true);
-  if (!todo.size) return prev.db;
-  prev.db.close();
-  return null;
+  // A stat cut short knows of no change: the index serves as it is.
+  return state.dirty ? state : { db, dirty: new Set(), listed: null };
 }
 
 // ready() with its stats run at once, for an entry point to await before it ranks: with no live watcher, the stat of
@@ -400,49 +465,55 @@ export async function warmIndex() {
   if (cached !== undefined || partial) return;
   try {
     const db = built();
-    if (!db) { cached = await currentPrevious(); return; }
+    if (!db) {
+      const prev = previous();
+      cached = prev && servePrevious(prev, prev.live ? UNCHANGED() : await changed(prev.db, false, true));
+      return;
+    }
     if (isLive(watcherOf(db))) {
       caughtUp(db, () => {});
-      cached = db;
+      cached = { db, dirty: new Set(), listed: null };
       return;
     }
     const t = performance.now();
     const { todo, listed } = await changed(db, false, true);
+    const state = { db, dirty: todo, listed };
     // The stats can't stop partway, so the budget counts their time, and only indexing what they found can run past it.
     const spent = performance.now() - t;
     if (caughtUp(db, () => withBudget(Math.min(CATCH_UP_MS, remaining() / 4) - spent, () => {
       if (todo.size) indexFiles(db, todo, undefined, listed);
-    }))) cached = db;
-    else partial = db;
+    }))) cached = state;
+    else partial = state;
   } catch (e) {
     logError('search index', e);
   }
 }
 
 // The filter as SQL over notes, as ranker() applies it: retired notes are never searched, and source files only when
-// raw asks for them and no filter is set, less the copies a newer one replaces.
+// raw asks for them and no filter is set, less the copies a newer one replaces. replaces is a query of the rels a newer
+// copy replaces, and rels one of every raw rel.
 // The source files sources names: each one, the files under it when a folder, and the copies refresh saved of it,
 // <stem>.<8 hex>[-n].<ext> with its extension, as the caller's own test allows them. Matched here and passed as one list:
 // a LIKE per name passes SQLite's expression depth of 1000 at 250 names, and a list of patterns is tried on every row.
-function namedSources(db, sources) {
+function namedSources(db, sources, rels) {
   const lc = s => s.toLowerCase();
   const stemOf = rel => lc(`${rel.slice(0, rel.lastIndexOf('/') + 1)}${copyStem(rel)}${path.posix.extname(rel)}`);
   const named = new Set(sources.map(lc));
   const stems = new Set(sources.map(stemOf));
   const reaches = rel => named.has(lc(rel)) || stems.has(stemOf(rel))
     || rel.split('/').slice(2, -1).some((_, i, dirs) => named.has(lc(`raw/refs/${dirs.slice(0, i + 1).join('/')}`)));
-  return db.prepare("select rel from notes where type = 'raw'").all().map(r => r.rel).filter(reaches);
+  return db.prepare(rels).all().map(r => r.rel).filter(reaches);
 }
 
-function filterOf({ domain, domains, kind, topic, raw, sources }, db) {
+function filterOf({ domain, domains, kind, topic, raw, sources }, db, { replaces, rels }) {
   const where = ['notes.retired = 0'];
   const args = [];
   if (sources) {
-    where.push("notes.type = 'raw' and notes.rel not in (select replaces from notes where replaces is not null)");
+    where.push(`notes.type = 'raw' and notes.rel not in (${replaces})`);
     where.push('notes.rel in (select value from json_each(?))');
-    args.push(JSON.stringify(namedSources(db, sources)));
+    args.push(JSON.stringify(namedSources(db, sources, rels)));
   } else if (raw && domain === undefined && kind === undefined && topic === undefined) {
-    where.push("(notes.type is not 'raw' or notes.rel not in (select replaces from notes where replaces is not null))");
+    where.push(`(notes.type is not 'raw' or notes.rel not in (${replaces}))`);
   } else where.push("notes.type is not 'raw'");
   if (domain !== undefined) { where.push('notes.domain = ?'); args.push(domain.toLowerCase()); }
   if (domains) {
@@ -456,6 +527,46 @@ function filterOf({ domain, domains, kind, topic, raw, sources }, db) {
 }
 
 const quoted = t => `"${t.replace(/"/g, '""')}"`;
+
+// The rels an index doesn't hold as they are on disk, derived from their files into temp tables of its connection, which
+// the ranker reads in place of the index's own rows of them: so a change ranks as it is before the index is written, and
+// no row is served as it was. A file that fails to derive, or that the budget leaves, is in neither. False when the
+// index holds every rel as it is.
+function overlay(state) {
+  if (!state.dirty.size) return false;
+  if (state.view === state.dirty.size) return true;
+  const { db } = state;
+  db.exec(`create temp table if not exists odirty(id integer primary key);
+create temp table if not exists onotes(id integer primary key, rel text, key text, domain text, type text, kind text,
+  topic text, retired int, m real, s int, at real, len real, replaces text);
+create virtual table if not exists temp.ont using fts5(name, mid, body, tokenize='ascii');
+create virtual table if not exists temp.oterms using fts5vocab(temp, ont, instance);
+delete from temp.odirty; delete from temp.onotes; delete from temp.ont;`);
+  db.prepare('insert into temp.odirty select id from main.notes where rel in (select value from json_each(?))').run(JSON.stringify([...state.dirty]));
+  const add = db.prepare('insert into temp.onotes(id, rel, key, domain, type, kind, topic, retired, replaces, m, s, at, len) values(?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  const addText = db.prepare('insert into temp.ont(rowid, name, mid, body) values(?, ?, ?, ?)');
+  let id = 0;
+  try {
+    withBudget(remaining() / 2, () => {
+      for (const rel of state.dirty) {
+        checkBudget();
+        try {
+          const d = derive(rel, state.listed);
+          if (!d) continue;
+          add.run(--id, rel, ...d.row);
+          addText.run(id, ...d.text);
+        } catch (e) {
+          if (e?.code === 'EDEADLINE' || e?.code === 'EBUDGET') throw e;
+          logError(`search index: ${rel}`, e);
+        }
+      }
+    });
+  } catch (e) {
+    if (e?.code !== 'EBUDGET') throw e;
+  }
+  state.view = state.dirty.size;
+  return true;
+}
 
 // A hit's body, labels and lines are read from its file when a caller first reads one, so a search that shows ten hits
 // reads ten notes, as they are then. A file gone or unreadable since it was indexed reads as empty: the getters run where a
@@ -486,31 +597,61 @@ function lazyHit(db, row, score, loaded) {
 // holds at most the pool and total counts every match. Null when the index can't serve: off or not built. opts.pool
 // narrows the pool, for a caller that wants the first few hits fast, and opts.limit widens it to the hits a caller shows.
 export function indexRanker(opts = {}) {
-  const db = ready();
-  if (!db) return null;
-  const f = filterOf(opts, db);
-  const { n: docs, avg } = db.prepare(`select count(*) as n, avg(len) as avg from notes where ${f.sql}`).get(...f.args);
-  const avgLen = avg || 1;
-  const count = db.prepare(`select count(*) as c from nt join notes on notes.id = nt.rowid where nt match ? and ${f.sql}`);
-  const pool = db.prepare(`select notes.id, notes.rel, notes.key, notes.topic, notes.len, nt.name, nt.mid, nt.body from nt
-    join notes on notes.id = nt.rowid where nt match ? and ${f.sql} order by bm25(nt, 3, 2, 1) limit ?`);
-  const weights = weightedFields.WEIGHTS;
+  const state = ready();
+  if (!state) return null;
+  const { db } = state;
+  const over = overlay(state);
+  // The index's rows less those the overlay replaces, and the overlay's, each read by the same queries.
+  const kept = over ? ' and notes.id not in (select id from temp.odirty)' : '';
+  const f = filterOf(opts, db, {
+    replaces: `select replaces from main.notes as notes where replaces is not null${kept}${over ? ' union all select replaces from temp.onotes where replaces is not null' : ''}`,
+    rels: `select rel from main.notes as notes where type = 'raw'${kept}${over ? " union all select rel from temp.onotes where type = 'raw'" : ''}`,
+  });
+  const sides = [['main.nt', 'nt', 'main.notes', 'temp.terms', kept], ...(over ? [['temp.ont', 'ont', 'temp.onotes', 'temp.oterms', '']] : [])];
+  let docs = 0;
+  let lens = 0;
+  for (const [, , notes, , not] of sides) {
+    const r = db.prepare(`select count(*) as n, sum(len) as len from ${notes} as notes where ${f.sql}${not}`).get(...f.args);
+    docs += r.n;
+    lens += r.len ?? 0;
+  }
+  const avgLen = lens / docs || 1;
+  // Each term's count in each field of the pool's notes, from FTS5's own position lists: reading the fields' text to
+  // count them cost 0.6 s a search once sources of megabytes reached the pool (2026-12-11).
+  db.exec('create virtual table if not exists temp.terms using fts5vocab(main, nt, instance)');
+  const ask = sides.map(([fts, name, notes, vocab, not]) => ({
+    count: db.prepare(`select count(*) as c from ${fts} join ${notes} as notes on notes.id = ${name}.rowid where ${name} match ? and ${f.sql}${not}`),
+    pool: db.prepare(`select notes.id, notes.rel, notes.key, notes.topic, notes.len from ${fts}
+      join ${notes} as notes on notes.id = ${name}.rowid where ${name} match ? and ${f.sql}${not} order by bm25(${name}, 3, 2, 1) limit ?`),
+    counts: db.prepare(`select doc, col, count(*) as n from ${vocab} where term = ? and doc in (select value from json_each(?)) group by doc, col`),
+  }));
+  const count = match => ask.reduce((c, s) => c + s.count.get(match, ...f.args).c, 0);
+  const weights = new Map(['name', 'mid', 'body'].map((c, i) => [c, weightedFields.WEIGHTS[i]]));
   const loaded = new Map();
   return query => {
     const terms = [...new Set(words(query))];
     if (!terms.length || !docs) return { terms, hits: [], total: 0 };
     const idf = new Map(terms.map(t => {
-      const df = count.get(quoted(t), ...f.args).c;
+      const df = count(quoted(t));
       return [t, Math.log(1 + (docs - df + 0.5) / (df + 0.5))];
     }));
     const match = terms.map(quoted).join(' OR ');
-    const total = count.get(match, ...f.args).c;
-    const want = new Set(terms);
-    const hits = pool.all(match, ...f.args, Math.max(opts.pool ?? POOL, Number(opts.limit) || 0)).map(r => {
-      const tf = new Map();
-      [r.name, r.mid, r.body].forEach((text, i) => {
-        for (const w of text.split(' ')) if (want.has(w)) tf.set(w, (tf.get(w) ?? 0) + weights[i]);
-      });
+    const total = count(match);
+    const tfs = new Map();
+    const rows = ask.flatMap(s => {
+      const pool = s.pool.all(match, ...f.args, Math.max(opts.pool ?? POOL, Number(opts.limit) || 0));
+      const ids = JSON.stringify(pool.map(r => r.id));
+      for (const r of pool) tfs.set(r.id, new Map());
+      for (const t of terms) {
+        for (const { doc, col, n } of s.counts.all(t, ids)) {
+          const tf = tfs.get(doc);
+          tf.set(t, (tf.get(t) ?? 0) + n * weights.get(col));
+        }
+      }
+      return pool;
+    });
+    const hits = rows.map(r => {
+      const tf = tfs.get(r.id);
       let score = 0;
       for (const [t, x] of tf) score += (idf.get(t) * x * (K1 + 1)) / (x + K1 * (1 - B + (B * r.len) / avgLen));
       return { r, score };

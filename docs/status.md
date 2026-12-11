@@ -66,7 +66,7 @@ The targets were set with the user and are recorded in auto memory (`efficiency-
 Don't act on these unasked. The list holds the larger items; the smaller ones are in `.claude/overnight/2026-12-10.md` under Open questions.
 
 1. **Push osaskills' `main`.**
-2. **Catalog reaches answers only by chance.** With the refusal default, the lookup agent runs only when no passage matches (`tools/lib/handlers/lookup-call.mjs`), so its catalog step (`agents/vault-lookup.md` step 4) seldom runs, and nothing tells the main agent to search the catalog. Whether to change that is open.
+2. **Catalog parts on by default?** The prompt hook and a refused lookup now bring the parts a request names (`delivery.catalogParts`, 3,000 by default; the gate and its measurements are in `reference/delivery.md`). On real prompts held out from the gate's choice, 27 of 1,295 got parts and 8 of those fit the request, the kind of finding that left `promptExcerpts` off by default. Of 23 real lookup calls, none got parts: 22 had no cue word, and the other asked engine facts. Open: on or off by default, and whether to read words after a cue ("settings for a sword slash"), untested.
 3. **Catalog text in `/ingest`.** The skill says to read a binary's derived text in full, but a catalog source's text can be megabytes of rows. It needs wording for kind `catalog`.
 4. **Texture index by effect type.** The candidate page (`.claude/overnight/candidates/textures-by-effect-type.md`) measured no gain and no loss. Should it draw on the catalog's 85 files, the UNSORTED place, or both?
 5. **Two "Texture Library" pages:** `wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`. Merge them?
@@ -77,7 +77,8 @@ Don't act on these unasked. The list holds the larger items; the smaller ones ar
 7. **A larger ref-keyed search split**, built before any further recall climb. The last climb's patch is in `.claude/evals/seed-recall/final.patch`.
 8. **The 276 MB Desktop reference folder:** copy it into `raw/refs/`? Deferred.
 9. **MicroGamepad.** Release notes 739 say Live; the creator docs saved 2026-12-09 call it future.
-10. **Index catch-up.** A lookup with no index watcher running ranks from an index that catches up for at most 1 s per call (`tools/lib/index.mjs`). Live sessions run a watcher, so this mostly hits replays. Not observed to change a count.
+10. **Index gaps left in hooks.** With no index watcher, a hook that calls `ready()` without `warmIndex()` still has two windows (`tools/lib/index.mjs`, `ready()` and `overlay()`). A stat of the notes cut short by the hook's budget serves the index as it is, so a changed note can rank as it was. Notes the overlay can't derive within half the hook's time left are left out of the results. Neither is logged.
+11. **The index's sample check has blind spots.** A previous version's index serves after a commit if 40 sampled notes and the 4 smallest raw sources derive alike (`derivesAlike` in `tools/lib/index.mjs`). A format change that touches only notes outside the sample passes and serves those notes as the old code derived them. The stamp also leaves out `sources.mjs`, `cache.mjs` and `vault.mjs`, which `index.mjs` and `search.mjs` import (read 2026-12-11).
 
 ## Untracked working files
 

@@ -1,4 +1,4 @@
-import { config, guarded, inVaultFolder, recordUse } from '../vault.mjs';
+import { config, guarded, inVaultFolder, recordUse, shortHash } from '../vault.mjs';
 import { alwaysIn, ruleLine, pageLine, fitContext, cmp, mentions, byFit, hasScopeTopics, lookupNudge } from '../rules.mjs';
 import { touchSession, turnStarted, markAlways, markShown, markExcerpts, markPages, dueAlways, dueExcerpts, duePages, marked, markMany } from '../sessions.mjs';
 import { promptExcerpts, sectionMark } from '../excerpts.mjs';
@@ -7,6 +7,7 @@ import { sessionView } from '../reach.mjs';
 import { warmIndex } from '../index.mjs';
 import { markDenied } from '../offers.mjs';
 import { pointedPages } from '../pointers.mjs';
+import { partsFor, partsBlock, partsQuery } from '../catalog.mjs';
 
 // Session start marks the always rules it loads, so these are the ones written, reworded or settled since,
 // or the ones of a domain the session moved into, less any an earlier prompt's keywords brought. A section's keys are the rules its items show, and its mark marks
@@ -67,6 +68,24 @@ async function passages(event, agent, notes, said) {
   };
 }
 
+// The catalog's parts a typed prompt names, for the turn the agent builds an effect or animation in: nothing else tells it
+// the catalog holds them. They come once a session, under the same skips as the passages, and stay in context after.
+// A request served before skips the catalog, whose opening costs 300 ms or more.
+function parts(event, said) {
+  const sid = event.session;
+  const budget = config().delivery.catalogParts;
+  if (!budget || event.typed === false || UPKEEP.test(said) || inVaultFolder(event.cwd) || words(said).length < 3) return null;
+  const query = partsQuery(said);
+  const asked = `parts|${shortHash(query)}`;
+  if (!query || marked('excerpts', sid, asked)) return null;
+  const found = guarded('prompt parts', () => partsFor(said, { budget, seen: id => marked('excerpts', sid, `part|${id}`) }), []);
+  if (!found.length) {
+    markMany('excerpts', sid, [asked]);
+    return null;
+  }
+  return { text: partsBlock(found), mark: () => markMany('excerpts', sid, [asked, ...found.map(p => `part|${p.id}`)]) };
+}
+
 // /ingest and /lint write the vault, and their skills say what to read, so a lookup there only spends a subagent.
 const UPKEEP = /^\s*\/(?:[\w-]+:)?(?:ingest|lint)\b/;
 
@@ -99,5 +118,12 @@ export async function prompt(event, agent) {
   // What the budget cut is neither marked delivered nor counted as shown, so a later prompt brings it.
   sections.forEach((s, i) => s?.mark(kept[i]));
   markShown(sid, sections.flatMap((s, i) => s?.keys?.slice(0, kept[i]) ?? []));
+  // Parts come last, and only whole where they fit: the line for what fitContext leaves out points to index.md, which
+  // doesn't list them. Those that don't fit come with a later prompt.
+  const more = parts(event, said);
+  if (more && (context ? context.length + 2 : 0) + more.text.length <= config().delivery.maxContextChars) {
+    context = context ? `${context}\n\n${more.text}` : more.text;
+    more.mark();
+  }
   return context ? { context } : null;
 }

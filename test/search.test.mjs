@@ -777,14 +777,45 @@ test('after a code change, the index of the previous version serves until this v
   assert.deepEqual(indexFiles(v), [old], 'and no index of this version is made');
 });
 
-test("the previous version's index is not served once a note changed, unless a live watcher keeps it current", t => {
+test("the previous version's index serves the notes changed since it was written as they are on disk, and is left as it was", t => {
   const { v, old, db } = changedCode(t);
   v.write('wiki/glim/code/added.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Added.'" }));
-  assert.equal(servedHits(v, 'easing'), null, 'no watcher keeps it, and a note was added since');
+  const file = v.at('wiki', 'glim', 'code', 'motion.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('easing', 'zqzqzq'));
+  assert.deepEqual(servedHits(v, 'easing'), ['wiki/glim/code/added.md'], 'a note added since ranks, and one edited no longer as it was');
+  assert.deepEqual(servedHits(v, 'zqzqzq'), ['wiki/glim/code/motion.md']);
+  assert.deepEqual(indexFiles(v), [old], 'and nothing is written');
   const d = db(old);
   d.prepare("insert into meta(k, v) values('watcher', ?) on conflict(k) do update set v = excluded.v").run(JSON.stringify({ pid: 1, beat: Date.now() }));
   d.close();
-  assert.deepEqual(servedHits(v, 'easing'), ['wiki/glim/code/motion.md'], 'a live watcher keeps it current, so it serves');
+  assert.deepEqual(servedHits(v, 'easing'), ['wiki/glim/code/motion.md'], 'a live watcher keeps it current, so it serves as it holds');
+});
+
+test("a previous version's index whose rows this code derives otherwise is not served, and the error log says so", t => {
+  const { v } = changedCode(t);
+  const text = fs.readFileSync(v.at('tools', 'lib', 'search.mjs'), 'utf8');
+  assert.ok(text.includes('[n.summary, n.topic, '));
+  v.write('tools/lib/search.mjs', text.replace('[n.summary, n.topic, ', '[n.summary, '));
+  assert.equal(servedHits(v, 'easing'), null);
+  assert.match(fs.readFileSync(v.at('.state', 'errors.log'), 'utf8'), /holds wiki\/glim\/code\/motion\.md otherwise than this code derives it/);
+});
+
+test("a catch-up that can't write the index ranks what it couldn't index from the files", t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Motion.'" }));
+  v.run('index-watch.mjs', ['--build'], ON);
+  const [mine] = indexFiles(v);
+  for (let i = 0; i < 3; i++) v.write(`wiki/glim/code/zq-${i}.md`, page({ kind: 'concept', keywords: ['zqwarp'], summary: `'Warp ${i}.'` }));
+  fs.rmSync(v.at('wiki', 'glim', 'code', 'motion.md'));
+  const lock = new DatabaseSync(v.at('.state', 'index', mine));
+  lock.exec('begin immediate');
+  try {
+    assert.deepEqual(servedHits(v, 'zqwarp').sort(), [0, 1, 2].map(i => `wiki/glim/code/zq-${i}.md`));
+    assert.deepEqual(servedHits(v, 'easing'), [], 'and a note deleted since is gone');
+  } finally {
+    lock.exec('rollback');
+    lock.close();
+  }
 });
 
 test("a previous version's index of another format is not served, nor this version's while it builds", t => {
