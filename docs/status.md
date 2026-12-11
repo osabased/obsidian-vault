@@ -8,7 +8,7 @@ Last checked 2026-12-10, at `680cd1a`. This file holds what a session needs that
 - The roblox-vfx skill's catalog line is on osaskills' local `main` (`816b0d05`) and isn't pushed.
 - On 2026-12-11 the user had the old worktrees, their patches and every branch merged into `main` deleted. Every one was merged (`git branch --merged main`), so `main`'s history holds their tips: candidate/digit-length cf2bf0f, candidate/footnote-defs 889521f, candidate/footnote-dupes 47aeee0, claude/catalog-delivery a2a4efc, claude/distil dff0337, claude/intake-catalog 09bb2cd, claude/prompt-hook-25k 5448102, claude/search-scale ffdd400, claude/task-bench b6a2715, claude/upkeep-shape f017b17, merge/overnight-1 d00f85d, worktree-agent-a105b0278a0639307 8bff78e, worktree-agent-a01ce/afe7a 03958b4. `.claude/old-worktrees/` now holds only the eval results copied out of them.
 - One worktree remains: `wt3`, in another session's scratchpad (`C:/Users/Lowle/AppData/Local/Temp/claude/s/454634786355/scratchpad/wt3`). It's detached at fd55687, which `main` holds, and has 25 uncommitted edits to bench and docs files, last touched 2026-12-08. It was left because it belongs to another session.
-- `be-god/future-proof` (worktree `C:/Users/Lowle/vaults/vault-be-god`) holds the shape census and the AGENTS.md cut, waiting for the user's review. `be-god/wild-formats` holds the census spike it was built from.
+- `be-god/future-proof` (worktree `C:/Users/Lowle/vaults/vault-be-god`) holds the shape census and the AGENTS.md cut; the user had it merged into `main` on 2026-12-11, not pushed. `be-god/wild-formats` holds the census spike it was built from.
 
 ## Design docs
 
