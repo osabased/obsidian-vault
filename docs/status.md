@@ -30,11 +30,11 @@ The numbers are in `docs/design-ingest.md` §5, under Measurements. In short:
 - On general knowledge, every arm scores about the same.
 - On task-b, the fresh confirmation set, the vault tied raw sources inside the noise, and both beat no vault.
 - Refusing the lookup agent's call, with the passages in the refusal, beat seeding it, so the refusal is now the default.
-- AGENTS.md was cut from 26.4 KB to 7.8 KB on 2026-12-11. A blind quiz checked the cut: `claude -p` Sonnet sessions in folder copies, 3 runs per arm, graded by Opus against a key.
-  - On 15 questions the cut covers, the cut scored 14.67 against 14.50 for the original, at $0.112 against $0.137 a run.
-  - On 10 held-out questions about facts moved to `reference/`, it scored 9.83 against 9.33. Those runs cost $0.28 against $0.15, because the agent read `reference/` for them.
+- AGENTS.md was cut from 26.4 KB to 8.0 KB on 2026-12-11. A blind quiz checked the cut: `claude -p` Sonnet sessions in folder copies, 3 runs per arm, graded by Opus against a key (the session's scratchpad, not kept). It measured no loss:
+  - On 15 questions, the final text scored 15.0 against 14.5 for the original, at $0.106 against $0.137 a run. The original's half-points were all on one question, whose key wants worktree advice that only the cut holds.
+  - On 10 questions about facts moved to `reference/`, it scored 9.83 against 9.33, at $0.28 against $0.15 a run, because the agent read `reference/` for them. These questions aren't held out: the text was revised after they were first graded.
   - `test/context-load.test.mjs` holds AGENTS.md under 8 KiB.
-- Format breaks are guarded by `test/shapes.test.mjs` over `test/fixtures/shapes.json`: the shape of each note and row the real vault held, with no user text. Re-run `node test/census.mjs <vault folder>` after the tools start writing a new shape. Rule notes have no shapes yet, since the vault holds none.
+- Format breaks are guarded by `test/shapes.test.mjs` over `test/fixtures/shapes.json`: the shape of each note and row the real vault held, with no user text. Re-run `node test/census.mjs <vault folder>` after the tools start writing a new shape. Rule notes have no shapes yet, since the vault holds none. Tools from before topic folders (`114fca3^`) read today's notes right, but their `lint --fix` would move them back to kind folders, so checking out an old commit in the vault folder, which makes its tools live, is a way old tools can harm newer data (found by one probe of that commit, not a survey).
 
 ## The efficiency push (started 2026-12-07)
 
