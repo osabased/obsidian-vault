@@ -4,7 +4,7 @@ Last checked 2026-12-10, at `680cd1a`. This file holds what a session needs that
 
 ## Branches
 
-- The work is on `review/2026-12-09`, pushed to GitHub as that branch on 2026-12-10, and ahead of `main` (`git log main..review/2026-12-09`). Only the user decides whether it merges into `main`.
+- `review/2026-12-09` was fast-forwarded into `main` and pushed on 2026-12-10 (`git reflog main`). Only the user decides when later work merges into `main`.
 - The roblox-vfx skill's catalog line is on osaskills' local `main` (`816b0d05`) and isn't pushed.
 - Old worktrees and branches stay where they are. Delete one only if the user asks.
 
@@ -63,7 +63,7 @@ The targets were set with the user and are recorded in auto memory (`efficiency-
 
 Don't act on these unasked. The list holds the larger items; the smaller ones are in `.claude/overnight/2026-12-10.md` under Open questions.
 
-1. **Merge `review/2026-12-09` into `main`**, and push osaskills' `main`.
+1. **Push osaskills' `main`.**
 2. **Key scan on `.rbxanim`.** `/ingest` stops on the two `.rbxanim` files in `raw/`, each holding one key-shaped value in its base64 text. Exempting them is a security trade-off. (The key scan's refusal of 13 of 133 Roblox files was settled: left as is.)
 3. **Catalog reaches answers only by chance.** With the refusal default, the lookup agent runs only when no passage matches (`tools/lib/handlers/lookup-call.mjs`), so its catalog step (`agents/vault-lookup.md` step 4) seldom runs, and nothing tells the main agent to search the catalog. Whether to change that is open.
 4. **Catalog text in `/ingest`.** The skill says to read a binary's derived text in full, but a catalog source's text can be megabytes of rows. It needs wording for kind `catalog`.
