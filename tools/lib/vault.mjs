@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { armDeadline, markPhase } from './deadline.mjs';
+import { armDeadline, markPhase, phases } from './deadline.mjs';
 import { globToRegExp, validGlob } from './glob.mjs';
 
 // The plugin's hooks run a copy of tools/ inside the vault's .live/, made from the last commit, so the vault is the nearest folder above the code that holds vault.config.json.
@@ -735,11 +735,18 @@ export async function runHook(name, agent, handler) {
     process.stderr.write(`vault ${name} failed: ${why}; see .state/errors.log\n`);
     process.exitCode = 1;
   }
+  // VAULT_TRACE=1 prints when each step of the hook finished, to find where its time goes.
+  if (process.env.VAULT_TRACE === '1') {
+    markPhase('done');
+    process.stderr.write(`vault ${name} trace: ${phases()}\n`);
+  }
 }
 
 export const shortHash = s => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 16);
-// A hash of files of tools/lib/, so a cache names the code that wrote it. Each file is read once a process.
-const libHash = memo(name => shortHash(fs.readFileSync(path.join(import.meta.dirname, name), 'utf8')));
+// A hash of files of tools/lib/, so a cache names the code that wrote it. Each file is read once a process. Line endings
+// don't count: with core.autocrlf, git checks the .live copy out with CRLF while an editor may save tools/ with LF, and
+// the two would rebuild each other's caches on every switch.
+const libHash = memo(name => shortHash(fs.readFileSync(path.join(import.meta.dirname, name), 'utf8').replaceAll('\r\n', '\n')));
 export const libStamp = (...names) => shortHash(names.map(libHash).join('\0'));
 export const safeId = s => (/^[A-Za-z0-9_-]{1,100}$/.test(String(s)) ? String(s) : shortHash(s));
 

@@ -24,6 +24,7 @@ const reached = [];
 export const markPhase = name => {
   if (armed) reached.push(`${name} ${Math.round(performance.now())} ms`);
 };
+export const phases = () => reached.join(', ');
 
 // performance.now() counts from the process's start, which the timeout counts from too. The code lets guarded tell this
 // error from a section's own failure, since a hook past its deadline has to fail, not carry on with what is left.

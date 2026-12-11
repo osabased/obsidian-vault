@@ -48,6 +48,28 @@ test('a copy of tools/ that .live/current no longer names writes no TL;DR block 
   assert.match(same.read(rel), /<!-- tldr:start -->/, 'an old copy whose code for blocks is the same writes it');
 });
 
+// Git with core.autocrlf checks a commit's files out with CRLF, while an editor or agent may save the working copy with LF.
+// Sessions run the .live copy and the vault folder's own tools run tools/, so when the two named the same code apart,
+// each session start after the other's build built again: 1.1 s of a 1.5 s start on the user's vault (2026-12-11).
+test('session starts from tools/ and from its .live copy of the same code, one after another, build once between them', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/said.md', ruleNote({ always: true, doLine: 'Zebra quartz mango.' }));
+  const tree = v.makeLive();
+  for (const f of fs.readdirSync(v.at('.live', tree, 'lib'), { recursive: true }).filter(f => f.endsWith('.mjs'))) {
+    const file = v.at('.live', tree, 'lib', f);
+    const text = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, text.includes('\r\n') ? text.replaceAll('\r\n', '\n') : text.replaceAll('\n', '\r\n'));
+  }
+  const start = script => {
+    const r = spawnSync(process.execPath, [v.at(...script.split('/'), 'adapters', 'claude-code', 'hooks', 'session-start.mjs')], {
+      input: JSON.stringify({ session_id: sessionId(), cwd: v.project, hook_event_name: 'SessionStart', source: 'startup' }), env: cleanEnv({ VAULT_TRACE: '1' }), encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return /trace: .*\bbuild( check)? \d+ ms/.exec(r.stderr)?.[1] ? 'checked' : 'built';
+  };
+  assert.deepEqual(['tools', v.live(), 'tools', v.live()].map(start), ['built', 'checked', 'checked', 'checked']);
+});
+
 const LIVE = pathToFileURL(path.join(HOOKS, '..', 'hooks', 'live.mjs')).href;
 // No process has this pid: Windows and Linux both answer ESRCH for it.
 const GONE = 2147483644;
