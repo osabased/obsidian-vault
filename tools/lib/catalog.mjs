@@ -175,5 +175,85 @@ export function openCatalog(file = catalogFile()) {
     }
     return out;
   }
-  return { search, unique: id, close: () => db.close() };
+
+  const holds = db.prepare(`select 1 from parts join rows on rows.id = parts.rowid
+    where parts match ? and (?2 is null or rows.grp = ?2) limit 1`);
+  // The parts a request names: its words that some part of the group carries in its name, file or path, searched together.
+  // A request's other words ("make", "better", "roblox") would only widen the any-one-word tiers.
+  function named(text, { group = null, top = 3 } = {}) {
+    const subjects = nearCues(text).filter(w => !NOT_SUBJECT.has(w)
+      && holds.get(`{name source path}: (${synonymsOf(w).map(s => quoted(s, false)).join(' OR ')})`, group));
+    return { subjects, hits: subjects.length ? search(subjects.join(' '), { top, perFile: 1, group }) : [] };
+  }
+  return { search, named, unique: id, close: () => db.close() };
+}
+
+// The words that say a request asks for a part of a group, so the catalog's best parts for it go to the agent unasked. A
+// group listed here reaches requests on its own; one that isn't is found only by a catalog search.
+export const CUES = {
+  effect: ['vfx', 'fx', 'effect', 'effects', 'particle', 'particles', 'emitter', 'emitters', 'beam', 'beams', 'trail', 'trails', 'aura', 'auras', 'flipbook', 'flipbooks'],
+  animation: ['animation', 'animations', 'anim', 'anims', 'keyframe', 'keyframes', 'emote', 'emotes'],
+};
+// "Side effect", "no effect on", "will that effect": effect in its everyday sense, or for affect.
+const IDLE_EFFECT = /\b(?:side|any|no|little|much|net|knock[- ]on)[- ]effects?\b|\beffects? (?:on|of)\b|\b(?:in|into|take|takes|took|taking) effect\b|\b(?:will|would|could|might|may|can|only|also|does|did)(?: (?:that|this|it|they))? effects?\b/gi;
+const tokensOf = text => words(String(text ?? '').replace(IDLE_EFFECT, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[^\p{L}\p{N}\s_@#.\-/\\()[\]:,'’"]+/gu, ' '))
+  .toLowerCase().split(' ').filter(Boolean);
+const CUED = new Map(Object.entries(CUES).flatMap(([g, ws]) => ws.map(w => [w, g])));
+export const cuedGroups = text => {
+  const tokens = new Set(tokensOf(text));
+  return GROUPS.filter(g => CUES[g]?.some(w => tokens.has(w)));
+};
+// A long request names many things, and the part it wants sits by its cue: "add VFX to the roar animation in cat.rbxl".
+const NEAR = 6;
+const nearCues = text => {
+  const tokens = tokensOf(text);
+  const at = tokens.flatMap((w, i) => (CUED.has(w) ? [i] : []));
+  return [...new Set(tokens.filter((w, i) => w.length > 2 && !STOP.has(w) && at.some(c => Math.abs(c - i) <= NEAR)))];
+};
+// A cue says what kind of part, not which one, and these words name no part a request means, though some parts carry them
+// ("Skill", "Test", "Fixed circle impact").
+const NOT_SUBJECT = new Set([...Object.values(CUES).flat(), ...`
+  about all also and any are can could does doesn don done each for from get give got had has have how into its just
+  let like look looks made make making more most much need new not now one only other our out over should some still
+  such than that the their them then there these they thing things this those too use used using very want was way
+  were what when where which while who why will with without would you your yours
+  add added better change create created try test tests testing fix fixed good bad keep show see find skill skills
+  roblox studio game games project projects file files folder reference references ref refs part parts model models script
+  scripts module session sessions agent agents claude style styled styles tool tools vault rbxm rbxl rbxmx rbxlx
+  open main back server quality color colors pipeline pipelines workflow research opensource opensourced`.split(/\s+/).filter(Boolean)]);
+
+export const partLines = (h, lead = '', indent = '') => {
+  const json = x => JSON.stringify(x);
+  return [
+    `${lead}${h.name} · ${h.part_class} · ${h.source_file}${h.also_in.length ? ` (also in ${h.also_in.join(', ')})` : ''}`,
+    `${indent}id ${h.id} · ${h.path}`,
+    ...(Object.keys(h.props).length ? [`${indent}settings ${json(h.props)}`] : []),
+    ...(Object.keys(h.attrs).length ? [`${indent}attributes ${json(h.attrs)}`] : []),
+    ...(Object.keys(h.holds).length ? [`${indent}holds ${json(h.holds)}`] : []),
+  ];
+};
+
+// The catalog's parts for a request that cues a group, each as the lines a catalog search prints, within budget characters
+// and leaving out those seen says were shown. A request that cues no group never opens the catalog, which costs a read and
+// an index build of the whole file (427 ms for 13,456 rows, 2026-12-11); a missing catalog gives none.
+export function partsFor(text, { budget = 3000, top = 3, seen = () => false, file = catalogFile() } = {}) {
+  const groups = cuedGroups(text);
+  if (!groups.length || !budget || !fs.existsSync(file)) return [];
+  const cat = openCatalog(file);
+  try {
+    const out = [];
+    let used = 0;
+    for (const group of groups) {
+      for (const h of cat.named(text, { group, top }).hits) {
+        if (seen(h.id)) continue;
+        const lines = partLines(h, '- ', '  ').join('\n');
+        if (used + lines.length > budget) return out;
+        out.push({ id: h.id, group, text: lines });
+        used += lines.length;
+      }
+    }
+    return out;
+  } finally {
+    cat.close();
+  }
 }

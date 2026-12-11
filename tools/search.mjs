@@ -8,7 +8,7 @@ import { loadNotes, undelivered, isRetired, clip, joinList, PAGE_KINDS, CITATION
 import { tokens, inTldr } from './lib/tldr.mjs';
 import { KINDS, words, label, rankNotes } from './lib/search.mjs';
 import { UsageError, failure, readInput, schemaOf, schemaArg, refuse } from './lib/input.mjs';
-import { openCatalog, catalogFile, GROUPS } from './lib/catalog.mjs';
+import { openCatalog, catalogFile, GROUPS, partLines } from './lib/catalog.mjs';
 import { warmIndex } from './lib/index.mjs';
 
 const USAGE = `usage: node tools/search.mjs "<words>" [--domain <domain>] [--kind <kind>] [--topic <topic>] [--raw] [--limit <n>]
@@ -241,14 +241,7 @@ function searchCatalog(query, o) {
   const hits = cat.search(query, { top, group: o.group ?? null });
   cat.close();
   if (!hits.length) return `No parts in the catalog match "${query}"${o.group ? ` in group ${o.group}` : ''}.`;
-  const json = x => JSON.stringify(x);
-  return hits.flatMap((h, i) => [
-    `${i + 1}. ${h.name} · ${h.part_class} · ${h.source_file}${h.also_in.length ? ` (also in ${h.also_in.join(', ')})` : ''}`,
-    `   id ${h.id} · ${h.path}`,
-    ...(Object.keys(h.props).length ? [`   settings ${json(h.props)}`] : []),
-    ...(Object.keys(h.attrs).length ? [`   attributes ${json(h.attrs)}`] : []),
-    ...(Object.keys(h.holds).length ? [`   holds ${json(h.holds)}`] : []),
-  ]).join('\n');
+  return hits.flatMap((h, i) => partLines(h, `${i + 1}. `, '   ')).join('\n');
 }
 
 async function search(query, o) {
