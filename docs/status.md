@@ -66,7 +66,7 @@ The targets were set with the user and are recorded in auto memory (`efficiency-
 Don't act on these unasked. The list holds the larger items; the smaller ones are in `.claude/overnight/2026-12-10.md` under Open questions.
 
 1. **Push osaskills' `main`.**
-2. **Catalog reaches answers only by chance.** With the refusal default, the lookup agent runs only when no passage matches (`tools/lib/handlers/lookup-call.mjs`), so its catalog step (`agents/vault-lookup.md` step 4) seldom runs, and nothing tells the main agent to search the catalog. Whether to change that is open.
+2. **Catalog parts on by default?** The prompt hook and a refused lookup now bring the parts a request names (`delivery.catalogParts`, 3,000 by default; the gate and its measurements are in `reference/delivery.md`). On real prompts held out from the gate's choice, 27 of 1,295 got parts and 8 of those fit the request, the kind of finding that left `promptExcerpts` off by default. Of 23 real lookup calls, none got parts: 22 had no cue word, and the other asked engine facts. Open: on or off by default, and whether to read words after a cue ("settings for a sword slash"), untested.
 3. **Catalog text in `/ingest`.** The skill says to read a binary's derived text in full, but a catalog source's text can be megabytes of rows. It needs wording for kind `catalog`.
 4. **Texture index by effect type.** The candidate page (`.claude/overnight/candidates/textures-by-effect-type.md`) measured no gain and no loss. Should it draw on the catalog's 85 files, the UNSORTED place, or both?
 5. **Two "Texture Library" pages:** `wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`. Merge them?
