@@ -1,0 +1,76 @@
+# Where the vault's work stands
+
+Last checked 2026-12-10, at `680cd1a`. This file holds what a session needs that is in no other file in git: which docs are still live, the rules for measuring, and the decisions waiting for the user. Git, the tests and the design docs are the source of truth for the rest. When you move one of the items below, change this file in the same change.
+
+## Branches
+
+- The work is on `review/2026-12-09`, 38 commits ahead of `main` (`git log main..review/2026-12-09`). Nothing is pushed. Only the user decides whether it merges into `main`.
+- The roblox-vfx skill's catalog line is on osaskills' local `main` (`816b0d05`) and isn't pushed.
+- Old worktrees and branches stay where they are. Delete one only if the user asks.
+
+## Design docs
+
+Each doc's Status line says what is built. Where a doc and the code disagree, the code wins: fix the doc.
+
+| Doc | Covers | State |
+|---|---|---|
+| `docs/design-ingest.md` | intake, catalog, distil, retrieval, the task bench, upkeep, scale | live; its §5 is the progress table and the record of measurements |
+| `docs/design-quality.md` | the with-vs-without bench, the lookup agent, TL;DRs, fact checks | built |
+| `docs/design-reframe.md` | from taste store to general wiki; topic folders, guide kind | §5 built; §3 waits for its triggers |
+| `docs/design-autonomy.md` | `autonomy` and `askFirst` | built |
+| `docs/design-self-maintaining.md` | capture, the queue, `/lint`, the status line | built, as revised |
+| `docs/design-all-rounder.md` | the format, delivery, adapters | built |
+
+## What the measurements say
+
+The numbers are in `docs/design-ingest.md` §5, under Measurements. In short:
+- The vault's gain is on facts only the user's own reference data holds.
+- On general knowledge, every arm scores about the same.
+- On task-b, the fresh confirmation set, the vault tied raw sources inside the noise, and both beat no vault.
+- Refusing the lookup agent's call, with the passages in the refusal, beat seeding it, so the refusal is now the default.
+
+## Measuring
+
+- **How to run the bench.** The method and its gotchas are in `bench/DESIGN.md`, and where the data lives is in `~/.vault-bench/README.md`. An `answer` run uses the bench vault's last commit unless `VAULT_WORKING_TOOLS=1` is set.
+- **Never open these:**
+  - fresh-a's `splits/fresh-a/holdout.json`, `confirm.json` and `build/fresh-a/` (only `search.json` may be read);
+  - task-b's keys: pass `~/.vault-bench/sets/task-b.json` only as a path;
+  - `cross-a.json` read whole.
+
+  Report holdout, confirm and task-b results as aggregates only.
+- **task-b is used up as a holdout.** It gated the paid confirmation and the seed-recall climb. Don't tune ranking or excerpts against it again.
+- **Free replays.** These count answer-key items in the passages a lookup returns:
+  - use a fresh index per arm;
+  - backdate the files an arm wrote by more than `delivery.settleSeconds`, since a newly written page isn't delivered before then (`settledNotes`, `tools/lib/rules.mjs`);
+  - fresh-a's bench vault holds only its own domain, so it can't see a change to the user's wiki.
+- **Spend.** Every paid run needs the user's yes and a cap, stated before it runs. Bench spend on 2026-12-10 was $30.34. No scheduled task is set (`list_scheduled_tasks`, 2026-12-10); the two paid-run tasks made that day are gone.
+
+## Waiting on the user
+
+Don't act on these unasked. The list holds the larger items; the smaller ones are in `.claude/overnight/2026-12-10.md` under Open questions.
+
+1. **Merge `review/2026-12-09` into `main`**, and push osaskills' `main`.
+2. **Key scan on `.rbxanim`.** `/ingest` stops on the two `.rbxanim` files in `raw/`, each holding one key-shaped value in its base64 text. Exempting them is a security trade-off. (The key scan's refusal of 13 of 133 Roblox files was settled: left as is.)
+3. **Catalog reaches answers only by chance.** With the refusal default, the lookup agent runs only when no passage matches (`tools/lib/handlers/lookup-call.mjs`), so its catalog step (`agents/vault-lookup.md` step 4) seldom runs, and nothing tells the main agent to search the catalog. Whether to change that is open.
+4. **Catalog text in `/ingest`.** The skill says to read a binary's derived text in full, but a catalog source's text can be megabytes of rows. It needs wording for kind `catalog`.
+5. **Texture index by effect type.** The candidate page (`.claude/overnight/candidates/textures-by-effect-type.md`) measured no gain and no loss. Should it draw on the catalog's 85 files, the UNSORTED place, or both?
+6. **Two "Texture Library" pages:** `wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`. Merge them?
+7. **Contradictions upkeep found**, listed in `changes.md` (`c-` ids), for the user to settle.
+8. **Sources to re-save.**
+   - Three saved sources now redirect: apple `design/tips`, valve and MIT.
+   - About 14 source checks fail on the fetch side.
+   - A re-save adds a file to `raw/`.
+9. **A larger ref-keyed search split**, built before any further recall climb. The last climb's patch is in `.claude/evals/seed-recall/final.patch`.
+10. **The old worktrees' edits**, saved as patches in `.claude/old-worktrees/`: keep or drop?
+11. **The 276 MB Desktop reference folder:** copy it into `raw/refs/`? Deferred.
+12. **MicroGamepad.** Release notes 739 say Live; the creator docs saved 2026-12-09 call it future.
+13. **Index catch-up.** A lookup with no index watcher running ranks from an index that catches up for at most 1 s per call (`tools/lib/index.mjs`). Live sessions run a watcher, so this mostly hits replays. Not observed to change a count.
+
+## Untracked working files
+
+These are in the main checkout only: a fresh worktree doesn't have them, and they aren't committed.
+- `.claude/overnight/2026-12-10.md`: the day's full log, each measurement with its setup, and the rollback points.
+- `.claude/overnight/candidates/`: the candidate page above.
+- `.claude/overnight/refresh-noise-cleanup.mjs`: has `--undo` for the 66 saved-source copies moved out of `raw/refs/`.
+- `.claude/evals/<name>/`: each check's script and results.
+- `after.json` and `vault.local.json.before-creator-docs` at the repo root: of unknown origin, left as found.

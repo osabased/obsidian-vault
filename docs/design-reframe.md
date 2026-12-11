@@ -1,6 +1,6 @@
 # Reframe: from taste store to general knowledge base
 
-Status: the wording and Q1–Q4 (§4) were decided on 2026-12-03. §3 is proposed only, and each item there waits for its trigger. Nothing is built.
+Status: the wording and Q1–Q4 (§4) were decided on 2026-12-03. The §5 parts are in the code: topic folders, trust labels (`tools/lib/lint.mjs`), `kind: guide` (`c645700`) and `/ingest import` (`.claude/skills/ingest/SKILL.md`). The VFX pages are under `wiki/roblox-dev/`, but §6 was not checked item by item (seen 2026-12-10). §3 is proposed only, and each item there waits for its trigger.
 
 The user asked to reframe the vault "from taste, preference, and etc into a more general one similar to LihFolk", in both its wording and its structure.
 - `docs/design-all-rounder.md` §1 already made the vault "a general LLM wiki for agents, not only a taste store", and rules are opt-in (`docs/design-autonomy.md` §6, Q1).
