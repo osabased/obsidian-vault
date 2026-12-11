@@ -6,7 +6,8 @@ Last checked 2026-12-10, at `680cd1a`. This file holds what a session needs that
 
 - `review/2026-12-09` was fast-forwarded into `main` and pushed on 2026-12-10 (`git reflog main`). Only the user decides when later work merges into `main`.
 - The roblox-vfx skill's catalog line is on osaskills' local `main` (`816b0d05`) and isn't pushed.
-- Old worktrees and branches stay where they are. Delete one only if the user asks.
+- On 2026-12-11 the user had the old worktrees, their patches and every branch merged into `main` deleted. Every one was merged (`git branch --merged main`), so `main`'s history holds their tips: candidate/digit-length cf2bf0f, candidate/footnote-defs 889521f, candidate/footnote-dupes 47aeee0, claude/catalog-delivery a2a4efc, claude/distil dff0337, claude/intake-catalog 09bb2cd, claude/prompt-hook-25k 5448102, claude/search-scale ffdd400, claude/task-bench b6a2715, claude/upkeep-shape f017b17, merge/overnight-1 d00f85d, worktree-agent-a105b0278a0639307 8bff78e, worktree-agent-a01ce/afe7a 03958b4. `.claude/old-worktrees/` now holds only the eval results copied out of them.
+- One worktree remains: `wt3`, in another session's scratchpad (`C:/Users/Lowle/AppData/Local/Temp/claude/s/454634786355/scratchpad/wt3`). It's detached at fd55687, which `main` holds, and has 25 uncommitted edits to bench and docs files, last touched 2026-12-08. It was left because it belongs to another session.
 
 ## Design docs
 
@@ -64,21 +65,19 @@ The targets were set with the user and are recorded in auto memory (`efficiency-
 Don't act on these unasked. The list holds the larger items; the smaller ones are in `.claude/overnight/2026-12-10.md` under Open questions.
 
 1. **Push osaskills' `main`.**
-2. **Key scan on `.rbxanim`.** `/ingest` stops on the two `.rbxanim` files in `raw/`, each holding one key-shaped value in its base64 text. Exempting them is a security trade-off. (The key scan's refusal of 13 of 133 Roblox files was settled: left as is.)
+2. **Allow ids for the two `.rbxanim` files.** The user chose to exempt them on 2026-12-11, but the edit hook refuses agent edits to `vault.local.json`, so the ids wait for the user to add them to `privacy.allow`: `9cf6d8c325ec3eea` (flip throw victim) and `a0df44df507299f8` (flip throw). The files are in `OneDrive/Desktop/ref/grab, jump, throw victim/`, not `raw/`. Each file's whole text is one base64 zlib stream, which reads as a token. Their catalog rows, which `scan.mjs` reads for `.rbxanim`, trip nothing (scratch check, 2026-12-11). (The key scan's refusal of 13 of 133 Roblox files was settled: left as is.)
 3. **Catalog reaches answers only by chance.** With the refusal default, the lookup agent runs only when no passage matches (`tools/lib/handlers/lookup-call.mjs`), so its catalog step (`agents/vault-lookup.md` step 4) seldom runs, and nothing tells the main agent to search the catalog. Whether to change that is open.
 4. **Catalog text in `/ingest`.** The skill says to read a binary's derived text in full, but a catalog source's text can be megabytes of rows. It needs wording for kind `catalog`.
 5. **Texture index by effect type.** The candidate page (`.claude/overnight/candidates/textures-by-effect-type.md`) measured no gain and no loss. Should it draw on the catalog's 85 files, the UNSORTED place, or both?
 6. **Two "Texture Library" pages:** `wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`. Merge them?
-7. **Contradictions upkeep found**, listed in `changes.md` (`c-` ids), for the user to settle.
-8. **Sources to re-save.**
+7. **Sources to re-save.**
    - Three saved sources now redirect: apple `design/tips`, valve and MIT.
    - About 14 source checks fail on the fetch side.
    - A re-save adds a file to `raw/`.
-9. **A larger ref-keyed search split**, built before any further recall climb. The last climb's patch is in `.claude/evals/seed-recall/final.patch`.
-10. **The old worktrees' edits**, saved as patches in `.claude/old-worktrees/`: keep or drop?
-11. **The 276 MB Desktop reference folder:** copy it into `raw/refs/`? Deferred.
-12. **MicroGamepad.** Release notes 739 say Live; the creator docs saved 2026-12-09 call it future.
-13. **Index catch-up.** A lookup with no index watcher running ranks from an index that catches up for at most 1 s per call (`tools/lib/index.mjs`). Live sessions run a watcher, so this mostly hits replays. Not observed to change a count.
+8. **A larger ref-keyed search split**, built before any further recall climb. The last climb's patch is in `.claude/evals/seed-recall/final.patch`.
+9. **The 276 MB Desktop reference folder:** copy it into `raw/refs/`? Deferred.
+10. **MicroGamepad.** Release notes 739 say Live; the creator docs saved 2026-12-09 call it future.
+11. **Index catch-up.** A lookup with no index watcher running ranks from an index that catches up for at most 1 s per call (`tools/lib/index.mjs`). Live sessions run a watcher, so this mostly hits replays. Not observed to change a count.
 
 ## Untracked working files
 

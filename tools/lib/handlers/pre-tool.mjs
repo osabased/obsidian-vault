@@ -42,14 +42,40 @@ function addsTopicsOnly(event, file, cwd, inVault) {
   });
 }
 
+// The keys that decide what agents write without asking: rules on or off, and autonomy, or the older proposals, at the top
+// level and per domain. Only the `autonomy` tool changes them, so the user agrees to each change. A session in the vault
+// folder may change the rest of the file, such as privacy allow ids or a domain's paths, as the user asks. A subagent
+// may not, since nobody watches it add an allow id that lets its own scan pass.
+const consentOf = json => ({
+  top: [json.rules, json.autonomy, json.proposals],
+  domains: Object.entries(isMap(json.domains) ? json.domains : {}).map(([d, v]) => [d, isMap(v) ? [v.autonomy, v.proposals] : []])
+    .filter(([, keys]) => keys.some(k => k !== undefined)).sort(([a], [b]) => a.localeCompare(b)),
+});
+function keepsConsent(event, file, cwd, inVault) {
+  if (!inVault || event.agent || !event.after) return false;
+  const at = toPosix(file, cwd);
+  let before;
+  let after;
+  try {
+    const text = fs.existsSync(at) ? plainText(fs.readFileSync(at, 'utf8')) : '';
+    before = text.trim() ? JSON.parse(text) : {};
+    after = JSON.parse(event.after(text));
+  } catch { return false; }
+  return isMap(before) && isMap(after) && isDeepStrictEqual(JSON.parse(JSON.stringify(consentOf(before))), JSON.parse(JSON.stringify(consentOf(after))));
+}
+
 function vaultGuard(event, rel, file, cwd, inVault) {
   if (!vaultOwn(rel)) return null;
   const low = rel.toLowerCase();
   if (low === 'active.md' || low === 'index.md') {
     return `${rel} is generated from the notes. ${inVault ? 'Edit the notes instead, then run `node tools/build.mjs`.' : "Outside the vault folder, rules and pages change only through the vault's `propose` tool."}`;
   }
-  if (low === 'vault.local.json' && addsTopicsOnly(event, file, cwd, inVault)) return null;
-  if (low === 'vault.local.json') return `${rel} holds the user's own settings, such as their domains, autonomy setting and privacy allow ids, and this machine's project folders. The vault's \`domain\` and \`autonomy\` tools write it once the user agrees; otherwise leave it to the user.`;
+  if (low === 'vault.local.json' && (addsTopicsOnly(event, file, cwd, inVault) || keepsConsent(event, file, cwd, inVault))) return null;
+  if (low === 'vault.local.json') {
+    return inVault && !event.agent
+      ? `${rel}: this edit changes rules, autonomy or proposals, which decide what agents write without asking. Change them through the vault's \`autonomy\` tool, so the user agrees; the rest of the file you may edit.`
+      : `${rel} holds the user's own settings, such as their domains, autonomy setting and privacy allow ids, and this machine's project folders. ${event.agent ? 'A subagent leaves it to the main session.' : 'From outside the vault folder, the vault\'s `domain` and `autonomy` tools write it once the user agrees; otherwise leave it to the user.'}`;
+  }
   if (low === 'decisions.md') return `${rel} is generated from the picks in raw/picks/. Record picks with tools/pick.mjs instead.`;
   if (low === 'queue.md') return `${rel} is generated from the entries in raw/queue/. Use tools/queue.mjs instead.`;
   if (low === 'changes.md') return `${rel} is generated from the rows in raw/changes/. Undo a change or mark them seen with the vault's \`undo\` tool instead.`;
