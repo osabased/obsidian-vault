@@ -743,6 +743,22 @@ test("a hook's catch-up of the index stops at its budget and serves what the ind
     console.log(JSON.stringify({ late: late && late('zqwarp').hits.length, hits: rank && rank('zqwarp').hits.length }));`);
   assert.equal(out.late, 0, 'past its budget, the index serves without the notes it had no time for');
   assert.equal(out.hits, 20, 'a later call with time catches up');
+  assert.match(fs.readFileSync(v.at('.state', 'errors.log'), 'utf8'), /budget ran out before its stat of the notes/, 'and the stat cut short is logged');
+});
+
+test("notes a hook's budget leaves out of a search are counted in errors.log", t => {
+  // A previous version's index serves, and the notes added since rank from their files, which this search has no time
+  // to read.
+  const { v } = changedCode(t);
+  for (let i = 0; i < 20; i++) v.write(`wiki/glim/code/zq-${i}.md`, page({ kind: 'concept', keywords: ['zqwarp'], summary: `'Warp ${i}.'` }));
+  const lib = name => JSON.stringify(pathToFileURL(v.at('tools', 'lib', name)).href);
+  const hits = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+    `const i = await import(${lib('index.mjs')}); const d = await import(${lib('deadline.mjs')}); d.armDeadline();
+    await i.warmIndex(); const rank = d.withBudget(0, () => i.indexRanker());
+    console.log(JSON.stringify(rank && rank('zqwarp').hits.length));`,
+  ], { cwd: v.root, env: cleanEnv({ VAULT_INDEX: '1', VAULT_HOOK_TIMEOUT: '100000' }) }).toString());
+  assert.equal(hits, 0);
+  assert.match(fs.readFileSync(v.at('.state', 'errors.log'), 'utf8'), /left 20 of 20 changed notes out/);
 });
 
 // The index a child process serves after warmIndex(), as the rels of a query's hits, or null when it serves none.

@@ -55,8 +55,9 @@ const sqlite = (() => {
   try { return process.getBuiltinModule('node:sqlite'); } catch { return null; }
 })();
 
-// The words, the parse and this file decide what the index holds, so a change to any of them makes a new file.
-const stampOf = () => `${VERSION}:${libStamp('search.mjs', 'quotes.mjs', 'frontmatter.mjs', 'rules.mjs', 'digest.mjs', 'tldr.mjs', 'index.mjs')}`;
+// The words, the parse, the source readers and this file decide what the index holds, so a change to any of them makes a
+// new file. test/stamps.test.mjs fails when a file they import is left out.
+const stampOf = () => `${VERSION}:${libStamp('search.mjs', 'quotes.mjs', 'frontmatter.mjs', 'rules.mjs', 'digest.mjs', 'tldr.mjs', 'sources.mjs', 'cache.mjs', 'index.mjs')}`;
 
 // Tokens are written as words() gives them, joined by spaces, and the ascii tokenizer splits only on ASCII
 // non-alphanumerics, so each token is one FTS5 term, CJK grams and accents included.
@@ -455,7 +456,17 @@ function ready() {
     partial = null;
   }
   // A stat cut short knows of no change: the index serves as it is.
-  return state.dirty ? state : { db, dirty: new Set(), listed: null };
+  if (state.dirty) return state;
+  degraded('the hook\'s budget ran out before its stat of the notes, so a note changed since the index was written ranks as it was then');
+  return { db, dirty: new Set(), listed: null };
+}
+
+// A search that serves less than the notes as they are says so in errors.log, which /lint shows, once per process.
+const told = new Set();
+function degraded(why) {
+  if (told.has(why)) return;
+  told.add(why);
+  logError('search index', why);
 }
 
 // ready() with its stats run at once, for an entry point to await before it ranks: with no live watcher, the stat of
@@ -546,10 +557,12 @@ delete from temp.odirty; delete from temp.onotes; delete from temp.ont;`);
   const add = db.prepare('insert into temp.onotes(id, rel, key, domain, type, kind, topic, retired, replaces, m, s, at, len) values(?,?,?,?,?,?,?,?,?,?,?,?,?)');
   const addText = db.prepare('insert into temp.ont(rowid, name, mid, body) values(?, ?, ?, ?)');
   let id = 0;
+  let read = 0;
   try {
     withBudget(remaining() / 2, () => {
       for (const rel of state.dirty) {
         checkBudget();
+        read++;
         try {
           const d = derive(rel, state.listed);
           if (!d) continue;
@@ -563,6 +576,7 @@ delete from temp.odirty; delete from temp.onotes; delete from temp.ont;`);
     });
   } catch (e) {
     if (e?.code !== 'EBUDGET') throw e;
+    degraded(`the hook's budget left ${state.dirty.size - read} of ${state.dirty.size} changed notes out of its searches`);
   }
   state.view = state.dirty.size;
   return true;
