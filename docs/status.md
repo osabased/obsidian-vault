@@ -65,19 +65,18 @@ The targets were set with the user and are recorded in auto memory (`efficiency-
 Don't act on these unasked. The list holds the larger items; the smaller ones are in `.claude/overnight/2026-12-10.md` under Open questions.
 
 1. **Push osaskills' `main`.**
-2. **Allow ids for the two `.rbxanim` files.** The user chose to exempt them on 2026-12-11, but the edit hook refuses agent edits to `vault.local.json`, so the ids wait for the user to add them to `privacy.allow`: `9cf6d8c325ec3eea` (flip throw victim) and `a0df44df507299f8` (flip throw). The files are in `OneDrive/Desktop/ref/grab, jump, throw victim/`, not `raw/`. Each file's whole text is one base64 zlib stream, which reads as a token. Their catalog rows, which `scan.mjs` reads for `.rbxanim`, trip nothing (scratch check, 2026-12-11). (The key scan's refusal of 13 of 133 Roblox files was settled: left as is.)
-3. **Catalog reaches answers only by chance.** With the refusal default, the lookup agent runs only when no passage matches (`tools/lib/handlers/lookup-call.mjs`), so its catalog step (`agents/vault-lookup.md` step 4) seldom runs, and nothing tells the main agent to search the catalog. Whether to change that is open.
-4. **Catalog text in `/ingest`.** The skill says to read a binary's derived text in full, but a catalog source's text can be megabytes of rows. It needs wording for kind `catalog`.
-5. **Texture index by effect type.** The candidate page (`.claude/overnight/candidates/textures-by-effect-type.md`) measured no gain and no loss. Should it draw on the catalog's 85 files, the UNSORTED place, or both?
-6. **Two "Texture Library" pages:** `wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`. Merge them?
-7. **Sources to re-save.**
+2. **Catalog reaches answers only by chance.** With the refusal default, the lookup agent runs only when no passage matches (`tools/lib/handlers/lookup-call.mjs`), so its catalog step (`agents/vault-lookup.md` step 4) seldom runs, and nothing tells the main agent to search the catalog. Whether to change that is open.
+3. **Catalog text in `/ingest`.** The skill says to read a binary's derived text in full, but a catalog source's text can be megabytes of rows. It needs wording for kind `catalog`.
+4. **Texture index by effect type.** The candidate page (`.claude/overnight/candidates/textures-by-effect-type.md`) measured no gain and no loss. Should it draw on the catalog's 85 files, the UNSORTED place, or both?
+5. **Two "Texture Library" pages:** `wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`. Merge them?
+6. **Sources to re-save.**
    - Three saved sources now redirect: apple `design/tips`, valve and MIT.
    - About 14 source checks fail on the fetch side.
    - A re-save adds a file to `raw/`.
-8. **A larger ref-keyed search split**, built before any further recall climb. The last climb's patch is in `.claude/evals/seed-recall/final.patch`.
-9. **The 276 MB Desktop reference folder:** copy it into `raw/refs/`? Deferred.
-10. **MicroGamepad.** Release notes 739 say Live; the creator docs saved 2026-12-09 call it future.
-11. **Index catch-up.** A lookup with no index watcher running ranks from an index that catches up for at most 1 s per call (`tools/lib/index.mjs`). Live sessions run a watcher, so this mostly hits replays. Not observed to change a count.
+7. **A larger ref-keyed search split**, built before any further recall climb. The last climb's patch is in `.claude/evals/seed-recall/final.patch`.
+8. **The 276 MB Desktop reference folder:** copy it into `raw/refs/`? Deferred.
+9. **MicroGamepad.** Release notes 739 say Live; the creator docs saved 2026-12-09 call it future.
+10. **Index catch-up.** A lookup with no index watcher running ranks from an index that catches up for at most 1 s per call (`tools/lib/index.mjs`). Live sessions run a watcher, so this mostly hits replays. Not observed to change a count.
 
 ## Untracked working files
 
