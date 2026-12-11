@@ -9,7 +9,7 @@ The user asked to reframe the vault "from taste, preference, and etc into a more
 
 ## 1. Evidence: the VFX vault against today's page model
 
-`C:/Users/Lowle/OneDrive/Desktop/02 - VFX/02 - VFX/` holds 110 notes.
+`02 - VFX/02 - VFX/` on the user's desktop holds 110 notes.
 - **Types.** Their `type:` values are `reference` (56), `guide` (7), `effect-study` (5), `texture-analysis` (4), `index` (3), and one each of `hub`, `tutorial` and `study` (read 2026-12-03 with `grep -m1 '^type:'`).
 - **Notes opened**, in full or in part, on 2026-12-03:
   - `VFX Index`, `VFX Knowledge Index` and `Source Tracking`;

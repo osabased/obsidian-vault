@@ -302,7 +302,7 @@ const WHERE = 'Merge the JSON into ~/.codex/hooks.json and add the TOML to ~/.co
 test('node tools/agents.mjs codex prints the hooks.json snippet and the config.toml block byte for byte, which parse with the five events and one PreToolUse key of two groups', async t => {
   const v = codexVault(t);
   const { registration, vaultMatcher } = await v.import('adapters/codex/adapter.mjs');
-  for (const root of ['/srv/vaults/taste', 'C:/Users/Lowle/My Vaults/taste']) {
+  for (const root of ['/srv/vaults/taste', 'C:/Users/Example/My Vaults/taste']) {
     const { where, text } = registration(root);
     assert.equal(text, snippet(root));
     assert.equal(where, WHERE);

@@ -2,7 +2,7 @@
 
 Status: the design was settled on 2026-12-09, between 21:59 and 22:29 UTC (§2–§4). Of its six parts, guards and measure are built, retrieval is mostly built, intake is partly built, and the catalog, search scale, the task bench, upkeep and distil are merged into review/2026-12-09 (§5, checked 2026-12-10 against 680cd1a). All four steps of §6 are built. What is left is intake gaps (§5 row 1) and the catalog, which almost nothing calls (row 4). The paid confirmation ran: on task-b the vault ties raw sources inside the noise and both beat no vault (Measurements). Update §5 and this line whenever a part moves.
 
-**Source.** Everything in §1–§4 is quoted from the session where the design was settled, transcript `~/.claude/projects/C--Users-Lowle-vaults-vault/7d0dbb46-18a9-4961-a132-bd38b9c8d62e.jsonl`, with each excerpt's UTC timestamp. The user's messages are marked **User**, and Claude's replies **Claude**. That transcript is local and can be deleted, so this file holds the excerpts themselves. When this file and the code disagree on what is built, the code wins: fix §5.
+**Source.** Everything in §1–§4 is quoted from the session where the design was settled, transcript `7d0dbb46-18a9-4961-a132-bd38b9c8d62e.jsonl` in the vault project's folder under `~/.claude/projects/`, with each excerpt's UTC timestamp. The user's messages are marked **User**, and Claude's replies **Claude**. That transcript is local and can be deleted, so this file holds the excerpts themselves. When this file and the code disagree on what is built, the code wins: fix §5.
 
 ## 1. The goal
 

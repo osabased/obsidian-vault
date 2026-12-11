@@ -2,7 +2,7 @@
 
 Status: the four parts were approved on 2026-12-03 (§8) and built and committed by 2026-12-04. They run on the user's vault, which held 523 notes on 2026-12-10 (`find wiki -name '*.md'`). Each spec below describes what was built, and where it and the code differ, the code wins. §9 holds the decisions.
 
-The user asked for four parts of LihFolk Vault V2 (github.com/lihfolk-cy/v2-vault), taking direct inspiration from it or copying it outright where its version works better. Its files were read from the local copy at `C:/Users/Lowle/OneDrive/Desktop/LIH.FOLK.VAULT.V2.FULL/LihFolk Vault V2/`. Below, "theirs" names their files relative to that folder, and `_tools/` means `LihFolk Vault V2/_tools/`.
+The user asked for four parts of LihFolk Vault V2 (github.com/lihfolk-cy/v2-vault), taking direct inspiration from it or copying it outright where its version works better. Its files were read from the local copy at `LIH.FOLK.VAULT.V2.FULL/LihFolk Vault V2/` on the user's desktop. Below, "theirs" names their files relative to that folder, and `_tools/` means `LihFolk Vault V2/_tools/`.
 
 **Changed since review began (2026-12-03, `docs/design-reframe.md`).** The reframe lands before this build and changes three of its inputs:
 - pages sit in topic folders (`wiki/<domain>/<topic>/<slug>.md`), so any path this doc gives as `wiki/<domain>/<kind-folder>/` reads as a topic folder;
