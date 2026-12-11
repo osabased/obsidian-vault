@@ -77,6 +77,8 @@ Don't act on these unasked. The list holds the larger items; the smaller ones ar
 7. **A larger ref-keyed search split**, built before any further recall climb. The last climb's patch is in `.claude/evals/seed-recall/final.patch`.
 8. **The 276 MB Desktop reference folder:** copy it into `raw/refs/`? Deferred.
 9. **MicroGamepad.** Release notes 739 say Live; the creator docs saved 2026-12-09 call it future.
+10. **Index gaps left in hooks.** With no index watcher, a hook that calls `ready()` without `warmIndex()` still has two windows (`tools/lib/index.mjs`, `ready()` and `overlay()`). A stat of the notes cut short by the hook's budget serves the index as it is, so a changed note can rank as it was. Notes the overlay can't derive within half the hook's time left are left out of the results. Neither is logged.
+11. **The index's sample check has blind spots.** A previous version's index serves after a commit if 40 sampled notes and the 4 smallest raw sources derive alike (`derivesAlike` in `tools/lib/index.mjs`). A format change that touches only notes outside the sample passes and serves those notes as the old code derived them. The stamp also leaves out `sources.mjs`, `cache.mjs` and `vault.mjs`, which `index.mjs` and `search.mjs` import (read 2026-12-11).
 
 ## Untracked working files
 
