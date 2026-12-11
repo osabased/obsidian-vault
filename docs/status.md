@@ -77,7 +77,6 @@ Don't act on these unasked. The list holds the larger items; the smaller ones ar
 7. **A larger ref-keyed search split**, built before any further recall climb. The last climb's patch is in `.claude/evals/seed-recall/final.patch`.
 8. **The 276 MB Desktop reference folder:** copy it into `raw/refs/`? Deferred.
 9. **MicroGamepad.** Release notes 739 say Live; the creator docs saved 2026-12-09 call it future.
-10. **Index catch-up.** A lookup with no index watcher running ranks from an index that catches up for at most 1 s per call (`tools/lib/index.mjs`). Live sessions run a watcher, so this mostly hits replays. Not observed to change a count.
 
 ## Untracked working files
 
