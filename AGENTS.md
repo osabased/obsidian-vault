@@ -1,6 +1,6 @@
 # Vault
 
-A knowledge base an agent keeps and looks up: what sources say, what the user measured and worked out, and, if they turn rules on, how they want things done. Pages hold knowledge in the agent's words, or in the user's on pages they write (`author: user`). The user reads, edits and deletes the notes in Obsidian.
+A knowledge base an agent keeps and looks up: what sources say, what the user measured and worked out, and, if they turn rules on, how they want things done. Pages hold knowledge in the agent's words, or in the user's on pages they write (`author: user`).
 
 ## Layout
 
@@ -29,8 +29,8 @@ Read first:
 The vault's tools (`propose`, `keep`, `autonomy`, `domain`, `pick`, `log`, `undo`, `search`, `status`) list their fields in their schemas. The start hook tells each session its mode and what to do.
 
 - **Propose**: when the user corrects you, or a failure or a dated source shows a fact your training gets wrong, propose a rule through `propose` (with rules on) or write a page. A rule changes only through `propose` with its `key` and `change: 'reword'`, `'retire'` or `'move'`. Where `propose` writes, end your reply with the lines it returns. Where it returns an offer, the user agrees through `keep`, at the tool prompt or by typing the offer's code; nothing else counts as their agreement. When it refuses a repeat, propose again with `repeats` set to the rule it repeats, or as it is if it says something new.
-- **Autonomy**: what agents write at once and what they offer is the `autonomy` setting: capture `auto` or `manual` (under manual, sessions outside this folder write nothing, even when the user asks), and the `askFirst` capabilities. To change it, follow the `vault` skill, which calls the `autonomy` tool; the user agrees at its prompt or by its code.
-- **Pages**: write them directly, but for one the user closed (`open: false`), which changes through `propose` with `page` and its whole new `text`.
+- **Autonomy**: what agents write at once and what they offer is the `autonomy` setting: capture `auto` or `manual` (under manual, sessions outside this folder capture nothing, even what the user asks for; picks are still recorded), and the `askFirst` capabilities. To change it, follow the `vault` skill, which calls the `autonomy` tool; the user agrees at its prompt or by its code.
+- **Pages**: write them directly, but for one the user closed (`open: false`), or, from a project session, one in a domain whose askFirst names `pages`, which changes through `propose` with `page` and its whole new `text`.
 - **Record a pick**: record each pick and comment with `pick`, and call it with `show` before building or reviewing a piece that has picks. A pick holds for its project alone.
 - **Take a pick beyond its project**: only when the user asks. Propose with `basis: pick`, the row's id in `pick` and the user's words asking, from their latest message, in `asked`.
 - **Start a domain**: when what a session learns holds only for projects of a kind no domain covers, suggest a domain in your reply: a name, a title, its topics, and a file that marks the kind. Call the `domain` tool only once the user agrees.
@@ -51,4 +51,4 @@ The vault's tools (`propose`, `keep`, `autonomy`, `domain`, `pick`, `log`, `undo
 - Change the user's words: the quotes under `## Evidence` and `## You said`, and a page with `author: user` outside its `## Agent notes`. Add a line instead.
 - Write outside the vault. The one exception is `node tools/compile.mjs`, which the user runs; it writes only a project's `AGENTS.md`, inside its marked section.
 
-The hooks refuse these, and edits to generated files, `derived/`, `.state/`, `.sources/` and `.live/`, to a rule's frontmatter or its Do, Not or Because, and to `vault.local.json`'s `rules`, `autonomy` or `proposals`. They guard against mistakes, not deliberate workarounds.
+The hooks refuse the first, edits to a user's page the second forbids, and edits to generated files, `derived/`, `.state/`, `.sources/` and `.live/`, to a rule's frontmatter or its Do, Not or Because, and to `vault.local.json`'s `rules`, `autonomy` or `proposals`. They guard against mistakes, not deliberate workarounds.

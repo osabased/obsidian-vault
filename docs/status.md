@@ -8,6 +8,7 @@ Last checked 2026-12-10, at `680cd1a`. This file holds what a session needs that
 - The roblox-vfx skill's catalog line is on osaskills' local `main` (`816b0d05`) and isn't pushed.
 - On 2026-12-11 the user had the old worktrees, their patches and every branch merged into `main` deleted. Every one was merged (`git branch --merged main`), so `main`'s history holds their tips: candidate/digit-length cf2bf0f, candidate/footnote-defs 889521f, candidate/footnote-dupes 47aeee0, claude/catalog-delivery a2a4efc, claude/distil dff0337, claude/intake-catalog 09bb2cd, claude/prompt-hook-25k 5448102, claude/search-scale ffdd400, claude/task-bench b6a2715, claude/upkeep-shape f017b17, merge/overnight-1 d00f85d, worktree-agent-a105b0278a0639307 8bff78e, worktree-agent-a01ce/afe7a 03958b4. `.claude/old-worktrees/` now holds only the eval results copied out of them.
 - One worktree remains: `wt3`, in another session's scratchpad (`C:/Users/Lowle/AppData/Local/Temp/claude/s/454634786355/scratchpad/wt3`). It's detached at fd55687, which `main` holds, and has 25 uncommitted edits to bench and docs files, last touched 2026-12-08. It was left because it belongs to another session.
+- `be-god/future-proof` (worktree `C:/Users/Lowle/vaults/vault-be-god`) holds the shape census and the AGENTS.md cut, waiting for the user's review. `be-god/wild-formats` holds the census spike it was built from.
 
 ## Design docs
 
@@ -30,9 +31,9 @@ The numbers are in `docs/design-ingest.md` §5, under Measurements. In short:
 - On general knowledge, every arm scores about the same.
 - On task-b, the fresh confirmation set, the vault tied raw sources inside the noise, and both beat no vault.
 - Refusing the lookup agent's call, with the passages in the refusal, beat seeding it, so the refusal is now the default.
-- AGENTS.md was cut from 26.4 KB to 8.0 KB on 2026-12-11. A blind quiz checked the cut: `claude -p` Sonnet sessions in folder copies, 3 runs per arm, graded by Opus against a key (the session's scratchpad, not kept). It measured no loss:
+- AGENTS.md was cut from 26.4 KB to 8.1 KB on 2026-12-11, about 6k fewer input tokens per session (measured on the quiz runs). A blind quiz checked the cut: `claude -p` Sonnet sessions in folder copies, 3 runs per arm, graded by Opus against a key (the session's scratchpad, not kept). It measured no loss:
   - On 15 questions, the final text scored 15.0 against 14.5 for the original, at $0.106 against $0.137 a run. The original's half-points were all on one question, whose key wants worktree advice that only the cut holds.
-  - On 10 questions about facts moved to `reference/`, it scored 9.83 against 9.33, at $0.28 against $0.15 a run, because the agent read `reference/` for them. These questions aren't held out: the text was revised after they were first graded.
+  - On 10 questions about facts moved to `reference/`, it scored 9.83 against 9.33, at $0.28 against $0.15 a run, because the agent read `reference/` for them. These questions aren't held out: the text was revised after they were first graded, and they ran at `5b49be2`, before the last edits to AGENTS.md.
   - `test/context-load.test.mjs` holds AGENTS.md under 8 KiB.
 - Format breaks are guarded by `test/shapes.test.mjs` over `test/fixtures/shapes.json`: the shape of each note and row the real vault held, with no user text. Re-run `node test/census.mjs <vault folder>` after the tools start writing a new shape. Rule notes have no shapes yet, since the vault holds none. Tools from before topic folders (`114fca3^`) read today's notes right, but their `lint --fix` would move them back to kind folders, so checking out an old commit in the vault folder, which makes its tools live, is a way old tools can harm newer data (found by one probe of that commit, not a survey).
 
