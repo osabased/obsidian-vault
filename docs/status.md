@@ -21,6 +21,7 @@ Each doc's Status line says what is built. Where a doc and the code disagree, th
 | `docs/design-autonomy.md` | `autonomy` and `askFirst` | built |
 | `docs/design-self-maintaining.md` | capture, the queue, `/lint`, the status line | built, as revised |
 | `docs/design-all-rounder.md` | the format, delivery, adapters | built |
+| `docs/design-learn-loop.md` | learning from work (NeoCognition's symbolic world models), piloted on osaskills roblox-vfx: a Setup map and a growing build kit | draft; waits on the user's answers in its §6 |
 
 ## What the measurements say
 
