@@ -4,7 +4,7 @@ Last checked 2026-12-10, at `680cd1a`. This file holds what a session needs that
 
 ## Branches
 
-- The work is on `review/2026-12-09`, 38 commits ahead of `main` (`git log main..review/2026-12-09`). Nothing is pushed. Only the user decides whether it merges into `main`.
+- The work is on `review/2026-12-09`, pushed to GitHub as that branch on 2026-12-10, and ahead of `main` (`git log main..review/2026-12-09`). Only the user decides whether it merges into `main`.
 - The roblox-vfx skill's catalog line is on osaskills' local `main` (`816b0d05`) and isn't pushed.
 - Old worktrees and branches stay where they are. Delete one only if the user asks.
 
