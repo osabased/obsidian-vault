@@ -496,7 +496,8 @@ export async function warmIndex() {
     }))) cached = state;
     else partial = state;
   } catch (e) {
-    logError('search index', e);
+    // ready() tries again within the hook's budget, and says so if it serves less than the notes as they are.
+    if (e?.code !== 'EBUDGET') logError('search index', e);
   }
 }
 
@@ -562,16 +563,17 @@ delete from temp.odirty; delete from temp.onotes; delete from temp.ont;`);
     withBudget(remaining() / 2, () => {
       for (const rel of state.dirty) {
         checkBudget();
-        read++;
         try {
           const d = derive(rel, state.listed);
-          if (!d) continue;
-          add.run(--id, rel, ...d.row);
-          addText.run(id, ...d.text);
+          if (d) {
+            add.run(--id, rel, ...d.row);
+            addText.run(id, ...d.text);
+          }
         } catch (e) {
           if (e?.code === 'EDEADLINE' || e?.code === 'EBUDGET') throw e;
           logError(`search index: ${rel}`, e);
         }
+        read++;
       }
     });
   } catch (e) {

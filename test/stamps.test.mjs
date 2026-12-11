@@ -9,9 +9,9 @@ import path from 'node:path';
 // Each libStamp() call is found here by its text, so a new one is checked too.
 const LIB = path.resolve(import.meta.dirname, '..', 'tools', 'lib');
 
-// Files any stamp may leave out: they hold no reader, parser or renderer of a note's or source's text. vault.mjs
-// changes in most commits; its text helpers (readPlain, plainText, lf) are the exception to that, so a change to
-// them must bump the stamps by hand.
+// Files any stamp may leave out: they hold no reader, parser or renderer of a note's or source's text. vault.mjs,
+// which changes in most commits, is one only while the stamped files call none of its text helpers but readPlain,
+// which tldr.mjs reads a page with to write its TL;DR back.
 const INFRA = {
   'vault.mjs': 'paths, config, state files and logging',
   'deadline.mjs': 'time budgets',
@@ -39,11 +39,11 @@ const LEFT_OUT = {
     'tldr.mjs': 'the cached value is a SHA-256 of the file\'s bytes, which no parser changes',
   },
   'cache.mjs sources.mjs,rules.mjs,frontmatter.mjs,tldr.mjs,digest.mjs': {
-    'cache.mjs': 'not reviewed: left out before this test, found 2026-12-11',
+    'cache.mjs': 'builds and stores derived.json and the TL;DRs; derive() in sources.mjs and tldr.mjs decide what they hold',
   },
   'sources.mjs frontmatter.mjs,rules.mjs,cache.mjs': {
-    'digest.mjs': 'not reviewed: left out before this test, found 2026-12-11',
-    'tldr.mjs': 'not reviewed: left out before this test, found 2026-12-11',
+    'digest.mjs': 'the cached value is a copy\'s frontmatter, which parsedHead() in rules.mjs reads with frontmatter.mjs',
+    'tldr.mjs': 'the cached value is a copy\'s frontmatter, which parsedHead() in rules.mjs reads with frontmatter.mjs',
   },
 };
 
@@ -67,7 +67,9 @@ const sites = fs.readdirSync(LIB).filter(f => f.endsWith('.mjs')).flatMap(file =
   .map(s => ({ ...s, key: `${s.file} ${s.list.join(',')}` }));
 
 test('every libStamp() is found, and names files that exist', () => {
-  assert.ok(sites.length >= 6, `found ${sites.length} libStamp() calls`);
+  const calls = fs.readdirSync(LIB).filter(f => f.endsWith('.mjs') && f !== 'vault.mjs')
+    .reduce((n, f) => n + (fs.readFileSync(path.join(LIB, f), 'utf8').match(/libStamp\(/g)?.length ?? 0), 0);
+  assert.equal(sites.length, calls, 'each libStamp() call names its files as string literals, so this test can read them');
   for (const { key, list } of sites) for (const f of list) assert.ok(fs.existsSync(path.join(LIB, f)), `${key}: no tools/lib/${f}`);
 });
 
