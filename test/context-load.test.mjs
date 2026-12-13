@@ -40,7 +40,8 @@ test('AGENTS.md fits within Codex\'s 32 KiB project-doc limit as checked out', (
 // Every session in this folder loads AGENTS.md whole. It holds the layout, pointers and decisions; a fact only some work
 // needs goes in reference/, where a blind quiz showed agents find it (2026-12-11, docs/status.md).
 test('AGENTS.md stays within 8 KiB', () => {
-  const bytes = fs.statSync(path.join(ROOT, 'AGENTS.md')).size;
+  // Less the CRs a checkout with core.autocrlf adds, which hold no text.
+  const bytes = Buffer.byteLength(fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8').replace(/\r/g, ''));
   assert.ok(bytes <= 8 * 1024, `AGENTS.md is ${bytes} bytes; move what only some work needs to reference/ and point to it`);
 });
 
