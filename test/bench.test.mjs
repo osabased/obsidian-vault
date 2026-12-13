@@ -432,7 +432,7 @@ test('an exact holding a backspace, as JSON makes of \\b, is refused before anyt
 // The runner copied into the vault. No claude is on PATH, so a run that got past its flags would fail its calls rather
 // than spend. It gets a temp folder of its own, so a check on what it leaves there doesn't see another test run's folders.
 function runnerIn(v) {
-  for (const f of ['run.mjs', 'turn.mjs']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
+  for (const f of ['run.mjs', 'turn.mjs', 'call.mjs']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['path', 'tmp', 'temp', 'tmpdir'].includes(k.toLowerCase())));
   const tmp = v.at('tmp');
   fs.mkdirSync(tmp, { recursive: true });
@@ -492,7 +492,7 @@ test("a turn's tokens are every model's, the lookup agent's included, not the la
   ].join('\n');
   assert.equal(readTurn(out).tokens, 157562);
   assert.equal(readTurn(JSON.stringify({ type: 'result', result: 'r', usage })).tokens, 40014, 'without modelUsage, the usage it has');
-  assert.equal(readTurn(JSON.stringify({ type: 'result', result: 'r' })).tokens, 0);
+  assert.equal(readTurn(JSON.stringify({ type: 'result', result: 'r' })).tokens, null, 'with neither, no count, so a changed format is never read as zero tokens');
 });
 
 test('a commit that changes the benchmark lints it and runs the tests', () => {
@@ -769,7 +769,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: text, t
 
 function climbRig(t) {
   const { v, priv } = privateVault(t);
-  for (const f of ['run.mjs', 'turn.mjs', 'grading.md']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
+  for (const f of ['run.mjs', 'turn.mjs', 'call.mjs', 'grading.md']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
   const bench = makeVault(t, { under: priv });
   const tasks = [task('T1', 'a'), task('T2', 'b'), task('T3', 'a', { points: 4 })];
   fs.mkdirSync(path.join(priv, 'splits', 's'), { recursive: true });
