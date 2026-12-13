@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { vaultPath, toPosix, toolsPath, recordUse } from './lib/vault.mjs';
-import { loadNotes, undelivered, isRetired, clip, joinList, PAGE_KINDS, CITATION, keyOf, headingsOf, uncommented, proseBody, unquoted, trustOf } from './lib/rules.mjs';
+import { loadNotes, undelivered, isRetired, knownByModel, clip, joinList, PAGE_KINDS, CITATION, keyOf, headingsOf, uncommented, proseBody, unquoted, trustOf } from './lib/rules.mjs';
 import { tokens, inTldr } from './lib/tldr.mjs';
 import { KINDS, words, label, rankNotes } from './lib/search.mjs';
 import { UsageError, failure, readInput, schemaOf, schemaArg, refuse } from './lib/input.mjs';
@@ -43,7 +43,7 @@ match nothing.
                      lightning, and the start of a longer name
   --group <group>    with --catalog, only parts of one kind: ${joinList(GROUPS, 'or')}
 
-A search leaves retired and superseded rules out, which --note reads. A note the hooks don't deliver says why.`;
+A search leaves retired and superseded rules out, and pages the model answers right with no vault (known_by in the page, set by a re-check), which --note reads. A note the hooks don't deliver says why.`;
 
 const FIELDS = [
   { name: 'words', type: 'string', help: ['words to look for'] },
@@ -175,7 +175,7 @@ function showNote(ref, heading) {
   const lead = { level: 0, text: LEAD, line: 0, end: heads[0]?.line ?? lines.length };
   const secs = [...(text(lead).trim() ? [lead] : []), ...heads];
   const why = undelivered(n);
-  const gone = n.superseded_by ? `superseded by ${n.superseded_by}` : isRetired(n) ? `retired on ${n.retired}` : why && `not delivered: ${why}`;
+  const gone = n.superseded_by ? `superseded by ${n.superseded_by}` : isRetired(n) ? `retired on ${n.retired}` : why ? `not delivered: ${why}` : knownByModel(n) && `known by ${n.data.known_by.trim()}, so no session is sent it`;
   const trust = trustOf(n);
   const top = [[n.key, label(n), n.topic && `topic ${n.topic}`, trust && `trust: ${trust}`, gone].filter(Boolean).join(' · '),
     `   ${toPosix(vaultPath(...n.rel.split('/')))}`];
@@ -258,7 +258,12 @@ async function search(query, o) {
   const limit = o.limit === undefined ? 10 : /^\d+$/.test(o.limit) && Number(o.limit) > 0 ? Number(o.limit) : null;
   if (!limit || (o.kind !== undefined && !KINDS.includes(o.kind))) throw new UsageError();
   await warmIndex();
-  const { terms, hits, total = hits.length } = rankNotes(query, o);
+  const ranked = rankNotes(query, o);
+  // Read on a query, not stored in the index: recheck.model can change without a rebuild.
+  const known = new Set(loadNotes().filter(knownByModel).map(n => n.key));
+  const { terms } = ranked;
+  const hits = ranked.hits.filter(h => !known.has(h.key));
+  const total = (ranked.total ?? ranked.hits.length) - (ranked.hits.length - hits.length);
   if (!hits.length) return `No notes${o.raw ? ' or files under raw/refs/' : ''} match "${query}".`;
   recordUse('search', hits.slice(0, limit).map(h => h.key), { vault: FROM_VAULT });
   // The three best pages show their TL;DR bullets in place of the summary line.

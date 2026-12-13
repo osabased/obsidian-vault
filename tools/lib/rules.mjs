@@ -523,7 +523,7 @@ export function liveRules(notes = loadNotes()) {
 
 // The one page a delivered rule points to for more: a page it is drawn from, linked either way, before its topic's page.
 function morePages(notes) {
-  const pages = notes.filter(n => n.type === 'page' && !n.superseded_by && !undelivered(n));
+  const pages = notes.filter(n => n.type === 'page' && !n.superseded_by && !undelivered(n) && !knownByModel(n));
   if (!pages.length) return () => null;
   const byKey = new Map(pages.map(p => [p.key, p]));
   const refs = refPages(notes, resolver(notes));
@@ -558,11 +558,16 @@ export function settledByTime() {
 
 export const settledRules = (notes = loadNotes()) => liveRules(settledNotes(notes));
 
+// A page the model sessions run on answered right on every probe of a re-check with no vault. It stays in the vault and
+// is read on purpose, but nothing sends a session to it, and upkeep leaves it be. A page known by another model is
+// delivered, until a re-check covers the model in use.
+export const knownByModel = n => n.type === 'page' && typeof n.data?.known_by === 'string' && n.data.known_by.trim() === config().recheck.model;
+
 // The pages the hooks point sessions to, read from the notes as they are now.
 export function livePages(notes = loadNotes()) {
   const pages = {};
   for (const n of notes) {
-    if (n.type !== 'page' || n.superseded_by || !(n.keywords?.length || n.applies_to?.length) || undelivered(n)) continue;
+    if (n.type !== 'page' || n.superseded_by || !(n.keywords?.length || n.applies_to?.length) || undelivered(n) || knownByModel(n)) continue;
     pages[n.key] = {
       rel: n.rel, domain: n.domain, kind: n.kind, summary: n.summary, keywords: n.keywords, applies_to: n.applies_to, triggers: n.triggers,
       requires: n.requires, contentHash: n.contentHash,

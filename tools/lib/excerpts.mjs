@@ -1,4 +1,4 @@
-import { headingsOf, undelivered, isRetired } from './rules.mjs';
+import { headingsOf, undelivered, isRetired, knownByModel } from './rules.mjs';
 import { words, K1, B, rankerOf } from './search.mjs';
 import { shortHash, logError } from './vault.mjs';
 import { indexRanker } from './index.mjs';
@@ -121,7 +121,7 @@ function pickSections(ranked, budget, perPage = Infinity, { lead = 0, leadShare 
 
 // The pages a prompt's excerpts may come from: those the session reads, less any delivery holds back. Rules come by their
 // own routes, whole.
-const eligible = notes => notes.filter(n => n.type === 'page' && !isRetired(n) && !undelivered(n));
+const eligible = notes => notes.filter(n => n.type === 'page' && !isRetired(n) && !undelivered(n) && !knownByModel(n));
 
 // The index ranks without reading a note, where it serves, over the pages of the pool's domains, so a domain the session
 // doesn't read takes no candidate's place; its document frequencies count every such page, the pool's alone in memory,

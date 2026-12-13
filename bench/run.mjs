@@ -22,6 +22,7 @@ const isolate = (extra = {}) => ['--setting-sources', 'project,local', '--disabl
 // meta.suffix replaces it, as build tasks need a longer budget; it should ask the same.
 const SUFFIX = 'Answer in under ~200 words or a short snippet. Give only the answer itself, not where it came from or how you found it.';
 const ARMS = ['on', 'raw', 'off'];
+const BARE = ['--tools', '', '--strict-mcp-config', '--no-session-persistence'];
 // The raw arm has no plugin and so no session-start note naming its folder; this line is that note, the same for every
 // prompt.
 const sourcesNote = dir => `Saved reference sources (documentation pages, articles, release notes and extracted text) are in ${dir}. Read or search them where they help.`;
@@ -81,7 +82,7 @@ function loadSet(file) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   const suffix = raw.meta?.suffix ?? SUFFIX;
   if (typeof suffix !== 'string' || !suffix.trim()) die(`${file}: meta.suffix is the line added to every prompt, a string`);
-  return { name: raw.meta?.name ?? path.basename(file, '.json'), file, suffix, tasks: Array.isArray(raw) ? raw : raw.tasks };
+  return { name: raw.meta?.name ?? path.basename(file, '.json'), file, suffix, bare: raw.meta?.bare === true, tasks: Array.isArray(raw) ? raw : raw.tasks };
 }
 let spent = 0;
 
@@ -169,7 +170,9 @@ function answerJobs(set, dir, arm, { vault, sources, env = {} } = {}) {
     on: () => [...isolate({ pluginConfigs: { [INLINE]: { options: { vault } } } }), '--plugin-dir', vault,
       '--add-dir', vault, '--allowedTools', 'mcp__plugin_obsidian-vault_vault__search', 'mcp__plugin_obsidian-vault_vault__status', 'Read', 'Grep', 'Glob'],
     raw: () => [...isolate(), '--add-dir', sources, '--append-system-prompt', sourcesNote(sources), '--allowedTools', 'Read', 'Grep', 'Glob'],
-    off: () => isolate(),
+    // A bare set's answers come from the model alone: with tools and the user's connectors it greps the home folder for
+    // the page a question is about, and a recheck of what the model knows then reads the answer from the vault.
+    off: () => [...isolate(), ...(set.bare ? BARE : [])],
   };
   if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are ${ARMS.join(', ')}`);
   fs.mkdirSync(dir, { recursive: true });
