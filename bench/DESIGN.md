@@ -3,8 +3,10 @@
 Does the vault make an agent answer better than the same model without it? This folder holds the method; `docs/decisions.md`, under Bench, holds the reasons. The method is ported from the LihFolk Vault V2 benchmark, used with permission.
 
 - `grading.md`: the blind grading rules a grader follows.
-- `run.mjs`: runs the arms and the graders through `claude -p`, and `score`, a climb's evaluator. It lives here, not in `tools/`, because it starts processes.
+- `run.mjs`: runs the arms and the graders through `claude -p`, and `score`, a climb's evaluator (its contract is in `2f3fab6:docs/design-quality.md` §2, "The evaluator contract"). It lives here, not in `tools/`, because it starts processes.
 - `../tools/bench.mjs`: `blind`, `report`, `split`, and `score` at the find level and on a graded runs folder at the answer level, which need no model.
+- A climb names a full model id: the plugin-off cache keys on `--model` as given (`cacheOf`, `run.mjs:403`), so an alias such as `sonnet` that moves to a newer model keeps the old answers.
+- `heldout-a` is a selection set: its losses were traced and the trace decided what was tried next (2026-12-04), so a later change needs a fresh held-out set to measure it.
 - `sets/` and `runs/`: the question sets and their results, gitignored like `wiki/`, since they reveal the user's domains.
 
 ## A set

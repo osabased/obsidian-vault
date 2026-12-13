@@ -79,19 +79,18 @@ Don't act on these unasked. The list holds the larger items; the smaller ones ar
 
 ## Settled on 2026-12-13
 
-The user settled these in the core-plan grilling. `be-god/ingest-public` carries out all but the ref-split item; see that branch for what it did.
-- **Texture index by effect type:** drop the candidate page (`.claude/overnight/candidates/textures-by-effect-type.md`).
-- **The two "Texture Library" pages** (`wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`): merge them.
-- **The three saved sources that now redirect** (apple `design/tips`, valve and MIT): don't re-save them.
-- **The 276 MB Desktop reference folder:** copy it into `raw/refs/`.
-- **MicroGamepad:** update it to Live, as release notes 739 say; the creator docs saved 2026-12-09 call it future.
+The user settled these in the core-plan grilling. The five marked done were done on 2026-12-13 in the main checkout's `wiki/` and `raw/`, which git doesn't track.
+- **Texture index by effect type:** drop the candidate page. Done.
+- **The two "Texture Library" pages** (`wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`): merge them. Done.
+- **The three saved sources that now redirect** (apple `design/tips`, valve and MIT): don't re-save them. Done.
+- **The 276 MB Desktop reference folder:** copy it into `raw/refs/`. Done: `raw/refs/vfx-open-source-refs`.
+- **MicroGamepad:** update it to Live, as release notes 739 say; the creator docs saved 2026-12-09 call it future. Done.
 - **The ref-keyed search split:** retired, not to be rebuilt. `~/.vault-bench/splits/ref-a/` scored the base tools, the seed-recall patch and `a597047` alike while task-b fell on the patch, and its comparison failed on a known-good merge too, so it is no gate (replays of 2026-12-11, `.claude/evals/ref-split/`).
 
 ## Untracked working files
 
 These are in the main checkout only: a fresh worktree doesn't have them, and they aren't committed.
 - `.claude/overnight/2026-12-10.md`: the day's full log, each measurement with its setup, and the rollback points.
-- `.claude/overnight/candidates/`: the candidate page above.
 - `.claude/overnight/refresh-noise-cleanup.mjs`: has `--undo` for the 66 saved-source copies moved out of `raw/refs/`.
 - `.claude/evals/<name>/`: each check's script and results.
 - `after.json` and `vault.local.json.before-creator-docs` at the repo root: of unknown origin, left as found.
