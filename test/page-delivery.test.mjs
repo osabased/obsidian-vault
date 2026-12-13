@@ -308,6 +308,16 @@ test("the pages after a lookup's best page take at most 0.3 of a question's shar
   assert.equal(why.match(/#### Part/g)?.length, 2, why);
 });
 
+test("in a lookup of many questions the pages after the best still take 0.1 of the budget, so a section longer than 0.3 of a question's share still shows", t => {
+  const v = makeVault(t, { config: { delivery: { lookupExcerpts: 12000, lookupSeed: false } } });
+  v.write('wiki/glim/code/zq-rotate.md', pushed({ body: ['## Rotate', 'Widget rotation turns the frame clockwise.'] }));
+  for (let i = 0; i < 8; i++) v.write(`wiki/glim/code/zq-other-${i}.md`, pushed({ body: [`## Part ${i}a`, `A widget frame ${'holds a note. '.repeat(70)}`] }));
+  const asked = ['how does widget rotation turn the frame?', 'what colour is the sky?', 'how tall is the tower?', 'where does the river run?', 'who keeps the lighthouse lit?'];
+  const first = passages(lookup(v, asked.join('\n'))).split(/^## /m)[1];
+  assert.match(first, /#### Rotate\nWidget rotation turns/);
+  assert.equal(first.match(/#### Part/g)?.length, 1, first);
+});
+
 const INDEXED = { VAULT_INDEX: '1' };
 const indexed = (v, prompt) => {
   v.run('index-watch.mjs', ['--build'], { env: INDEXED });

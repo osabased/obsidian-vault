@@ -102,7 +102,7 @@ export function rankSections(entries, query, memo = null) {
 // past perPage from its note for sections of other notes.
 // With lead, the lead best notes first get up to leadShare of the budget, free of perPage: the answer to a question is
 // most often a detail of its best page, which a cap per page would cut to two sections. Sections of the notes after the
-// lead add at most rest characters, while a lead note's section too long for its share may still take the budget's rest.
+// lead add at most rest characters; a lead note's section too long for its share may still follow, within perPage.
 function pickSections(ranked, budget, perPage = Infinity, { lead = 0, leadShare = 0, rest = Infinity } = {}) {
   const chosen = new Set();
   const per = new Map();
@@ -200,7 +200,7 @@ function prepare(notes, raw, hidden) {
   const { reaches, paths } = raw ? sourcesNamed(pool) : { reaches: () => false, paths: [] };
   return { pool, byKey: new Map(pool.map(n => [n.key, n])), reaches, paths, memo: new Map() };
 }
-function excerptsOf({ pool, byKey, reaches, paths, memo }, said, { budget = 6000, top = 3, perPage = Infinity, lead = 0, leadShare = 0, restShare = Infinity, seen = () => false, ranker = null, rawShare = 1, topSources = 10 } = {}) {
+function excerptsOf({ pool, byKey, reaches, paths, memo }, said, { budget = 6000, top = 3, perPage = Infinity, lead = 0, leadShare = 0, rest = Infinity, seen = () => false, ranker = null, rawShare = 1, topSources = 10 } = {}) {
   if (!pool.length) return [];
   const entries = [];
   // Sources rank after the pages and are counted apart, so they neither take the best page's lead share nor its place.
@@ -222,7 +222,7 @@ function excerptsOf({ pool, byKey, reaches, paths, memo }, said, { budget = 6000
   const isRaw = e => e.label === 'raw file';
   const fromSources = sources && rawShare > 0 ? pickSections(fresh(entries.filter(isRaw)), budget * rawShare, perPage, { lead: top + 1, leadShare: 1 }) : [];
   const left = budget - fromSources.reduce((n, x) => n + x.text.length, 0);
-  const fromPages = pickSections(fresh(entries.filter(e => !isRaw(e))), left, perPage, { lead, leadShare, rest: left * restShare });
+  const fromPages = pickSections(fresh(entries.filter(e => !isRaw(e))), left, perPage, { lead, leadShare, rest });
   return [...fromPages, ...fromSources].map(x => ({ ...x, label: byEntry.get(x.key).label, title: titleOf(byEntry.get(x.key).n) }));
 }
 
@@ -259,27 +259,31 @@ export function questionsIn(text) {
 // top pages, half of it to its best page's sections and the rest at most perPage from one page, and a section another
 // question already took is left to it. A wide pool with a cap per page finds the one relevant section of a long catch-all
 // page that ranks low as a whole; the lead page's share keeps the detail a question turns on, which the cap alone cut
-// (in a replay of 322 bench lookups, 24000 chars this way showed 0.32 of the answer pages' text against 0.16 capped).
+// (in a replay of 322 bench lookups, before the cap on later pages below, 24000 chars this way showed 0.32 of the answer
+// pages' text against 0.16 capped).
 // The files under raw/refs/ that the pool's pages name come after them, through the index, so the part of a source its
 // page leaves out still answers (with a docs bundle saved there, the answer-key terms the fresh-a search seeds held on
 // tasks no page covers rose from 11 of 23 to 18, and stayed 77 of 77 on covered tasks, 2026-12-09). A later question is
 // searched with the first one's words too, since it often names its subject only there ("What check do the docs recommend
 // instead?"). With that and sources at 0.35 of each question's share, against neither at 0.2, the exact-match answer-key
 // items the excerpts held rose from 92 of 102 to 97 on fresh-a's search split and from 20 of 23 to 22 on cross-a's, and the
-// page excerpts held the same 81 and 13 (2026-12-09). The pages after the best take at most restShare of the share, so the
-// half a short best page leaves goes unspent rather than to pages that rank low: on the 53 lookups of fresh-a's search
-// split (2026-12-13), sections of pages ranked below the third were 39% of the passages' text and 4% of the text of the
-// pages the split names as holding the answers. At 0.3 the passages lost 25% of their text and kept the 88 of 102
-// exact-match answer-key items they held. Empty when no question finds any.
-export function lookupExcerpts(notes, text, { budget = 24000, most = 8, top = 40, perPage = 2, lead = 1, leadShare = 0.5, restShare = 0.3, raw = true, rawShare = 0.35 } = {}) {
+// page excerpts held the same 81 and 13 (2026-12-09).
+// The pages after the best take at most restShare of the share, so the half a short best page leaves goes unspent rather
+// than to pages that rank low, but never less than restFloor of the budget, since in a lookup of many questions a share's
+// 0.3 is shorter than many sections. On the 53 lookups of fresh-a's search split (2026-12-13), sections of pages ranked
+// below the third were 39% of the passages' text and 4% of the answer pages' text; with this cap the passages lost 25% of
+// their text and held 86 of the 87 exact-match answer-key items they held before, and the same lookups asked three at a
+// time as one call held 77 of 77, where without the floor they held 70. Empty when no question finds any.
+export function lookupExcerpts(notes, text, { budget = 24000, most = 8, top = 40, perPage = 2, lead = 1, leadShare = 0.5, restShare = 0.3, restFloor = 0.1, raw = true, rawShare = 0.35 } = {}) {
   const prepared = prepare(notes, raw);
   if (!prepared.pool.length) return [];
   const qs = questionsIn(text).slice(0, most);
   const ranker = rank(prepared.pool, prepared.paths);
   const taken = new Set();
   const share = Math.max(1500, Math.floor(budget / qs.length));
+  const rest = Math.max(share * restShare, budget * restFloor);
   return qs.map(q => {
-    const found = excerptsOf(prepared, q === qs[0] ? q : `${q} ${qs[0]}`, { budget: share, top, perPage, lead, leadShare, restShare, seen: m => taken.has(m), ranker, rawShare });
+    const found = excerptsOf(prepared, q === qs[0] ? q : `${q} ${qs[0]}`, { budget: share, top, perPage, lead, leadShare, rest, seen: m => taken.has(m), ranker, rawShare });
     for (const s of found) taken.add(sectionMark(s));
     return { question: q, found };
   }).filter(x => x.found.length);
