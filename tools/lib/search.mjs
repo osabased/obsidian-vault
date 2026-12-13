@@ -104,7 +104,9 @@ export const rawRels = () => filesIn(vaultPath('raw', 'refs')).map(f => `raw/ref
 
 
 // A source file as search reads it, or null when it has no text: texts is sourceTexts' answer, read again when undefined,
-// and hashOf gives a binary's hash, for its derived text. replaces names the copy it supersedes.
+// and hashOf gives a binary's hash, for its derived text. replaces names the copy it supersedes. A baseline copy is the
+// first one refresh hashed of a source saved without a hash, most often the page's raw HTML beside its readable text, so
+// it is left out as a twin of the copy it names: ranked, it would crowd that copy, and as a replacer it would hide it.
 export function rawDoc(rel, hashOf, texts) {
   try { texts ??= sourceTexts(rel); } catch { return null; }
   if (texts === null) try { texts = quoteTexts(rel, hashOf).texts; } catch { return null; }
@@ -114,6 +116,7 @@ export function rawDoc(rel, hashOf, texts) {
   const parsed = parse(html ?? texts[0]);
   const body = html !== null || isHtml(parsed.body) ? htmlBody(parsed.body) : parsed.body;
   const { data } = parsed;
+  if (data?.baseline === true) return null;
   const fields = [[3, rel.slice('raw/refs/'.length).replace(/\.[^./]+$/, '').replace(/[-_/]/g, ' ')], [2, ''], [1, body]];
   return { key: rel, rel, body, topic: '', label: 'raw file', why: null, line: '', fields, replaces: typeof data?.replaces === 'string' ? data.replaces : null };
 }

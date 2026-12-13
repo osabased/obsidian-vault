@@ -42,7 +42,7 @@ The vault's tools list their fields in their schemas. The start hook tells each 
 
 - A stated preference or a correction from one session is enough for a rule.
 - Cite what backs each rule as it is: the user's words, the error a tool printed and its fix, or a dated source and its words. Quote exact words, marking words left out with …; give anything else as your reading.
-- When evidence conflicts, show the user both sides with the one you recommend first, say what decided it, and let them decide. Between taste and practice rules, prefer the stronger basis (`stated`, then `pick`, then `inferred`, then `reading`), then more Evidence lines, then the newer evidence. Between knowledge rules, prefer the one that matches the project's version, then the newer `as_of`. A taste or practice rule and a knowledge rule aren't ranked. When the two rules' `applies_to` cover different files, keeping both may be the answer.
+- When evidence conflicts, take the stronger side and write the other on the page; the user may overturn it. Between taste and practice rules, prefer the stronger basis (`stated`, then `pick`, then `inferred`, then `reading`), then more Evidence lines, then the newer evidence. Between knowledge rules, prefer a check that ran, then the one that matches the project's version, then the newer `as_of`. A taste or practice rule and a knowledge rule aren't ranked. When the two rules' `applies_to` cover different files, keeping both may be the answer.
 - The user's own taste beats general best practice.
 
 ## Never
