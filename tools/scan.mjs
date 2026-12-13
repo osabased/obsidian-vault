@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { vaultPath, plural, fromRoot, config } from './lib/vault.mjs';
+import { vaultPath, plural, fromRoot, config, toolCommand } from './lib/vault.mjs';
 import { vaultFile, bundleOf, diskRel } from './lib/rules.mjs';
 import { hashPath, fileText } from './lib/sources.mjs';
 import { loadExtractor } from './lib/extractors.mjs';
@@ -81,7 +81,7 @@ function main(args) {
   let orders = 0;
   for (const [rel, { text, derived, catalog }] of texts) {
     if (text === null) {
-      lines.push(`skipped ${rel}: ${catalog ? 'its extractor reads it, and it' : "it isn't UTF-8 and"} has no derived text. Run node tools/extract.mjs ${rel}, then scan again.`);
+      lines.push(`skipped ${rel}: ${catalog ? 'its extractor reads it, and it' : "it isn't UTF-8 and"} has no derived text. Run ${toolCommand('extract.mjs', rel)}, then scan again.`);
       continue;
     }
     for (const s of unallowedSecrets(text, { derived })) {

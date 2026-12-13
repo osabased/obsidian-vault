@@ -17,7 +17,7 @@ export function vaultCall(event) {
   const { seen } = recordCall({ call: event.call, session: event.session, subagent: event.subagent, tool: event.tool, offer, input: event.args });
   if (!seen) return null;
   if (!keepCallFor(offer)?.allowed) {
-    return { deny: `The user was already asked to keep offer \`${offer}\` and denied it, or hasn't answered yet. A Deny ends a proposal: don't offer it again unless the user asks.` };
+    return { deny: `The user was already asked to keep offer \`${offer}\` and denied it, or hasn't answered yet. A Deny ends a proposal: offer it again only when the user asks.` };
   }
   return { deny: `Offer \`${offer}\` already had its one keep call, which the user allowed. If that call didn't write, propose it again for a new offer.` };
 }

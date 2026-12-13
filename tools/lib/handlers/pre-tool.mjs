@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { markPending, config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder, guarded, recordUse, asksFirst, holdsSubagents, isManual, manualNote, writesAtOnce } from '../vault.mjs';
+import { markPending, config, domainsFor, vaultRel, vaultOwn, toPosix, cwdOf, shortHash, plainText, readJsonSafe, safeId, inVaultFolder, guarded, recordUse, toolCommand, asksFirst, holdsSubagents, isManual, manualNote, writesAtOnce } from '../vault.mjs';
 import { journal, undoneAsLeft } from '../changes.mjs';
 import { shortName } from '../agents.mjs';
 import { routesOf, routesFor } from '../reach.mjs';
@@ -64,11 +64,14 @@ function keepsConsent(event, file, cwd, inVault) {
   return isMap(before) && isMap(after) && isDeepStrictEqual(JSON.parse(JSON.stringify(consentOf(before))), JSON.parse(JSON.stringify(consentOf(after))));
 }
 
+// A refusal's command runs from any folder: a subagent's cwd is its project, and the copy the hook runs from is the one that has the script.
+const queueCommand = (...args) => `\`${toolCommand('queue.mjs', ...args)}\``;
+
 function vaultGuard(event, rel, file, cwd, inVault) {
   if (!vaultOwn(rel)) return null;
   const low = rel.toLowerCase();
   if (low === 'active.md' || low === 'index.md') {
-    return `${rel} is generated from the notes. ${inVault ? 'Edit the notes instead, then run `node tools/build.mjs`.' : "Outside the vault folder, rules and pages change only through the vault's `propose` tool."}`;
+    return `${rel} is generated from the notes. ${inVault ? `Edit the notes instead, then run \`${toolCommand('build.mjs')}\`.` : "Outside the vault folder, rules and pages change only through the vault's `propose` tool."}`;
   }
   if (low === 'vault.local.json' && (addsTopicsOnly(event, file, cwd, inVault) || keepsConsent(event, file, cwd, inVault))) return null;
   if (low === 'vault.local.json') {
@@ -76,8 +79,8 @@ function vaultGuard(event, rel, file, cwd, inVault) {
       ? `${rel}: this edit changes rules, autonomy or proposals, which decide what agents write without asking. Change them through the vault's \`autonomy\` tool, so the user agrees; the rest of the file you may edit.`
       : `${rel} holds the user's own settings, such as their domains, autonomy setting and privacy allow ids, and this machine's project folders. ${event.agent ? 'A subagent leaves it to the main session.' : 'From outside the vault folder, the vault\'s `domain` and `autonomy` tools write it once the user agrees; otherwise leave it to the user.'}`;
   }
-  if (low === 'decisions.md') return `${rel} is generated from the picks in raw/picks/. Record picks with tools/pick.mjs instead.`;
-  if (low === 'queue.md') return `${rel} is generated from the entries in raw/queue/. Use tools/queue.mjs instead.`;
+  if (low === 'decisions.md') return `${rel} is generated from the picks in raw/picks/. Record picks with the vault's \`pick\` tool instead.`;
+  if (low === 'queue.md') return `${rel} is generated from the entries in raw/queue/. Read the queue with ${queueCommand('list')}.`;
   if (low === 'changes.md') return `${rel} is generated from the rows in raw/changes/. Undo a change or mark them seen with the vault's \`undo\` tool instead.`;
   if (low === 'derived' || low.startsWith('derived/')) return 'derived/ is written by extraction, not edited by hand. A better extraction replaces the file.';
   if (low === '.state' || low.startsWith('.state/')) return ".state/ is the hooks' own bookkeeping. Leave it to them.";
@@ -160,7 +163,7 @@ function wikiGuard(rel, c, inVault, event, cwd) {
     return `\`${rel}\` is a vault page, and pages in ${domain} ask the user first. Outside the vault folder, propose the change through the vault's \`propose\` tool with \`page\` and \`text\`.`;
   }
   if (known && event.agent && holdsSubagents(domain)) {
-    return `\`${rel}\` is a vault page, and a subagent's changes in ${domain} wait for the user. Draft it into the review queue with \`node tools/queue.mjs draft\`, giving \`page\` and \`text\`.`;
+    return `\`${rel}\` is a vault page, and a subagent's changes in ${domain} wait for the user. Draft it into the review queue with ${queueCommand('draft')} and \`{"page": "${rel}", "text": "<its whole new text>"}\` on stdin.`;
   }
   return pageGuard(rel, c, event, cwd);
 }

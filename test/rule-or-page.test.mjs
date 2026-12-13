@@ -85,7 +85,7 @@ test('every mode that captures draws the rule line in its start note, sends the 
   for (const proposals of ['corrections', 'ask']) {
     const text = startNote(makeVault(t, { config: { proposals } }));
     assert.match(text, /silent or costly/, proposals);
-    assert.match(text, /vault page/, proposals);
-    assert.match(text, /one line naming any vault pages/, proposals);
+    assert.match(text, /as a page/, proposals);
+    assert.match(text, /one line naming the pages you wrote/, proposals);
   }
 });

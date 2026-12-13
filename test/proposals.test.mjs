@@ -219,9 +219,9 @@ test('a session in the vault folder hears the setting: to propose under correcti
   }
 });
 
-test('a domain session hears to write pages directly, and a session in the vault folder, whose instructions cover pages, does not', t => {
+test('a domain session hears to write pages, and a session in the vault folder, whose instructions cover pages, does not', t => {
   const v = vaultIn(t, 'ask');
-  const held = /Write the rest worth keeping on a vault page directly/;
+  const held = /Write what is worth keeping, an answer drawn from the vault included, as a page/;
   assert.match(context(started(v, ['hi']).out), held);
   v.write('vault.local.json', JSON.stringify({ domains: { glim: { paths: [v.root] } } }));
   const inVault = context(started(v, ['hi'], { cwd: v.root }).out);
