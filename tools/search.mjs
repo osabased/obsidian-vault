@@ -245,6 +245,9 @@ function searchCatalog(query, o) {
   return hits.flatMap((h, i) => [
     `${i + 1}. ${h.name} · ${h.part_class} · ${h.source_file}${h.also_in.length ? ` (also in ${h.also_in.join(', ')})` : ''}`,
     `   id ${h.id} · ${h.path}`,
+    ...(h.added ? [`   ${h.made ? `made ${h.made}, ` : ''}added ${h.added}`] : []),
+    ...(h.replaced_by ? [`   replaced by ${h.replaced_by.file}, a newer ${h.replaced_by.kind} reference (${h.replaced_by.made ? `made ${h.replaced_by.made}` : `added ${h.replaced_by.added}`})`] : []),
+    ...(h.outdated.length ? [`   outdated: ${h.outdated.join('; ')}`] : []),
     ...(Object.keys(h.props).length ? [`   settings ${json(h.props)}`] : []),
     ...(Object.keys(h.attrs).length ? [`   attributes ${json(h.attrs)}`] : []),
     ...(Object.keys(h.holds).length ? [`   holds ${json(h.holds)}`] : []),

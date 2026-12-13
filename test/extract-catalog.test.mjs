@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVault, sha256 } from './fixture.mjs';
 import { rowsFrom } from '../tools/ext/extractors/roblox.mjs';
+import { localDay } from '../tools/lib/vault.mjs';
 
 // An extractor of kind catalog: extract.mjs writes its rows to derived/ and the parts catalog (docs/design-ingest.md §5).
 
@@ -38,11 +39,14 @@ const extract = (v, ...rels) => v.run('extract.mjs', rels);
 const derivedOf = (v, rel) => `derived/${sha256(fs.readFileSync(v.at(...rel.split('/'))))}.md`;
 const catalogRows = v => (v.exists('catalog/ref.jsonl') ? v.read('catalog/ref.jsonl').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
 const derivedFiles = v => (v.exists('derived') ? fs.readdirSync(v.at('derived')) : []);
+// Sets the file's write time to noon UTC of day, so the day it came in is that day wherever the test runs.
+const cameIn = (v, rel, day) => fs.utimesSync(v.at(...rel.split('/')), new Date(`${day}T12:00:00Z`), new Date(`${day}T12:00:00Z`));
 
 test('a catalog extractor writes its rows to derived/ as JSON lines and to the catalog, stamped with their source', t => {
   const v = vault(t);
   const rel = 'raw/refs/kenney.rows';
   put(v, rel, [texture('circle_01'), texture('circle_02')]);
+  cameIn(v, rel, '2026-11-12');
   const r = extract(v, rel);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, `wrote ${rel}: ${derivedOf(v, rel)} (rows 1, 2 rows)\n`);
@@ -50,13 +54,36 @@ test('a catalog extractor writes its rows to derived/ as JSON lines and to the c
   assert.deepEqual(rows[0], {
     id: 'kenney.rows#1', source_file: rel, creator: null, file_type: 'rows', file_class: 'texture', part_group: 'texture', part_class: 'png',
     name: 'circle_01', path: 'Kenney Particle Pack/circle_01.png', props: { w: 512, h: 512, mode: 'alpha' }, derived: { meanVis: 0.112, coverage: 0.418, avgColor: '#616161' },
+    added: '2026-11-12',
   });
   assert.equal(rows[1].id, 'kenney.rows#2');
   const text = v.read(derivedOf(v, rel));
   assert.match(text, /^kind: catalog$/m);
+  assert.match(text, /^added: 2026-11-12$/m);
   assert.deepEqual(text.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l)), rows);
   const lint = v.run('lint.mjs');
   assert.doesNotMatch(lint.stdout, /derived\//, lint.stdout);
+});
+
+test('a row carries the day its file was made, where the extractor gives one, and the day it came in, which a later extraction keeps', t => {
+  const v = vault(t);
+  const rel = 'raw/refs/saved.rows';
+  v.write(rel, bytesOf({ kind: 'catalog', made: '2025-03-04T10:00:00Z', rows: [texture('m1')] }));
+  cameIn(v, rel, '2026-11-12');
+  assert.equal(extract(v, rel).code, 0);
+  assert.deepEqual([catalogRows(v)[0].made, catalogRows(v)[0].added], ['2025-03-04', '2026-11-12']);
+  assert.match(v.read(derivedOf(v, rel)), /^added: 2026-11-12\nmade: 2025-03-04$/m);
+  cameIn(v, rel, '2026-12-01');
+  fs.rmSync(v.at('catalog', 'ref.jsonl'));
+  assert.equal(extract(v, rel).code, 0);
+  assert.equal(extract(v, rel, '--force').code, 0);
+  assert.deepEqual(catalogRows(v).map(r => [r.made, r.added]), [['2025-03-04', '2026-11-12']], 'the same bytes came in when they first did');
+  v.write('raw/refs/later.rows', bytesOf({ kind: 'catalog', made: '2030-01-01T00:00:00Z', rows: [texture('m2')] }));
+  cameIn(v, 'raw/refs/later.rows', '2026-11-12');
+  assert.equal(extract(v, 'raw/refs/later.rows').code, 0);
+  assert.equal(catalogRows(v).find(r => r.name === 'm2').made, '2026-11-12', 'a file made after it came in has a clock set wrong');
+  v.write('raw/refs/bad.rows', bytesOf({ kind: 'catalog', made: 'soon', rows: [texture('m3')] }));
+  assert.equal(extract(v, 'raw/refs/bad.rows').stdout, 'failed raw/refs/bad.rows: rows returned made "soon", which isn\'t a time\n');
 });
 
 test("extracting a source again replaces its rows and keeps every other source's, those written before extract.mjs too", t => {
@@ -186,7 +213,7 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
     'end',
     'local s = Instance.new("ModuleScript")',
     's.Name = "Run"',
-    's.Source = "local x = require(script.Parent)\\nreturn x"',
+    's.Source = "local x = require(script.Parent)\\nreturn Instance.new(\\"Part\\")"',
     's.Parent = part',
     'fs.writeFile(process.args[1], roblox.serializeModel({ part }))',
   ].join('\n'));
@@ -197,13 +224,14 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
   v.write(rel, fs.readFileSync(out));
   const r = v.run('extract.mjs', [rel]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 2, 4 rows\)\n$/);
+  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 3, 4 rows\)\n$/);
   const rows = catalogRows(v);
   assert.deepEqual(rows.map(x => `${x.part_class} ${x.name}`).sort(), ['ModuleScript Run', 'ParticleEmitter Spark1', 'ParticleEmitter Spark2', 'ParticleEmitter Spark3']);
   const spark = rows.find(x => x.name === 'Spark2');
   assert.deepEqual([spark.creator, spark.file_class, spark.path, spark.props.Rate, spark.props.Parent, spark.props.Color], ['tester', 'effect', 'Burst/Attachment/Spark2', 1234567, 'Attachment', [[0, '#ff8000'], [1, '#ff8000']]]);
   assert.deepEqual(rows.find(x => x.name === 'Spark3').props.Color, [[0, '#ff0000'], [1, '#ff0000']]);
-  assert.deepEqual(rows.find(x => x.name === 'Run').derived, { lines: 2, source_bytes: 41, uses_require: true });
+  assert.deepEqual(rows.find(x => x.name === 'Run').derived, { lines: 2, source_bytes: 60, uses_require: true, creates: ['Part'] });
+  assert.equal(rows[0].made, undefined, "a model's instances carry no time");
   const search = v.run('search.mjs', ['--json'], { input: { catalog: true, words: 'spark', group: 'effect' } });
   assert.equal(search.code, 0, search.stderr);
   assert.match(search.stdout, /^1\. Spark\d · /m);
@@ -222,7 +250,7 @@ test('an .rbxanim, though it reads as text, is extracted into one animation row 
   assert.equal(r.stdout, `wrote ${rel}: ${derivedOf(v, rel)} (rbxanim 1, 1 row)\n`);
   assert.deepEqual(catalogRows(v), [{
     id: 'anims/throw.rbxanim#1', source_file: rel, creator: null, file_type: 'rbxanim', file_class: 'animation', part_group: 'animation', part_class: 'rbxanim',
-    name: 'throw', derived: { keyframes: 2, length: 1.5, poses: 3, pose_names: ['Torso', 'Head'] },
+    name: 'throw', derived: { keyframes: 2, length: 1.5, poses: 3, pose_names: ['Torso', 'Head'] }, added: catalogRows(v)[0].added,
   }]);
   const lint = v.run('lint.mjs');
   assert.doesNotMatch(lint.stdout, /derived\/|throw\.rbxanim/, lint.stdout);
@@ -268,11 +296,12 @@ test('a .forgelib gives a row per asset in its index, with its blob named by has
   v.write(rel, fvb1([chunk('META', zjson({ name: 'Shared assets', kind: 'share' })), chunk('PACK', zjson(forgeIndex)), chunk('BLOB', Buffer.concat([Buffer.from(BLOB, 'hex'), Buffer.from([1, 2, 3])]))]));
   const r = extract(v, rel);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(r.stdout, `wrote ${rel}: ${derivedOf(v, rel)} (forgelib 1, 2 rows)\n`);
+  assert.equal(r.stdout, `wrote ${rel}: ${derivedOf(v, rel)} (forgelib 2, 2 rows)\n`);
   const rows = catalogRows(v);
   assert.deepEqual(rows[0], {
     id: 'slashes.forgelib#1', source_file: rel, creator: null, file_type: 'forgelib', file_class: 'effect', part_group: 'effect', part_class: 'forgelib:project',
     name: 'slash project', path: 'Shared assets', props: { saved_at: 1794102116, texture_type: 'Sprite', has_mesh: false, frames: 24, fps: 24 }, derived: { blob_sha256: BLOB },
+    added: rows[0].added, made: [localDay(new Date(1794102116 * 1000).toISOString()), rows[0].added].sort()[0],
   });
   assert.deepEqual([rows[1].name, rows[1].path, rows[1].props, rows[1].derived], ['spark project', 'Shared assets/Hits', { frames: 12 }, undefined]);
   const bad = {

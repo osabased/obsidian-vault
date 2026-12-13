@@ -6,7 +6,7 @@ import zlib from 'node:zlib';
 // holds one asset's data, which is left unread, so a row gives an asset's settings from the index and its blob's hash.
 export const kinds = ['catalog'];
 export const extensions = ['.forgelib'];
-export const version = '1';
+export const version = '2';
 
 export async function extract(file) {
   return rowsFrom(fs.readFileSync(file));
@@ -52,5 +52,7 @@ export function rowsFrom(buf) {
     for (const f of folder?.folders ?? []) walk(f, `${at}/${f.name}`);
   };
   walk(index.root, name);
-  return { kind: 'catalog', rows };
+  // Each asset carries saved_at, in seconds, so the newest is when the library was last saved.
+  const saved = rows.map(r => r.props.saved_at).filter(Number.isFinite);
+  return { kind: 'catalog', rows, made: saved.length ? new Date(Math.max(...saved) * 1000).toISOString() : undefined };
 }

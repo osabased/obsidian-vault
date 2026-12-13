@@ -14,6 +14,7 @@ import { recordFound } from './lib/changes.mjs';
 import { currentSession, shortName } from './lib/agents.mjs';
 import { anyReaders, liveRoots, projectVersions, rootOutside } from './lib/versions.mjs';
 import { retirementsAsked } from './lib/queue.mjs';
+import { catalogAges } from './lib/catalog.mjs';
 import { subjectRows, liveRows, newestFirst, projectName } from './lib/picks.mjs';
 import { UsageError, readInput, refuse, line, lines } from './lib/input.mjs';
 import { refSources, sourceIds, sourceChains, noteCitations, newerCopies, alsoSaved, webTextOf } from './lib/sources.mjs';
@@ -428,6 +429,12 @@ function changedTopics() {
   return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([t, slugs]) => `- ${t}: ${plural(slugs.length, 'changed note')}: ${clip(slugs.sort().join(', '), 200)}`);
 }
 
+// A catalog search labels both, and ranks a replaced part below the newer ones its search finds.
+const ages = once(catalogAges);
+const dated = x => (x.made ? `made ${x.made}` : `added ${x.added}`);
+const replacedFiles = () => ages().replaced.map(x => `- ${x.file} (${dated(x)}): ${plural(x.parts, 'part')}, by ${x.by.file}, a newer ${x.by.kind} reference (${dated(x.by)})`);
+const outdatedParts = () => ages().outdated.map(x => `- ${x.file}: ${plural(x.parts, 'part')}: ${clip(x.uses.join('; '), 300)}`);
+
 const status = () => [
   lintLine(), '', 'Hook health', ...hookHealth(),
   ...section('Listed topics no rule has yet', emptyTopics),
@@ -449,6 +456,8 @@ const status = () => [
   ...section('Topics whose rules need a topic page to roll them up', rollupCandidates),
   ...section('Pages no session was served or opened', unusedPages),
   ...section('Sources in raw/refs/ no source page names', () => unnamedSources().map(f => `- ${f}`)),
+  ...section('Catalog files a newer reference of the same kind replaced', replacedFiles),
+  ...section("Catalog parts that use what the engine's API reference deprecates or doesn't list", outdatedParts),
 ].join('\n');
 
 function runStatus() {

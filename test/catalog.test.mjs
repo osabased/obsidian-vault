@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeVault } from './fixture.mjs';
+import { makeVault, sectionOf } from './fixture.mjs';
 
 const row = (id, source_file, part_class, name, props = {}, extra = {}) => JSON.stringify({
   id, source_file, creator: null, part_group: part_class === 'KeyframeSequence' ? 'animation' : part_class === 'ModuleScript' ? 'code' : 'effect',
@@ -78,4 +78,101 @@ test("the search tool's schema offers catalog and group only where a catalog fil
   const none = schema(makeVault(t));
   assert.equal(none.catalog, undefined);
   assert.equal(none.group, undefined);
+});
+
+// A part named with more words ranks lower on the same match, so these rank A, B, C before dates reorder them.
+const dated = (id, source_file, name, dates, extra = {}) => row(id, source_file, 'Beam', name, { Width0: name.length }, { file_type: source_file.split('.').pop(), file_class: 'effect', ...dates, ...extra });
+
+test('among parts that match every word, a newer file comes first, and a file dated only by its arrival keeps its place among files of one batch', t => {
+  const v = withCatalog(t, [
+    dated('a#1', 'Older.rbxl', 'Glow Beam', { added: '2026-12-10', made: '2024-01-01' }),
+    dated('b#1', 'Batch.rbxm', 'Glow Beam Trail', { added: '2026-12-10' }),
+    dated('c#1', 'Newer.rbxl', 'Glow Beam Trail Tip', { added: '2026-12-10', made: '2026-10-01' }),
+    dated('d#1', 'Legacy.rbxm', 'Glow Beam Trail Tip End', {}),
+  ]);
+  const r = catalog(v, { words: 'glow beam', limit: 4 });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(names(r), ['Glow Beam Trail Tip', 'Glow Beam Trail', 'Glow Beam', 'Glow Beam Trail Tip End'],
+    'the place made later swaps with the older one; the model, dated only by its batch, and the undated part keep their places');
+  assert.match(r.stdout, /^1\. Glow Beam Trail Tip · Beam · Newer\.rbxl\n {3}id c#1 · Model\/Glow Beam Trail Tip\n {3}made 2026-10-01, added 2026-12-10$/m);
+  assert.match(r.stdout, /^ {3}id b#1 · Model\/Glow Beam Trail\n {3}added 2026-12-10\n {3}settings/m);
+  const later = withCatalog(t, [dated('a#1', 'First.rbxm', 'Glow Beam', { added: '2026-11-01' }), dated('b#1', 'Second.rbxm', 'Glow Beam Trail', { added: '2026-12-01' })]);
+  assert.deepEqual(names(catalog(later, { words: 'glow beam' })), ['Glow Beam Trail', 'Glow Beam'], 'of two files dated by arrival alone, the later one');
+});
+
+test('a newer file of the same kind and class replaces an older one: its parts stay found, labelled and ranked after the rest', t => {
+  const v = withCatalog(t, [
+    dated('o#1', 'slash old.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2024-01-01' }),
+    row('o#2', 'slash old.rbxl', 'ModuleScript', 'Edge Beam Driver', {}, { file_type: 'rbxl', file_class: 'effect', added: '2026-12-01', made: '2024-01-01' }),
+    dated('n#1', 'slash new.rbxl', 'Edge Beam Trail Tip', { added: '2026-12-01', made: '2026-10-01' }),
+    dated('f#1', 'fancyslash.rbxl', 'Edge Beam Trail', { added: '2026-12-01', made: '2023-01-01' }),
+    dated('u#1', 'slash ui.rbxm', 'Edge Beam Trail Ends', { added: '2026-12-01', made: '2023-01-01', file_class: 'ui' }),
+  ]);
+  const r = catalog(v, { words: 'edge beam', limit: 5 });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(names(r), ['Edge Beam Trail Tip', 'Edge Beam Driver', 'Edge Beam Trail', 'Edge Beam Trail Ends', 'Edge Beam']);
+  assert.match(r.stdout, /^5\. Edge Beam · Beam · slash old\.rbxl\n {3}id o#1 · Model\/Edge Beam\n {3}made 2024-01-01, added 2026-12-01\n {3}replaced by slash new\.rbxl, a newer slash reference \(made 2026-10-01\)$/m);
+  assert.equal([...r.stdout.matchAll(/replaced by/g)].length, 1,
+    'not the script, as the newer file holds none; not fancyslash, which no word names a slash; not the UI file, another class');
+  const both = withCatalog(t, [
+    dated('o#1', 'slash old.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2024-01-01' }),
+    dated('n#1', 'slash new.rbxl', 'Edge Beam Tip', { added: '2026-12-01', made: '2026-10-01' }),
+    dated('k#1', 'Kept.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2023-01-01' }),
+  ]);
+  assert.doesNotMatch(catalog(both, { words: 'edge beam' }).stdout, /replaced by/, 'a part another file holds too is replaced only if that file is');
+  const kinds = withCatalog(t, [
+    dated('o#1', 'fire beam old.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2024-01-01' }),
+    dated('s#1', 'fire slash.rbxl', 'Edge Beam Tip', { added: '2026-12-01', made: '2026-10-01' }),
+  ]);
+  assert.doesNotMatch(catalog(kinds, { words: 'edge beam' }).stdout, /replaced by/, 'a newer file replaces only one that names no kind it lacks');
+});
+
+test('a part listed under its bare file name, from before rows were dated, gives way to the dated copy of that file', t => {
+  const v = withCatalog(t, [
+    dated('l#1', 'Glow.rbxl', 'Glow Beam', {}),
+    dated('l#2', 'Glow.rbxl', 'Glow Beam Gone', {}),
+    dated('r#1', 'raw/refs/vfx/Glow.rbxl', 'Glow Beam', { added: '2026-12-01' }, { props: { Width0: 9, Parent: 'Attachment' } }),
+    dated('k#1', 'Kept.rbxl', 'Glow Beam Kept', {}),
+  ]);
+  const r = catalog(v, { words: 'glow beam', limit: 5 });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(names(r), ['Glow Beam', 'Glow Beam Kept']);
+  assert.match(r.stdout, /Glow Beam · Beam · raw\/refs\/vfx\/Glow\.rbxl/);
+});
+
+const classPage = (name, body) => `---\nfetched: 2026-12-09\n---\n# ${name} (class)\n\n${body}\n`;
+
+test("a catalog part shows what it uses that the engine's API reference deprecates or doesn't list, and /lint lists the files", t => {
+  const v = makeVault(t, { config: { extractors: ['roblox'] } });
+  const parts = [
+    row('m#1', 'Mover.rbxl', 'BodyVelocity', 'Push Force', { MaxForce: 1 }, { file_type: 'rbxl' }),
+    row('m#2', 'Mover.rbxl', 'ParticleEmitter', 'Push Dust', { VelocitySpread: 5, Rate: 3, Parent: 'Attachment' }, { file_type: 'rbxl' }),
+    row('d#1', 'Driver.rbxl', 'Script', 'Push Driver', {}, { file_type: 'rbxl', derived: { creates: ['BodyVelocity', 'Part'] } }),
+    row('d#2', 'Driver.rbxl', 'Beam', 'Push Line', { Bogus: 1 }, { file_type: 'rbxl' }),
+  ];
+  v.write('catalog/ref.jsonl', `${parts.join('\n')}\n`);
+  const plain = catalog(v, { words: 'push', limit: 4 });
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.doesNotMatch(plain.stdout, /outdated/, 'with no API reference saved, nothing is flagged');
+  const docs = 'raw/refs/creator-docs/reference--engine--classes--';
+  v.write(`${docs}Instance.md`, classPage('Instance', '## Instance.Parent (propertie)\n\nTags: NotReplicated'));
+  v.write(`${docs}BodyVelocity.md`, classPage('BodyVelocity', 'Inherits: Instance\n\nTags: Deprecated\n\nDeprecated: Use `LinearVelocity` instead.\n\n## BodyVelocity.MaxForce (propertie)'));
+  v.write(`${docs}ParticleEmitter.md`, classPage('ParticleEmitter', 'Inherits: Instance\n\n## ParticleEmitter.VelocitySpread (propertie)\n\nTags: Hidden, Deprecated\n\nDeprecated: This property is\nsuperseded by `ParticleEmitter.SpreadAngle`.\n\n## ParticleEmitter.Rate (propertie)'));
+  v.write(`${docs}Script.md`, classPage('Script', 'Inherits: Instance'));
+  v.write(`${docs}Part.md`, classPage('Part', 'Inherits: Instance'));
+  v.write(`${docs}Beam.md`, classPage('Beam', 'Inherits: Instance'));
+  const r = catalog(v, { words: 'push', limit: 4 });
+  assert.equal(r.code, 0, r.stderr);
+  const flags = [...r.stdout.matchAll(/^ {3}outdated: (.+)$/gm)].map(m => m[1]).sort();
+  assert.deepEqual(flags, [
+    "Beam.Bogus isn't in the API reference",
+    'BodyVelocity is deprecated: use LinearVelocity',
+    'ParticleEmitter.VelocitySpread is deprecated: use ParticleEmitter.SpreadAngle',
+    'makes BodyVelocity, which is deprecated: use LinearVelocity',
+  ]);
+  const lint = sectionOf(v.run('review.mjs', ['status']).stdout, "Catalog parts that use what the engine's API reference deprecates or doesn't list");
+  assert.deepEqual(lint, [
+    "- Driver.rbxl: 2 parts: Beam.Bogus isn't in the API reference; makes BodyVelocity, which is deprecated: use LinearVelocity",
+    '- Mover.rbxl: 2 parts: BodyVelocity is deprecated: use LinearVelocity; ParticleEmitter.VelocitySpread is deprecated: use ParticleEmitter.SpreadAngle',
+  ]);
 });
