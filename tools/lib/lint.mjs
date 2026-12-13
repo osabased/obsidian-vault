@@ -306,8 +306,9 @@ function lintPackages(notes, resolve, add) {
       else if (by !== undefined && !filled(String(hash ?? ''))) add('warn', n.rel, `${mark}_by needs ${mark}_hash, the hash of the text checked, which bench/recheck.mjs apply writes; without it the mark does nothing`);
       else if (by === undefined && hash !== undefined) add('warn', n.rel, `${mark}_hash does nothing without ${mark}_by`);
     }
+    const recheck = { known: `node bench/recheck.mjs run --pages ${n.key}`, applied: 'the at-work check, bench/at-work.mjs' };
     for (const mark of staleMarks(n)) {
-      if (filled(String(n.data[`${mark}_hash`] ?? ''))) add('warn', n.rel, `the page changed since ${String(n.data[`${mark}_by`]).trim()} was checked, so its ${mark}_by does nothing: re-check it with node bench/recheck.mjs run --pages ${n.key}, or delete ${mark}_by and ${mark}_hash`);
+      if (filled(String(n.data[`${mark}_hash`] ?? ''))) add('warn', n.rel, `the page changed since ${String(n.data[`${mark}_by`]).trim()} was checked, so its ${mark}_by does nothing: re-check it with ${recheck[mark]}, or delete ${mark}_by and ${mark}_hash`);
     }
     if (n.data.compares !== undefined && n.kind !== 'synthesis') add('warn', n.rel, 'compares is for synthesis pages, naming the entity pages they compare');
     else if (n.data.compares !== undefined) {

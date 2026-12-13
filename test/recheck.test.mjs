@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
-import { makeVault, cleanEnv, pageNote as page } from './fixture.mjs';
+import { makeVault, cleanEnv, pageNote as page, prompt, sessionId, lintFound } from './fixture.mjs';
 
 // A stand-in for claude: the writer gets two probes a page, the model answers GOOD to a question about a page whose slug
 // holds "known" and plainly to the rest, and the grader scores each numbered answer 1 where it says GOOD. It logs each
@@ -69,8 +69,11 @@ function rig(t, extraEnv = {}) {
 const knownOf = out => JSON.parse(fs.readFileSync(path.join(out, 'known.json'), 'utf8'));
 const realSpend = rows => rows.reduce((s, x) => s + x.cost, 0);
 
-test('a run marks as known the pages whose probes the model answers right on both runs, and apply writes known_by to just those', t => {
+test('a run marks as known the pages whose probes the model answers right on both runs, and apply writes known_by to just those', async t => {
   const { v, recheck, calls, rows, out } = rig(t);
+  // A TL;DR block as the build writes one, which the hash leaves out, as most real pages have.
+  const tldr = ['<!-- tldr:start -->', '> [!tldr] TL;DR', '> - One.', '> - Two.', '> - Three.', '>', '> Cost: TL;DR 20 · whole page 400. Read more: Facts', '<!-- tldr:end -->', ''];
+  v.write('wiki/glim/code/zq-known-a.md', page({ kind: 'concept', keywords: ['zq-known-a'], body: [...tldr, ...long] }));
   const r = recheck('run', '--vault', v.root, '--out', out, '--sample', '4', '--batch', '2', '--budget', '1');
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const result = JSON.parse(fs.readFileSync(path.join(out, 'known.json'), 'utf8'));
@@ -100,6 +103,10 @@ test('a run marks as known the pages whose probes the model answers right on bot
   assert.match(v.read('wiki/glim/code/zq-known-a.md'), /^known_hash: '?[0-9a-f]{16}'?$/m, 'the mark keeps the hash of the text the probes ran on');
   assert.doesNotMatch(v.read('wiki/glim/code/zq-known-b.md'), /known_by/);
   assert.doesNotMatch(v.read('wiki/glim/code/zq-plain.md'), /known_by/);
+  const stale = async () => (await lintFound(v, /changed since/)).map(f => f.file);
+  assert.deepEqual(await stale(), [], 'the hash apply writes, past the TL;DR, is the one lint and the hooks compute');
+  fs.appendFileSync(v.at('wiki', 'glim', 'code', 'zq-known-a.md'), 'A line added after the check.\n');
+  assert.deepEqual(await stale(), ['wiki/glim/code/zq-known-a.md']);
 });
 
 test('a run stops starting calls once its budget is spent, counting what the folder spent before', t => {
@@ -212,4 +219,8 @@ test('apply takes a used.json from the at-work pass and marks its pages applied_
   assert.match(text, /^applied_by: claude-opus-5-5$/m);
   assert.match(text, /^applied_hash: /m);
   assert.doesNotMatch(text, /known_by/);
+  const sid = sessionId();
+  const transcript = v.transcript(sid, [{ type: 'assistant', message: { model: MODEL, content: [] } }]);
+  assert.doesNotMatch(JSON.stringify(prompt(v, sid, 'how does zq-plain work', { transcript })), /glim\/zq-plain/, 'a session on the model is no longer pointed to it');
+  assert.match(JSON.stringify(prompt(v, sessionId(), 'how does zq-plain work')), /glim\/zq-plain/, 'one whose model is unknown still is');
 });
