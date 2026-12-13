@@ -41,7 +41,7 @@ const SET = {
 
 function rig(t, set = SET) {
   const v = makeVault(t);
-  for (const f of ['run.mjs', 'turn.mjs', 'grading.md']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
+  for (const f of ['run.mjs', 'turn.mjs', 'call.mjs', 'grading.md']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
   v.write('bench/sets/s.json', JSON.stringify(set));
   const bench = makeVault(t);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-bench-build-'));

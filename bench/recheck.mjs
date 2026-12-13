@@ -9,9 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, isDeepStrictEqual } from 'node:util';
 import { parse, putField } from '../tools/lib/frontmatter.mjs';
-import { config, recordWrites, rewriteText, vaultPath, readJsonl, ROOT } from '../tools/lib/vault.mjs';
-import { stripTldr } from '../tools/lib/tldr.mjs';
-import { markHash } from '../tools/lib/digest.mjs';
+import { config, recordWrites, rewriteText, vaultPath, ROOT } from '../tools/lib/vault.mjs';
+import { pageText, pageHash, ledgerSpend, PAGE_MAX } from './call.mjs';
 import { loadNotes, isUserPage } from '../tools/lib/rules.mjs';
 import { journal } from '../tools/lib/changes.mjs';
 
@@ -29,15 +28,13 @@ const die = (msg, code = 2) => { console.error(msg); process.exit(code); };
 
 const MIN_PROBES = 2;
 const MAX_PROBES = 3;
-const PAGE_CHARS = [1200, 12000];
+const PAGE_CHARS = [1200, PAGE_MAX];
 const readJson = (f, d) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : d);
 const writeJson = (f, v) => fs.writeFileSync(f, `${JSON.stringify(v, null, 1)}\n`);
 const hashOf = s => crypto.createHash('sha1').update(s).digest('hex');
 const money = n => `$${n.toFixed(2)}`;
 // A task's id is a hash of what it asks, so a cached answer or grade serves only the same question to the same model.
 const idOf = (prefix, ...parts) => `${prefix}${crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 12)}`;
-// The page as sessions read it, its TL;DR block (which the build rewrites) taken out, and its hash as a mark stores it.
-const pageText = body => stripTldr(body).body.replace(/^[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 
 // The pages of a vault a session could be sent: in a domain that isn't vault-only, not retired or superseded, and not a
 // topic page, which is a map of links and holds nothing to ask.
@@ -55,7 +52,7 @@ function candidates(vault) {
     const { data, body } = parse(text);
     if (data.type !== 'page' || data.kind === 'topic' || data.superseded_by || data.retired) return [];
     const page = pageText(body);
-    const hash = markHash(page);
+    const hash = pageHash(body);
     // A page whose mark is for this text and model needs no probe; one edited since needs one again.
     const marked = typeof data.known_by === 'string' && data.known_hash === hash ? data.known_by.trim() : null;
     return [{ key: `${domain}/${path.basename(d.name, '.md')}`, file, domain, kind: String(data.kind ?? 'page'), marked, summary: String(data.summary ?? ''), text: page, chars: page.length, hash }];
@@ -108,15 +105,7 @@ function bench(args) {
   if (r.stderr.trim()) console.error(r.stderr.trim());
 }
 
-// What a run folder's calls cost, by what each call was: its cost once it ended, and its cap while it hasn't, since a
-// call still running, or killed with the run, may have spent up to that.
-function ledger(dir) {
-  const calls = new Map();
-  for (const row of readJsonl(path.join(dir, 'spend.jsonl'))) calls.set(row.call, { ...calls.get(row.call), ...row });
-  const by = {};
-  for (const c of calls.values()) by[c.what] = (by[c.what] ?? 0) + (Number(c.cost ?? c.reserve) || 0);
-  return by;
-}
+const ledger = dir => ledgerSpend(path.join(dir, 'spend.jsonl'));
 
 const WRITER_RULES = `You write quiz questions that test whether an AI model already knows what a reference page says, when it can't see the page.
 For each page below write up to ${MAX_PROBES} questions that the page answers.
@@ -257,7 +246,7 @@ function apply(file, { dry }) {
       if (isUserPage(n) || n.data.open === false) { skipped.push(`${key}: the user's page, or closed`); continue; }
       const file = vaultPath(...n.rel.split('/'));
       const text = fs.readFileSync(file, 'utf8');
-      const hash = markHash(pageText(parse(text).body));
+      const hash = pageHash(parse(text).body);
       if (hash !== p.hash) { skipped.push(`${key}: its text changed since the probe`); continue; }
       if (n.data[by] === result.model && n.data[hashField] === hash) continue;
       const next = putField(putField(text, by, result.model), hashField, hash);

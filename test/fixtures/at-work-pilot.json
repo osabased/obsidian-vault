@@ -1,0 +1,59 @@
+{
+ "roblox-dev/server-authority-model": {
+  "claim": "Under Server Authority, gameplay animation code must run inside functions bound with RunService:BindToSimulation() (in a module shared by client and server) so it rolls back and resimulates with the rest of the simulation, rather than being driven from ordinary per-frame events.",
+  "task": "Our Roblox game has a melee attack: when the character swings, a short slash animation should play and a hit window opens on the swing's middle frames. Right now src/shared/MeleeAnimation.luau handles this, and src/server/init.server.luau and src/client/init.client.luau both require it. The server is the authority on game state and the client predicts ahead, but on lag spikes the swing animation visibly desyncs and the hit window disagrees between client and server. Fix the melee animation module so the swing and its hit window stay consistent between client and server, and update the server and client scripts if they need changes.",
+  "files": {
+   "src/shared/MeleeAnimation.luau": "local RunService = game:GetService(\"RunService\")\n\nlocal MeleeAnimation = {}\n\nlocal SWING_DURATION = 0.4\nlocal HIT_START = 0.15\nlocal HIT_END = 0.3\n\nlocal active = {}\n\nfunction MeleeAnimation.start(character, animator, track)\n\tactive[character] = {\n\t\telapsed = 0,\n\t\ttrack = track,\n\t\thitOpen = false,\n\t}\n\ttrack:Play()\nend\n\nfunction MeleeAnimation.isHitOpen(character)\n\tlocal state = active[character]\n\treturn state ~= nil and state.hitOpen\nend\n\nRunService.Heartbeat:Connect(function(dt)\n\tfor character, state in active do\n\t\tstate.elapsed += dt\n\t\tstate.hitOpen = state.elapsed >= HIT_START and state.elapsed <= HIT_END\n\t\tif state.elapsed >= SWING_DURATION then\n\t\t\tstate.track:Stop()\n\t\t\tactive[character] = nil\n\t\tend\n\tend\nend)\n\nreturn MeleeAnimation\n",
+   "src/server/init.server.luau": "local Players = game:GetService(\"Players\")\nlocal ReplicatedStorage = game:GetService(\"ReplicatedStorage\")\n\nlocal MeleeAnimation = require(ReplicatedStorage.Shared.MeleeAnimation)\n\nlocal swingAnim = Instance.new(\"Animation\")\nswingAnim.AnimationId = \"rbxassetid://0000000001\"\n\nlocal swingEvent = ReplicatedStorage:WaitForChild(\"SwingRequest\")\n\nswingEvent.OnServerEvent:Connect(function(plr)\n\tlocal character = plr.Character\n\tif not character then\n\t\treturn\n\tend\n\tlocal animator = character:FindFirstChildWhichIsA(\"Animator\", true)\n\tlocal track = animator:LoadAnimation(swingAnim)\n\tMeleeAnimation.start(character, animator, track)\nend)\n\ngame:GetService(\"RunService\").Heartbeat:Connect(function()\n\tfor _, plr in Players:GetPlayers() do\n\t\tif plr.Character and MeleeAnimation.isHitOpen(plr.Character) then\n\t\t\t-- apply hit detection here\n\t\tend\n\tend\nend)\n",
+   "src/client/init.client.luau": "local Players = game:GetService(\"Players\")\nlocal ReplicatedStorage = game:GetService(\"ReplicatedStorage\")\nlocal UserInputService = game:GetService(\"UserInputService\")\n\nlocal MeleeAnimation = require(ReplicatedStorage.Shared.MeleeAnimation)\n\nlocal swingAnim = Instance.new(\"Animation\")\nswingAnim.AnimationId = \"rbxassetid://0000000001\"\n\nlocal swingEvent = ReplicatedStorage:WaitForChild(\"SwingRequest\")\nlocal localPlayer = Players.LocalPlayer\n\nUserInputService.InputBegan:Connect(function(input, processed)\n\tif processed then\n\t\treturn\n\tend\n\tif input.UserInputType == Enum.UserInputType.MouseButton1 then\n\t\tlocal character = localPlayer.Character\n\t\tif not character then\n\t\t\treturn\n\t\tend\n\t\tlocal animator = character:FindFirstChildWhichIsA(\"Animator\", true)\n\t\tlocal track = animator:LoadAnimation(swingAnim)\n\t\tMeleeAnimation.start(character, animator, track)\n\t\tswingEvent:FireServer()\n\tend\nend)\n"
+  },
+  "check": [
+   "The swing/hit-window update logic in the shared MeleeAnimation module is moved out of RunService.Heartbeat and into a function registered with RunService:BindToSimulation().",
+   "The animation logic stays in a module that both client and server require (shared), and the server's hit-window check no longer relies on a separate Heartbeat loop for the animation state."
+  ],
+  "terms": [
+   "BindToSimulation",
+   "RunService:BindToSimulation",
+   "rolls back",
+   "resimulation"
+  ]
+ },
+ "roblox-dev/texture-animation": {
+  "claim": "A ParticleEmitter flipbook's FlipbookLayout grid size must equal the number of frames in the sprite sheet (e.g. Grid4x4 means 16 frames); a sheet with fewer frames, such as 12 in a 4x4 grid, shows blank frames.",
+  "task": "In our Roblox project, the script `src/ServerScriptService/ShockwaveVFX.lua` spawns a shockwave particle effect using the sprite sheet `rbxassetid://14829301122`. The artist's note in `assets/shockwave_sheet.txt` describes the sheet. Please update the script so the effect plays the animation from that sheet smoothly, looping for the lifetime of each particle, and runs at about 24 frames per second. Also tidy up anything else that looks off in how the emitter is configured.",
+  "files": {
+   "src/ServerScriptService/ShockwaveVFX.lua": "local Debris = game:GetService(\"Debris\")\n\nlocal ShockwaveVFX = {}\n\nfunction ShockwaveVFX.spawn(position: Vector3)\n\tlocal part = Instance.new(\"Part\")\n\tpart.Anchored = true\n\tpart.CanCollide = false\n\tpart.Transparency = 1\n\tpart.Size = Vector3.new(1, 1, 1)\n\tpart.Position = position\n\tpart.Parent = workspace\n\n\tlocal emitter = Instance.new(\"ParticleEmitter\")\n\temitter.Texture = \"rbxassetid://14829301122\"\n\temitter.Lifetime = NumberRange.new(0.5, 0.5)\n\temitter.Speed = NumberRange.new(0, 0)\n\temitter.Rate = 0\n\temitter.Size = NumberSequence.new(8, 14)\n\temitter.LightEmission = 1\n\temitter.Transparency = NumberSequence.new({\n\t\tNumberSequenceKeypoint.new(0, 0),\n\t\tNumberSequenceKeypoint.new(0.8, 0.2),\n\t\tNumberSequenceKeypoint.new(1, 1),\n\t})\n\temitter.Parent = part\n\n\temitter:Emit(1)\n\tDebris:AddItem(part, 2)\nend\n\nreturn ShockwaveVFX\n",
+   "assets/shockwave_sheet.txt": "shockwave_sheet.png\nSize: 2048x2048\nLayout: 4 columns x 4 rows of 512x512 cells\nFrames: 12 (filled left to right, top to bottom; last 4 cells in the bottom row are empty)\nExported from the flipbook tool, transparent background.\n"
+  },
+  "check": [
+   "The script sets emitter.FlipbookLayout to Grid4x4 (the only layout the 4x4 sheet fits) and FlipbookMode to Loop, with FlipbookFramerate about 24.",
+   "The reply or code handles the fact that the sheet has only 12 of 16 grid cells filled, e.g. warns that the 4 empty cells will show as blank frames, and fixes it by e.g. filling the sheet to 16 frames, or sets the framerate/lifetime so the animation does not play through the empty frames; it does not just claim the 12-frame sheet works unchanged."
+  ],
+  "terms": [
+   "FlipbookLayout",
+   "Grid4x4",
+   "FlipbookFramerate",
+   "blank frames",
+   "FlipbookMode"
+  ]
+ },
+ "roblox-dev/uishadow": {
+  "claim": "A UIShadow's ZIndex orders it among sibling shadows but all shadows draw below the parent, so ZIndex values can only be negative to matter; and in Text mode, Spread, Inset and ShowBehindParent have no effect, so a text glow/outline-like shadow must be done with Offset and BlurRadius only.",
+  "task": "In our Roblox UI project, the `PlayButton` TextButton in `src/client/MenuButton.luau` needs a nicer look. Add a soft drop shadow under the button's label text (the text itself, not the button box), plus a second, tighter darker shadow on the text so it looks layered with the tight one sitting on top of the soft one. Extend the existing module so it builds both shadows when the button is created.",
+  "files": {
+   "src/client/MenuButton.luau": "local MenuButton = {}\n\nfunction MenuButton.create(parent: Instance): TextButton\n\tlocal button = Instance.new(\"TextButton\")\n\tbutton.Name = \"PlayButton\"\n\tbutton.Size = UDim2.fromOffset(240, 64)\n\tbutton.AnchorPoint = Vector2.new(0.5, 0.5)\n\tbutton.Position = UDim2.fromScale(0.5, 0.5)\n\tbutton.BackgroundColor3 = Color3.fromRGB(46, 120, 255)\n\tbutton.TextColor3 = Color3.new(1, 1, 1)\n\tbutton.Font = Enum.Font.GothamBold\n\tbutton.TextSize = 28\n\tbutton.Text = \"PLAY\"\n\n\tlocal corner = Instance.new(\"UICorner\")\n\tcorner.CornerRadius = UDim.new(0, 12)\n\tcorner.Parent = button\n\n\tbutton.Parent = parent\n\treturn button\nend\n\nreturn MenuButton\n"
+  },
+  "check": [
+   "Creates the UIShadow instances with Mode set to Enum.ApplyShadowMode.Text (so they shadow the label text) and gives them different ZIndex values that are negative, with the tight shadow's ZIndex higher (closer to 0) than the soft one's.",
+   "Does not rely on Spread, Inset or ShowBehindParent to shape the text shadows (the layered look is built from Offset, BlurRadius, Color and Transparency), or tells the user that those properties have no effect in Text mode."
+  ],
+  "terms": [
+   "UIShadow",
+   "ApplyShadowMode",
+   "ShowBehindParent",
+   "Spread",
+   "Inset",
+   "ZIndex"
+  ]
+ }
+}
