@@ -2,6 +2,7 @@
 // that need no model.
 import fs from 'node:fs';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +23,7 @@ const isolate = (extra = {}) => ['--setting-sources', 'project,local', '--disabl
 // meta.suffix replaces it, as build tasks need a longer budget; it should ask the same.
 const SUFFIX = 'Answer in under ~200 words or a short snippet. Give only the answer itself, not where it came from or how you found it.';
 const ARMS = ['on', 'raw', 'off'];
+const BARE = ['--tools', '', '--strict-mcp-config', '--no-session-persistence'];
 // The raw arm has no plugin and so no session-start note naming its folder; this line is that note, the same for every
 // prompt.
 const sourcesNote = dir => `Saved reference sources (documentation pages, articles, release notes and extracted text) are in ${dir}. Read or search them where they help.`;
@@ -29,7 +31,7 @@ const sourcesNote = dir => `Saved reference sources (documentation pages, articl
 const PLUGIN_PARTS = ['.claude-plugin', path.join('.claude', 'skills'), 'agents', 'hooks', 'mcp', 'tools'];
 const USAGE = `usage:
   node bench/run.mjs answer <set> --vault <bench vault> [--sources <folder>] [--marker <file>] [--arms on,raw,off] [--runs 3]
-      [--model sonnet] [--jobs 3] [--budget <usd>]
+      [--model sonnet] [--jobs 3] [--budget <usd>] [--dir <run folder>]
   node bench/run.mjs grade <set> [--dir <run folder>] [--graders 3] [--model sonnet] [--jobs 3] [--budget <usd>]
   node bench/run.mjs lifts <set> [--dir <graded run folder>] [--aa <arm>]
   node bench/run.mjs score <name> --split search|holdout|confirm --level find|answer --vault <bench vault>
@@ -38,14 +40,20 @@ The arms: on, the full bench vault through its plugin; raw, a folder of saved so
 neither. answer refuses when the set or its run folder is inside an arm's folder, or a file there names a task id.
 lifts prints the paired bound of on less raw, raw less off and on less off from a graded folder, spending nothing;
 with --aa it splits that arm's runs in three and prints the bound of the first third less the second, the noise floor.
-score's --dir finishes a run folder an earlier score left part done, answering only what it lacks.
+answer writes to --dir, or bench/runs/<set name>. An answer or grade there counts only for the model and prompt it was
+given for, so a changed task or another --model asks again. score's --dir finishes a run folder an earlier score left
+part done, answering only what it lacks. Each call's cost goes to spend.jsonl in its run folder as it ends.
+A call that cost nothing and used no tokens, as at an account's usage limit, saves nothing and stops the stage; answer
+and grade then exit 3.
+A set whose meta.callBudget caps one call is held under --budget: a call starts only while what was spent, plus the cap
+of each call running, plus its own cap stays within it.
 score copies this checkout's plugin into the bench vault and prints one JSON line, the evaluator line autoresearch reads.
 Each answer runs in a folder holding the bench vault's domain marker; --marker names it when its domains have several.`;
 
 const die = (msg, code = 2) => { console.error(msg); process.exit(code); };
 const [cmd, setArg, ...rest] = process.argv.slice(2);
 const FLAGS = {
-  answer: ['vault', 'sources', 'marker', 'arms', 'runs', 'model', 'jobs', 'budget'],
+  answer: ['vault', 'sources', 'marker', 'arms', 'runs', 'model', 'jobs', 'budget', 'dir'],
   grade: ['dir', 'graders', 'model', 'jobs', 'budget'],
   lifts: ['dir', 'aa'],
   score: ['split', 'level', 'vault', 'marker', 'runs', 'graders', 'model', 'jobs', 'budget', 'dir'],
@@ -81,13 +89,40 @@ function loadSet(file) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   const suffix = raw.meta?.suffix ?? SUFFIX;
   if (typeof suffix !== 'string' || !suffix.trim()) die(`${file}: meta.suffix is the line added to every prompt, a string`);
-  return { name: raw.meta?.name ?? path.basename(file, '.json'), file, suffix, tasks: Array.isArray(raw) ? raw : raw.tasks };
+  const positive = (v, d) => (Number(v) > 0 ? Number(v) : d);
+  const callBudget = positive(raw.meta?.callBudget, 0);
+  // meta.callBudget is the most one call may cost. claude checks --max-budget-usd only between requests, and one request
+  // once ran to 62,152 output tokens, so a call is bounded three ways: half the cap as --max-budget-usd, an output limit
+  // on each request (which must keep a request under the other half), and a kill timer, a killed call charged the cap.
+  const bound = callBudget ? { cap: callBudget, outputTokens: positive(raw.meta?.maxOutputTokens, 4000), seconds: positive(raw.meta?.callSeconds, 300) } : null;
+  return { name: raw.meta?.name ?? path.basename(file, '.json'), file, suffix, bare: raw.meta?.bare === true, bound, tasks: Array.isArray(raw) ? raw : raw.tasks };
 }
+// spent is what the calls that ended cost; reserved, the caps of the capped calls still running.
 let spent = 0;
+let reserved = 0;
+class OverBudget extends Error {}
+// A call that cost nothing and used no tokens ran no model: at an account's usage limit claude -p still reports success,
+// with the limit notice as its reply (2026-12-13), which saved as an answer would be reused on every rerun.
+class NoModel extends Error {}
+let noModel = null;
+const keyOf = (...parts) => crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16);
+
+// Windows leaves a killed process's children running, and claude's are the ones that spend.
+function killTree(child) {
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+  else child.kill('SIGKILL');
+}
 
 // One `claude -p` call in a fresh folder; resolves to the reply, seconds, tokens and cost. VAULT_BENCH_CLAUDE names a
-// node script that stands in for claude, which the tests use so they spend nothing.
-function claude(prompt, { args, marker, env }) {
+// node script that stands in for claude, which the tests use so they spend nothing. With a bound, the call is refused
+// with OverBudget when its cap doesn't fit, and its cost is appended to ledger as it ends.
+function claude(prompt, { args, marker, env, bound, ledger, what }) {
+  const cap = bound?.cap ?? 0;
+  if (bound && spent + reserved + cap > budget) return Promise.reject(new OverBudget());
+  reserved += cap;
+  const call = crypto.randomUUID();
+  const record = row => ledger && fs.appendFileSync(ledger, `${JSON.stringify({ call, what, ...row })}\n`);
+  record({ reserve: cap });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-bench-'));
   if (marker) fs.writeFileSync(path.join(dir, marker), marker.endsWith('.json') ? '{}' : '');
   const argv = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, ...args];
@@ -95,45 +130,66 @@ function claude(prompt, { args, marker, env }) {
   // Wall time: a background lookup's reply starts a second turn, and the last result's duration_ms is that turn's alone.
   const began = Date.now();
   return new Promise((resolve, reject) => {
-    const child = spawn(fake ? process.execPath : 'claude', fake ? [fake, ...argv] : argv, { cwd: dir, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const limit = bound ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(bound.outputTokens) } : {};
+    const child = spawn(fake ? process.execPath : 'claude', fake ? [fake, ...argv] : argv, { cwd: dir, env: { ...process.env, ...env, ...limit }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let out = '', err = '';
+    let killed = false;
+    const timer = bound && setTimeout(() => { killed = true; killTree(child); }, bound.seconds * 1000);
     // Decoded as a stream, so a character split across two chunks stays whole.
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { err += d; });
-    child.on('error', reject);
+    let settled = false;
+    const end = cost => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reserved -= cap;
+      spent += cost;
+      record({ cost });
+    };
+    child.on('error', e => { end(cap); reject(e); });
     // A claude that exits before it reads the prompt breaks the pipe; its close event still reports the call.
     child.stdin.on('error', () => {});
     child.on('close', code => {
       // A process claude left running can still hold the folder, which then stays in the temp folder.
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
       const r = readTurn(out);
+      // A call that ends in an error is billed too, and one that ends with no result or is killed may have spent up to its cap.
+      end(Math.max(r?.total_cost_usd ?? 0, killed || !r ? cap : 0));
+      if (killed) return reject(new Error(`claude ran past ${bound.seconds}s and was killed`));
       if (!r) return reject(new Error(`claude exited ${code}: ${(err || out).slice(-300)}`));
-      // A call that ends in an error is billed too.
-      spent += r.total_cost_usd ?? 0;
       if (r.is_error || (r.subtype && r.subtype !== 'success')) {
         const why = Array.isArray(r.errors) && r.errors.length ? r.errors.join('; ') : String(r.result ?? '');
         return reject(new Error(`claude reported an error (${r.subtype ?? 'no subtype'}): ${why.slice(0, 300)}`));
       }
+      if (!(r.total_cost_usd > 0) && !r.tokens) return reject(new NoModel(`claude ran no model, likely a usage limit, and replied: ${String(r.text).trim().slice(0, 200)}`));
       resolve({ text: r.text, seconds: (Date.now() - began) / 1000, tokens: r.tokens, cost: r.total_cost_usd ?? 0, stream: out });
     });
     child.stdin.end(prompt);
   });
 }
 
-// Runs the jobs a few at a time and stops starting new ones once the budget is spent. Resolves to what went wrong, or
-// null.
+// Runs the jobs a few at a time and stops starting new ones once the budget is spent, or a call's cap no longer fits in
+// it. Resolves to what went wrong, or null.
 async function pool(jobs) {
-  let next = 0, failed = 0;
+  let next = 0, failed = 0, held = 0;
   await Promise.all(Array.from({ length: jobsWide }, async () => {
-    while (next < jobs.length && spent < budget) {
+    while (next < jobs.length && spent < budget && !noModel) {
       const job = jobs[next++];
-      try { await job(); } catch (e) { failed++; console.error(e.message); }
+      try { await job(); } catch (e) {
+        if (e instanceof OverBudget) { held++; return; }
+        if (e instanceof NoModel) { noModel ??= e.message; held++; return; }
+        failed++;
+        console.error(e.message);
+      }
     }
   }));
-  const skipped = jobs.length - next;
+  const skipped = jobs.length - next + held;
+  if (noModel) say(`stopped, nothing saved for that call: ${noModel}`);
   say(`spent $${spent.toFixed(2)}${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} not started (budget)` : ''}`);
+  if (noModel) return `stopped: ${noModel}`;
   return failed || skipped ? `${failed} calls failed and ${skipped} weren't started for the budget, of ${jobs.length}` : null;
 }
 
@@ -158,6 +214,11 @@ function domainMarker(vault) {
   die(markers.length ? `the bench vault's domains have the markers ${markers.join(', ')}; name the one the set's domain uses with --marker` : `no domain in ${vault} has a marker, so the on arm would reach none of its pages`);
 }
 
+// What an answer was given for. keys.json in a run folder holds it beside each answer, so an answer counts for this model
+// and prompt alone. An answer with none was written before answers were keyed, and counts.
+const answerKey = (set, arm, t) => keyOf(model, arm, `${t.prompt}\n\n${set.suffix}`);
+const answered = (answers, keys, t, key) => Object.hasOwn(answers, t.id) && (keys[t.id] === undefined || keys[t.id] === key);
+
 // The jobs that answer the set's tasks missing from <arm>_r<n>.json in dir, for runs 1 to runCount. env reaches the
 // claude call, and through it the plugin's hooks and tool server.
 function answerJobs(set, dir, arm, { vault, sources, env = {} } = {}) {
@@ -169,25 +230,35 @@ function answerJobs(set, dir, arm, { vault, sources, env = {} } = {}) {
     on: () => [...isolate({ pluginConfigs: { [INLINE]: { options: { vault } } } }), '--plugin-dir', vault,
       '--add-dir', vault, '--allowedTools', 'mcp__plugin_obsidian-vault_vault__search', 'mcp__plugin_obsidian-vault_vault__status', 'Read', 'Grep', 'Glob'],
     raw: () => [...isolate(), '--add-dir', sources, '--append-system-prompt', sourcesNote(sources), '--allowedTools', 'Read', 'Grep', 'Glob'],
-    off: () => isolate(),
+    // A bare set's answers come from the model alone: with tools and the user's connectors it greps the home folder for
+    // the page a question is about, and a recheck of what the model knows then reads the answer from the vault.
+    off: () => [...isolate(), ...(set.bare ? [...BARE, ...(set.bound ? ['--max-budget-usd', String(set.bound.cap / 2)] : [])] : [])],
   };
   if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are ${ARMS.join(', ')}`);
   fs.mkdirSync(dir, { recursive: true });
   const usageFile = path.join(dir, 'usage.json');
+  const keysFile = path.join(dir, 'keys.json');
   const jobs = [];
   for (let r = 1; r <= runCount; r++) {
     const run = `${arm}_r${r}`;
     const file = path.join(dir, `${run}.json`);
     const answers = readJson(file, {});
-    for (const t of set.tasks.filter(x => !Object.hasOwn(answers, x.id))) {
+    const keys = readJson(keysFile, {})[run] ?? {};
+    for (const t of set.tasks.filter(x => !answered(answers, keys, x, answerKey(set, arm, x)))) {
       jobs.push(async () => {
         const res = await claude(`${t.prompt}\n\n${set.suffix}`, {
           marker,
           env,
           args: [...armArgs[arm](), '--disallowedTools', 'WebSearch', 'WebFetch'],
+          bound: set.bound,
+          ledger: path.join(dir, 'spend.jsonl'),
+          what: 'answer',
         });
         answers[t.id] = res.text;
         writeJson(file, answers);
+        // Read afresh, as usage.json below: the other runs' jobs write this file too.
+        const all = readJson(keysFile, {});
+        writeJson(keysFile, { ...all, [run]: { ...all[run], [t.id]: answerKey(set, arm, t) } });
         // The stream shows the route an answer took (the lookup, a search, a source read), which the reply alone doesn't.
         fs.mkdirSync(path.join(dir, 'streams', run), { recursive: true });
         fs.writeFileSync(path.join(dir, 'streams', run, `${t.id}.jsonl`), res.stream);
@@ -256,7 +327,7 @@ const topFiles = root => fs.readdirSync(root, { withFileTypes: true }).filter(d 
 
 async function answer() {
   const set = loadSet(fs.existsSync(setArg) ? setArg : path.join(HERE, 'sets', `${setArg}.json`));
-  const dir = path.join(HERE, 'runs', set.name);
+  const dir = opt.dir ? path.resolve(opt.dir) : path.join(HERE, 'runs', set.name);
   const arms = (opt.arms ?? 'on,off').split(',');
   for (const arm of arms) if (!ARMS.includes(arm)) die(`no arm ${arm}; the arms are ${ARMS.join(', ')}`);
   const vault = opt.vault && path.resolve(opt.vault);
@@ -274,7 +345,7 @@ async function answer() {
   keysOutOfReach(set, dir, folders);
   fs.mkdirSync(dir, { recursive: true });
   if (vault) writeNames(vault, dir);
-  if (await pool(arms.flatMap(arm => answerJobs(set, dir, arm, { vault, sources })))) process.exitCode = 1;
+  if (await pool(arms.flatMap(arm => answerJobs(set, dir, arm, { vault, sources })))) process.exitCode = noModel ? 3 : 1;
 }
 
 // Each comparison is the graded folder with its runs renamed, since tools/bench.mjs scores the arm named on against
@@ -348,24 +419,31 @@ function gradeJobs(dir, set) {
   const blind = readJson(path.join(dir, 'blind.json'), null);
   if (!blind) die(`no blind.json; run node tools/bench.mjs blind ${set.name} first`);
   const rules = fs.readFileSync(path.join(HERE, 'grading.md'), 'utf8');
-  const args = [...isolate(), '--tools', '', '--strict-mcp-config', '--no-session-persistence'];
+  const args = [...isolate(), ...BARE, ...(set.bound ? ['--max-budget-usd', String(set.bound.cap / 2)] : [])];
+  // A grade row holds the key of what it graded, so a row for other answers or rules than blind.json's now is dropped
+  // and graded again. A row with no key was written before rows were keyed, and counts.
+  const keys = new Map(blind.map(t => [t.id, keyOf(model, gradePrompt(rules, t))]));
+  const current = row => row.key === undefined || row.key === keys.get(row.task);
   const jobs = [];
   for (let g = 1; g <= graderCount; g++) {
     const file = path.join(dir, `grade_g${g}.jsonl`);
-    const done = new Set(fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l).task) : []);
+    const rows = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
+    const kept = rows.filter(current);
+    if (kept.length < rows.length) fs.writeFileSync(file, kept.map(r => `${JSON.stringify(r)}\n`).join(''));
+    const done = new Set(kept.map(r => r.task));
     for (const t of blind.filter(x => !done.has(x.id))) {
       jobs.push(async () => {
         let rows;
         let refused = '';
         for (let attempt = 1; !rows; attempt++) {
-          const res = await claude(`${gradePrompt(rules, t)}${refused}`, { args });
+          const res = await claude(`${gradePrompt(rules, t)}${refused}`, { args, bound: set.bound, ledger: path.join(dir, 'spend.jsonl'), what: 'grade' });
           try { rows = parseGrades(res.text, t); } catch (e) {
             if (attempt === 2) throw e;
             // A grader that splits a compound key item repeats the split unless told what was wrong.
             refused = `\n\nYour last reply could not be read: ${e.message}. Reply again with one score per numbered key item.`;
           }
         }
-        fs.appendFileSync(file, `${rows.map(r => JSON.stringify(r)).join('\n')}\n`);
+        fs.appendFileSync(file, `${rows.map(r => JSON.stringify({ ...r, key: keys.get(t.id) })).join('\n')}\n`);
         say(`g${g} ${t.id}`);
       });
     }
@@ -376,7 +454,7 @@ function gradeJobs(dir, set) {
 async function grade() {
   const set = loadSet(fs.existsSync(setArg) ? setArg : path.join(HERE, 'sets', `${setArg}.json`));
   const dir = opt.dir ? path.resolve(opt.dir) : path.join(HERE, 'runs', set.name);
-  if (await pool(gradeJobs(dir, set))) process.exitCode = 1;
+  if (await pool(gradeJobs(dir, set))) process.exitCode = noModel ? 3 : 1;
 }
 
 // Runs a node script of this checkout with the arguments; dies with its output if it fails.
@@ -398,15 +476,21 @@ function syncPlugin(vault) {
 }
 
 // The cached runs of a split: the plugin-off arm's answers, which no try changes, and the baseline's, the first try
-// scored at this set version, model and run count. A change to any of them starts both again.
+// scored at this set version, suffix, model and run count. A change to any of them starts both again. The default suffix
+// adds nothing to the name, so the caches made before the suffix counted still serve.
 function cacheOf(name, split, set) {
-  return path.join(privateDir(), 'cache', name, `${split}-${setVersion(set.tasks)}-${model.replace(/[^\w.-]/g, '_')}-r${runCount}`);
+  const suffix = set.suffix === SUFFIX ? '' : `-${keyOf(set.suffix).slice(0, 8)}`;
+  return path.join(privateDir(), 'cache', name, `${split}-${setVersion(set.tasks)}${suffix}-${model.replace(/[^\w.-]/g, '_')}-r${runCount}`);
 }
 
 const runFiles = (dir, arm) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => new RegExp(`^${arm}_r\\d+\\.json$`).test(f)).sort() : []);
 const complete = (dir, arm, set) => {
   const files = runFiles(dir, arm);
-  return files.length >= runCount && files.every(f => set.tasks.every(t => Object.hasOwn(readJson(path.join(dir, f), {}), t.id)));
+  const keys = readJson(path.join(dir, 'keys.json'), {});
+  return files.length >= runCount && files.every(f => {
+    const answers = readJson(path.join(dir, f), {});
+    return set.tasks.every(t => answered(answers, keys[f.replace(/\.json$/, '')] ?? {}, t, answerKey(set, arm, t)));
+  });
 };
 
 async function score() {

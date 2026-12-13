@@ -268,11 +268,11 @@ test('lint tallies the quotes it can\'t check in one warning: URLs, and sessions
   const v = makeVault(t);
   goneSession(v);
   const found = await wikiFound(v, 'wiki');
-  assert.deepEqual(found.map(f => [f.level, f.msg]), [['warn', "4 quotes can't be checked: 1 cites a URL, 3 a session whose transcript is gone. node tools/review.mjs status lists them."]]);
+  assert.deepEqual(found.map(f => [f.level, f.msg]), [['warn', `4 quotes can't be checked: 1 cites a URL, 3 a session whose transcript is gone. ${v.command('review.mjs', 'status')} lists them.`]]);
   assert.deepEqual((await (await v.import('lib/lint.mjs')).lint()).filter(f => /can't be checked|isn't in/.test(f.msg) && f.file !== 'wiki'), []);
   const one = makeVault(t);
   one.write('wiki/glim/code/from-url.md', ruleNote({ keywords: ['y'], kind: 'knowledge', basis: 'source', extra: ['as_of: 2026-10-01'], evidence: ['- 2026-10-01 · source · session 0badc0de · https://example.com/notes · dated 2026-10-01 · "what the page says" (a-0badc0df)'] }));
-  assert.deepEqual((await wikiFound(one, 'wiki')).map(f => f.msg), ["1 quote can't be checked: 1 cites a URL. node tools/review.mjs status lists them."]);
+  assert.deepEqual((await wikiFound(one, 'wiki')).map(f => f.msg), [`1 quote can't be checked: 1 cites a URL. ${one.command('review.mjs', 'status')} lists them.`]);
 });
 
 test("review.mjs status lists the quotes lint can't check, each clipped to 80 characters", t => {

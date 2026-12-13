@@ -1,7 +1,8 @@
 import path from 'node:path';
+import crypto from 'node:crypto';
 
-// What the hooks read of a note's body: its Do, Not and Because lines and the links under its Rules and Examples
-// sections. The note cache keeps this beside each note, so a hook gets it without reading the body, and the cache's stamp
+// What the hooks read of a note's body: its Do, Not and Because lines, the links under its Rules and Examples
+// sections, and its mark hash. The note cache keeps this beside each note, so a hook gets it without reading the body, and the cache's stamp
 // names this file, so a change here reads every note again.
 
 // An unclosed fence runs to the end of the note. A fence line with words after it opens a fence but never closes one.
@@ -43,6 +44,10 @@ export function ruleLines(body) {
   return { do: field(lead, 'Do'), not: field(lead, 'Not'), because: field(lead, 'Because') };
 }
 
+// The hash a re-check stores beside its mark on a page: of the body with its TL;DR block taken out, which the build
+// rewrites, and its white space run together, so only an edit to the words ends the mark.
+export const markHash = body => crypto.createHash('sha256').update(body.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
+
 export function digest(body, rel, sections = splitSections(body)) {
-  return { ...ruleLines(body), links: Object.fromEntries(DIGESTED.map(t => [t, sectionTargets(sections, t, rel)])) };
+  return { ...ruleLines(body), links: Object.fromEntries(DIGESTED.map(t => [t, sectionTargets(sections, t, rel)])), markHash: markHash(body) };
 }

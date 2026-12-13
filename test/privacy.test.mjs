@@ -107,7 +107,7 @@ test('scan reads a binary through its derived text, under its own name, and skip
   assert.equal(r.code, 1, r.stderr);
   assert.deepEqual(r.stdout.trimEnd().split('\n'), [
     `raw/refs/keys.pdf:10 assignment secret=Zq…jS · allow ${allowOf(TOKEN)}`,
-    "skipped raw/refs/talk.mp4: it isn't UTF-8 and has no derived text. Run node tools/extract.mjs raw/refs/talk.mp4, then scan again.",
+    `skipped raw/refs/talk.mp4: it isn't UTF-8 and has no derived text. Run ${v.command('extract.mjs', 'raw/refs/talk.mp4')}, then scan again.`,
     "1 key- or token-shaped value in 1 file. Remove them, or add an allow id to privacy.allow in vault.local.json if it isn't a secret.",
   ]);
 });
@@ -244,11 +244,11 @@ test('scan takes a bundle folder and scans each file in it, a binary through its
   assert.equal(r.code, 1, r.stderr);
   assert.deepEqual(r.stdout.trimEnd().split('\n'), [
     `raw/refs/kit/a.txt:1 assignment api_key=ab…78 · allow ${allowOf('ab12cd34ef56gh78')}`,
-    "skipped raw/refs/kit/talk.mp4: it isn't UTF-8 and has no derived text. Run node tools/extract.mjs raw/refs/kit/talk.mp4, then scan again.",
+    `skipped raw/refs/kit/talk.mp4: it isn't UTF-8 and has no derived text. Run ${v.command('extract.mjs', 'raw/refs/kit/talk.mp4')}, then scan again.`,
     "1 key- or token-shaped value in 1 file. Remove them, or add an allow id to privacy.allow in vault.local.json if it isn't a secret.",
   ]);
   v.write('raw/refs/kit/a.txt', 'a\n');
-  assert.equal(v.run('scan.mjs', ['raw/refs/kit/']).stdout, 'skipped raw/refs/kit/talk.mp4: it isn\'t UTF-8 and has no derived text. Run node tools/extract.mjs raw/refs/kit/talk.mp4, then scan again.\nNo key- or token-shaped values in 4 files.\n');
+  assert.equal(v.run('scan.mjs', ['raw/refs/kit/']).stdout, `skipped raw/refs/kit/talk.mp4: it isn't UTF-8 and has no derived text. Run ${v.command('extract.mjs', 'raw/refs/kit/talk.mp4')}, then scan again.\nNo key- or token-shaped values in 4 files.\n`);
   v.write('raw/refs/loose/a.txt', `${SECRET}\n`);
   for (const ref of ['raw/refs/loose', 'raw/refs/kit/deep']) {
     const other = v.run('scan.mjs', [ref]);

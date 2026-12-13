@@ -306,7 +306,7 @@ test('a PDF sheet with derived text is taken, and one without is refused', async
   const sheet = v.write('raw/refs/cards.pdf', Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('Flat cards.\fRaised cards.\n'), Buffer.from([0xff, 0xfe])]));
   const refused = pick(v, sid, provisional({ sheet }));
   assert.equal(refused.code, 1);
-  assert.match(refused.stderr, /sheet must be a \.png, \.jpg, \.jpeg or \.webp image, or a file with derived text\. Save the file in raw\/refs\/ and run node "[^"]+extract\.mjs" <file> on it\./);
+  assert.match(refused.stderr, /sheet must be a \.png, \.jpg, \.jpeg or \.webp image, or a file with derived text\. Save the file in raw\/refs\/ and run node "[^"]+extract\.mjs" <file>\./);
   assert.equal(fs.existsSync(v.at('raw', 'picks')) ? fs.readdirSync(v.at('raw', 'picks')).length : 0, 0);
   const hash = (await v.import('lib/sources.mjs')).hashPath(sheet);
   v.write(`derived/${hash}.md`, '---\nkind: pdf\nextractor: fixture\nextractor_version: \'1.0\'\nsource: raw/refs/cards.pdf\n---\n[p. 1]\nFlat cards.\n[p. 2]\nRaised cards.\n');

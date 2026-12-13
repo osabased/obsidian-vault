@@ -58,7 +58,7 @@ A background subagent runs this when session start finds /lint overdue. No one a
 1. Run step 1.
 2. Run `node "<vault>/tools/review.mjs" upkeep` in place of `review.mjs status`: the same status, but it leaves the hook-error line and the reminder to the user's /lint. Work its sections for your domains as step 2 says.
 3. Run step 3 with `node "<vault>/tools/lint.mjs" --fix --unattended`, which marks its fixes unattended in changes.md.
-4. Read your domains' notes as step 4 says.
+4. Read your domains' notes as step 4 says, less the pages whose `known_by` is `recheck.model` in `vault.config.json`: the model already answers them right, so they get no upkeep. A page lint says changed since its check keeps its upkeep, and goes in your report for a re-check, which spends, so only the user starts one.
 5. Fix and draft as step 5 says, with these changes:
    - For a domain your brief says to draft every change for, draft each one with `node "<vault>/tools/queue.mjs" draft`, pages included. For the others, propose each rule change through the vault's `propose` tool and edit pages directly: the vault writes what its setting writes at once, marked unattended in changes.md, and queues the rest for the user.
    - Draft a domain, and the moves into it, with `node "<vault>/tools/queue.mjs" draft` whatever the brief says.

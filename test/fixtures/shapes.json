@@ -2253,6 +2253,63 @@
     "other"
    ],
    "ruleLines": []
+  },
+  {
+   "n": 1,
+   "depth": 3,
+   "ok": true,
+   "crlf": false,
+   "bom": false,
+   "keys": {
+    "author": {
+     "t": "enum(agent)",
+     "style": "plain"
+    },
+    "created": {
+     "t": "day",
+     "style": "plain"
+    },
+    "domain": {
+     "t": "str",
+     "style": "plain"
+    },
+    "keywords": {
+     "t": {
+      "list": [
+       "str"
+      ]
+     },
+     "style": "flow-list"
+    },
+    "kind": {
+     "t": "enum(concept)",
+     "style": "plain"
+    },
+    "known_by": {
+     "t": "str",
+     "style": "plain"
+    },
+    "summary": {
+     "t": "str",
+     "style": "plain"
+    },
+    "topic": {
+     "t": "str",
+     "style": "plain"
+    },
+    "type": {
+     "t": "enum(page)",
+     "style": "plain"
+    },
+    "updated": {
+     "t": "day",
+     "style": "plain"
+    }
+   },
+   "headings": [
+    "other"
+   ],
+   "ruleLines": []
   }
  ],
  "rows": [

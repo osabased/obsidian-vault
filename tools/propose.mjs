@@ -17,12 +17,12 @@ const row = (label, help, indent) => ({ label, help, ...(indent && { indent }) }
 // The schema keeps only named fields, so the rows below reach --help alone, and each basis names in CITES the fields it takes. Those
 // fields carry no description of their own, and a session with rules off, which proposes pages only, reads no more.
 const CITES = {
-  stated: 'quote, or page and quote',
-  inferred: 'quote',
-  pick: 'pick and asked',
-  reading: 'reading',
+  stated: 'quote, or page, the vault path of a page of the user\'s own, and quote',
+  inferred: 'rewords only: quote',
+  pick: 'pick, a q- id, and asked',
+  reading: 'rewords only: reading',
   failure: 'error, fix and file',
-  source: 'source, source_date and quote',
+  source: 'source, source_date as YYYY-MM-DD and quote',
 };
 const BASES = [
   row('stated', ["the user's words state the rule. quote: their words, as they typed them in this session.", "page: instead of a session, the vault path of a page of the user's own, one with author: user, like wiki/<domain>/<topic>/<slug>.md; quote is their words on that page, and propose.mjs refuses one it doesn't hold. The page's frontmatter and its ## Agent notes aren't the user's words."], 2),

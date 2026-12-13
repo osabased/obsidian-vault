@@ -144,7 +144,7 @@ function sheetOf(p) {
   if (!IMAGE.test(file)) {
     let derived;
     try { derived = derivedText(hashPath(file)); } catch (e) { refuse(`sheet can't be read just now (${e.code ?? e.message}). Close whatever holds it open and try again.`); }
-    if (!derived) refuse(`sheet must be a .png, .jpg, .jpeg or .webp image, or a file with derived text. Save the file in raw/refs/ and run ${toolCommand('extract.mjs', '<file>')} on it.`);
+    if (!derived) refuse(`sheet must be a .png, .jpg, .jpeg or .webp image, or a file with derived text. Save the file in raw/refs/ and run ${toolCommand('extract.mjs', '<file>')}.`);
   }
   return file;
 }

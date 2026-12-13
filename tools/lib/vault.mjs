@@ -38,6 +38,8 @@ export const DEFAULTS = {
   // Empty means ~/.vault-bench (lib/bench.mjs).
   bench: { privateDir: '' },
   catalog: { file: 'catalog/ref.jsonl' },
+  // The model whose known_by mark lets upkeep leave a page be.
+  recheck: { model: 'claude-opus-5-5' },
 };
 // domains holds one setting of its own beside the domains it maps.
 export const DOMAIN_SETTINGS = { suggestAfterProjects: 2 };

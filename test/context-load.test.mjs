@@ -40,7 +40,8 @@ test('AGENTS.md fits within Codex\'s 32 KiB project-doc limit as checked out', (
 // Every session in this folder loads AGENTS.md whole. It holds the layout, pointers and decisions; a fact only some work
 // needs goes in reference/, where a blind quiz showed agents find it (2026-12-11, docs/status.md).
 test('AGENTS.md stays within 8 KiB', () => {
-  const bytes = fs.statSync(path.join(ROOT, 'AGENTS.md')).size;
+  // Less the CRs a checkout with core.autocrlf adds, which hold no text.
+  const bytes = Buffer.byteLength(fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8').replace(/\r/g, ''));
   assert.ok(bytes <= 8 * 1024, `AGENTS.md is ${bytes} bytes; move what only some work needs to reference/ and point to it`);
 });
 
@@ -146,17 +147,17 @@ function toolsListed(root, clientInfo) {
   });
 }
 
-test('the vault\'s tools/list for Claude Code stays within 12,580 characters', async t => {
+test('the vault\'s tools/list for Claude Code stays within 12,670 characters', async t => {
   const v = makeVault(t);
   v.makeLive();
   const tools = await toolsListed(v.root, { name: 'claude-code', version: '2.1.309' });
   assert.deepEqual(tools.map(x => x.name).sort(), ['autonomy', 'domain', 'keep', 'log', 'pick', 'propose', 'search', 'status', 'undo']);
   const sizes = tools.map(x => [x.name, JSON.stringify(x).length]).sort((a, b) => b[1] - a[1]);
   const total = sizes.reduce((sum, [, n]) => sum + n, 0);
-  assert.ok(total <= 12580, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
+  assert.ok(total <= 12670, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
 });
 
-test("with a parts catalog, search offers catalog and group, and the vault's tools/list stays within 12,880 characters", async t => {
+test("with a parts catalog, search offers catalog and group, and the vault's tools/list stays within 12,970 characters", async t => {
   const v = makeVault(t);
   v.write('catalog/ref.jsonl', `${JSON.stringify({ id: 'a#1', source_file: 'a.rbxm', part_class: 'Beam', name: 'Beam', props: {} })}\n`);
   v.makeLive();
@@ -164,7 +165,7 @@ test("with a parts catalog, search offers catalog and group, and the vault's too
   const search = tools.find(x => x.name === 'search');
   assert.ok(search.inputSchema.properties.catalog && search.inputSchema.properties.group);
   const total = tools.reduce((sum, x) => sum + JSON.stringify(x).length, 0);
-  assert.ok(total <= 12880, `tools/list is ${total} characters`);
+  assert.ok(total <= 12970, `tools/list is ${total} characters`);
 });
 
 const startContext = out => out?.hookSpecificOutput?.additionalContext ?? '';

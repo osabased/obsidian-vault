@@ -387,6 +387,16 @@ test("every command a refusal prints runs as written, from the project, with a s
   const drafted = asWritten(commandsIn(draft)[0], JSON.stringify({ page: rel, text: page }));
   assert.equal(drafted.status, 0, `${drafted.stdout}${drafted.stderr}`);
   assert.match(drafted.stdout, /^Drafted `u-/);
+  // The hooks of a real session run from the copy of tools/ in .live/, so the script it names sits there.
+  const tree = v.makeLive();
+  const liveHook = spawnSync(process.execPath, [path.join(v.root, '.live', tree, 'adapters', 'claude-code', 'hooks', 'edit.mjs')], {
+    input: JSON.stringify({ session_id: sid, cwd: v.project, hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: v.at(...rel.split('/')), content: page }, agent_id: 'agent-1' }),
+    cwd: v.project, env: cleanEnv({}), encoding: 'utf8',
+  });
+  const liveCommand = commandsIn(JSON.parse(liveHook.stdout).hookSpecificOutput.permissionDecisionReason)[0];
+  assert.ok(liveCommand.includes('/.live/'), liveCommand);
+  const liveDrafted = asWritten(liveCommand, JSON.stringify({ page: rel, text: page }));
+  assert.match(liveDrafted.stdout, /^Drafted `u-/, `${liveCommand}\n${liveDrafted.stdout}${liveDrafted.stderr}`);
   const unreadable = v.propose(sid, { domain: 'glim', slug: 'clip-rate', kind: 'knowledge', do: 'Read clips at 30 fps.', not: 'Assume 60 fps.', because: 'The format fixes it.', topic: 'code', basis: 'source', source: 'raw/refs/clip.bin', source_date: '2026-10-01', quote: 'thirty frames', keywords: ['clip'] });
   const extract = /Run (node "[^"]+extract\.mjs" \S+?), or save/.exec(unreadable.stderr)?.[1];
   assert.ok(extract, unreadable.stderr);
