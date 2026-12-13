@@ -8,22 +8,22 @@ if [ -n "$changed" ] && [ "$VAULT_ALLOW_RAW_CHANGES" != 1 ]; then
   echo "Unstage them, or commit with VAULT_ALLOW_RAW_CHANGES=1 if the user asked for it." >&2
   exit 1
 fi
-# Notes and sources don't change what the tests run, so only a change to the code, the plugin manifest or agents, their
-# tests or the oxlint rules waits on them.
-if git diff --cached --name-only | grep -qE '^((tools|test|hooks|mcp|agents|bench|\.githooks|\.claude-plugin)/|\.oxlintrc\.json$|setup\.mjs$)'; then
+# Only a change to the code or the oxlint rules waits on oxlint.
+if git diff --cached --name-only | grep -qE '^((tools|test|hooks|mcp|bench)/|\.oxlintrc\.json$|setup\.mjs$)'; then
   # oxlint is required for these commits, but it is not a dependency of the tools: nothing in tools/ imports it.
   if ! command -v oxlint >/dev/null 2>&1; then
     echo "oxlint is required to commit changes to the code: npm i -g oxlint@1.91.0" >&2
     exit 1
   fi
   oxlint --deny-warnings tools hooks mcp test bench setup.mjs || exit 1
-  # Only the test files the change can reach run here (test/affected.mjs says how it picks them); the whole suite,
-  # node test/affected.mjs --all, runs before a merge to main and refreshes the map the selection reads.
-  if [ -f test/affected.mjs ]; then
-    node test/affected.mjs || exit 1
-  else
-    node --test --test-reporter=dot "test/*.test.mjs" || exit 1
-  fi
+fi
+# Only the test files that depend on a changed file run here, refreshing their rows in the map the selection reads
+# (test/affected.mjs says how it picks them), so a commit of notes alone runs none; the whole suite,
+# node test/affected.mjs --all, runs before a merge to main.
+if [ -f test/affected.mjs ]; then
+  node test/affected.mjs || exit 1
+else
+  node --test --test-reporter=dot "test/*.test.mjs" || exit 1
 fi
 node tools/build.mjs || exit 1
 gen="active.md index.md decisions.md queue.md"

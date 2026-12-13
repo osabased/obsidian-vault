@@ -1,26 +1,31 @@
-// Runs the test files a change can reach, or all of them while recording what each reaches.
-//   node test/affected.mjs           the test files whose processes loaded a file changed since the map was made
+// Runs the test files a change can reach, or all of them.
+//   node test/affected.mjs           the test files that depend on a file changed since each last ran, refreshing their rows
 //   node test/affected.mjs --list    print that selection and why, without running it
-//   node test/affected.mjs --all     every test file, each with NODE_V8_COVERAGE, rewriting the map
-//   node test/affected.mjs --every   every test file, without coverage, leaving the map
-// In each, a test file that fails is run once more on its own (see withRetry).
-// The map records, per test file, every source file any of its processes loaded (child processes inherit the coverage
-// variable, so the tool scripts a test spawns count), and the hash of each source file when the map was made. A file
-// whose hash differs, or that the map has no hash for, is changed. Coverage sees only JavaScript a process loaded, so a
-// changed file under the code paths that no test loaded (a prompt template, an agent, the pre-commit hook) runs
-// everything, as does a missing or unreadable map. A test file that failed while the map was made may have stopped
-// before loading all it reaches, so it runs on every selection until a later map records it passing. The pre-commit
-// hook runs the default selection, since coverage slows a session start by 15 to 25% and a full run from about 220 s
-// to about 240 s, so the map is as fresh as the last --all; an older map selects more, never less.
+//   node test/affected.mjs --all     every test file, refreshing the whole map
+//   node test/affected.mjs --every   every test file, without recording, leaving the map
+// In each, a test file that fails is run once more on its own (see withRetry), and the files run slowest first, by the
+// times the map holds, so the longest one doesn't start last.
+// The map holds a row per test file: what each of its processes read, listed or checked the existence of in the
+// checkout, as test/reads.mjs records it (a fixture vault's tools/ counts as the checkout's tools/), with the file's
+// hash, the folder's names, or whether the path existed. A test file runs when any of those differs now, when it has no
+// row, or when it failed last time, since a failed run may stop before reading all it depends on. A code file no row
+// holds may still be read by a process the recorder can't reach (sh running a git hook), so one that changes runs every
+// test file, unless it is JavaScript, which only node runs, where the recorder sees it, or Markdown, which no code runs.
+// Hashes ignore line endings, since a worktree checks files out with CRLF. Rows are written after each run but --every,
+// so the map follows every commit's selection. A worktree starts from the main checkout's map and then keeps its own in
+// its .state/, so its runs never mark main's files as tested.
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const ROOT = path.join(import.meta.dirname, '..');
-// A worktree has no .state/ of its own, so it reads the main checkout's map: the hashes still decide what changed.
+const RECORDER = path.join(import.meta.dirname, 'reads.mjs');
+// A worktree starts from the main checkout's map and keeps its own after its first run, since a branch's rows record
+// that branch's files, and a shared map would rerun what the other branch changed on every commit in each.
 function mainRoot() {
   try {
     const gitdir = /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(ROOT, '.git'), 'utf8'))[1].trim();
@@ -30,12 +35,13 @@ function mainRoot() {
     return ROOT;
   }
 }
-const OWN_MAP = path.join(ROOT, '.state', 'test-map.json');
-const MAP = fs.existsSync(OWN_MAP) ? OWN_MAP : path.join(mainRoot(), '.state', 'test-map.json');
-// The paths whose change makes the pre-commit hook run the tests.
-const CODE = /^((tools|test|hooks|mcp|agents|bench|\.githooks|\.claude-plugin)\/|\.oxlintrc\.json$|setup\.mjs$)/;
+const MAP = path.join(ROOT, '.state', 'test-rows.json');
+const SEED = fs.existsSync(MAP) ? MAP : path.join(mainRoot(), '.state', 'test-rows.json');
+const MAP_VERSION = 3;
+const TOPS = ['tools', 'test', 'hooks', 'mcp', 'agents', 'bench', '.githooks', '.claude-plugin'];
 // The bench's answers and sets are data no test reads, and the perf group runs outside the default run.
 const SKIP = /^(bench\/(runs|sets)|test\/perf)\//;
+const UNRUN = /\.([cm]?js|md)$/;
 
 const { values: opts } = parseArgs({ options: { all: { type: 'boolean' }, every: { type: 'boolean' }, list: { type: 'boolean' }, concurrency: { type: 'string' } } });
 const conc = Number(opts.concurrency) || Math.max(1, os.availableParallelism() - 1);
@@ -43,7 +49,7 @@ const tests = fs.readdirSync(path.join(ROOT, 'test')).filter(f => f.endsWith('.t
 
 function codeFiles() {
   const out = [];
-  for (const top of ['tools', 'test', 'hooks', 'mcp', 'agents', 'bench', '.githooks', '.claude-plugin']) {
+  for (const top of TOPS) {
     if (!fs.existsSync(path.join(ROOT, top))) continue;
     for (const e of fs.readdirSync(path.join(ROOT, top), { recursive: true, withFileTypes: true })) {
       if (!e.isFile()) continue;
@@ -53,49 +59,85 @@ function codeFiles() {
   }
   return [...out, ...['.oxlintrc.json', 'setup.mjs'].filter(f => fs.existsSync(path.join(ROOT, f)))];
 }
-const hashes = () => Object.fromEntries(codeFiles().map(f => [f, crypto.createHash('sha1').update(fs.readFileSync(path.join(ROOT, f))).digest('hex')]));
+const sha1 = s => crypto.createHash('sha1').update(s, 'latin1').digest('hex');
+const at = rel => path.join(ROOT, rel);
 
-// A loaded file's path under the repo: fixture vaults hard-link tools/ into a temp folder, and .live/<tree>/ is a copy
-// of tools/.
-function repoRel(url) {
-  if (!url.startsWith('file:')) return null;
-  const p = decodeURIComponent(url.replace(/^file:\/\/\/?/, '')).replaceAll('\\', '/');
-  const live = /\/\.live\/[^/]+\/(.*)$/.exec(p);
-  if (live) return `tools/${live[1]}`;
-  for (const top of ['tools', 'bench', 'mcp', 'hooks', 'test']) {
-    const i = p.lastIndexOf(`/${top}/`);
-    if (i >= 0) return `${top}/${p.slice(i + top.length + 2)}`;
+// A dependency's state now, by key: r:<file> its hash, l:<folder> its names, L:<folder> the names under it, e:<path>
+// whether it is a file or a folder. Each is read once per run.
+const states = new Map();
+function stateOf(key) {
+  if (states.has(key)) return states.get(key);
+  const [kind, rel] = [key[0], key.slice(2)];
+  let s;
+  try {
+    const st = fs.statSync(at(rel));
+    if (kind === 'e') s = st.isDirectory() ? 'dir' : 'file';
+    else if (kind === 'r') s = st.isDirectory() ? 'dir' : sha1(fs.readFileSync(at(rel), 'latin1').replaceAll('\r\n', '\n'));
+    else if (!st.isDirectory()) s = 'file';
+    else s = sha1(fs.readdirSync(at(rel), { recursive: kind === 'L' }).map(n => String(n).replaceAll('\\', '/')).sort().join('\n'));
+  } catch {
+    s = '-';
   }
-  return p.endsWith('/setup.mjs') ? 'setup.mjs' : null;
+  states.set(key, s);
+  return s;
 }
 
-function runFiles(files, { coverage }) {
-  const cov = coverage ? fs.mkdtempSync(path.join(os.tmpdir(), 'vault-cov-')) : null;
+// A recorded path as the checkout's relative path, or null for one outside it: a fixture vault's tools/ and .live/<tree>/
+// hold copies of tools/, and the checkout's own git and state folders are no test's input.
+const rootKey = ROOT.replaceAll('\\', '/').toLowerCase();
+function repoRel(abs) {
+  const p = abs.replaceAll('\\', '/');
+  if (p.toLowerCase().startsWith(`${rootKey}/`) || p.toLowerCase() === rootKey) {
+    const rel = p.slice(rootKey.length + 1) || '.';
+    return /^(\.git|\.state|node_modules)(\/|$)/.test(rel) ? null : rel;
+  }
+  const live = /\/\.live\/[^/]+(\/.*)?$/.exec(p);
+  if (live) return `tools${live[1] ?? ''}`;
+  const i = p.lastIndexOf('/tools/');
+  if (i >= 0) return `tools/${p.slice(i + '/tools/'.length)}`;
+  return p.endsWith('/tools') ? 'tools' : null;
+}
+
+function readMap() {
+  try {
+    const map = JSON.parse(fs.readFileSync(SEED, 'utf8'));
+    if (map.version === MAP_VERSION && map.tests && typeof map.tests === 'object') return map;
+  } catch {}
+  return null;
+}
+
+function runFiles(files, { record, ms = {} }) {
+  const base = record ? fs.mkdtempSync(path.join(os.tmpdir(), 'vault-reads-')) : null;
+  const queue = [...files].sort((a, b) => (ms[b] ?? Infinity) - (ms[a] ?? Infinity));
   const results = {};
-  let next = 0;
   const one = () => new Promise(resolve => {
-    if (next >= files.length) return resolve(false);
-    const t = files[next++];
-    const dir = cov && path.join(cov, t);
+    const t = queue.shift();
+    if (!t) return resolve(false);
+    const dir = base && path.join(base, t);
+    if (dir) fs.mkdirSync(dir);
+    const env = dir ? { ...process.env, VAULT_TEST_READS: dir, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(RECORDER)}`.trim() } : process.env;
     const started = performance.now();
-    const child = spawn(process.execPath, ['--test', '--test-reporter=spec', `test/${t}`], { cwd: ROOT, env: dir ? { ...process.env, NODE_V8_COVERAGE: dir } : process.env, windowsHide: true });
+    const child = spawn(process.execPath, ['--test', '--test-reporter=spec', `test/${t}`], { cwd: ROOT, env, windowsHide: true });
     let log = '';
     child.stdout.on('data', d => { log += d; });
     child.stderr.on('data', d => { log += d; });
     child.on('close', code => {
-      const loaded = new Set();
-      for (const f of dir && fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-        try {
-          for (const r of JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).result) { const k = repoRel(r.url); if (k) loaded.add(k); }
-        } catch {}
+      const deps = new Set([`r:test/${t}`]);
+      for (const f of dir ? fs.readdirSync(dir) : []) {
+        for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
+          const [kind, p] = line.split('\t');
+          const rel = p && repoRel(p);
+          if (rel) deps.add(`${kind}:${rel}`);
+        }
       }
-      results[t] = { ok: code === 0, ms: Math.round(performance.now() - started), loaded: [...loaded].sort(), log };
+      if (dir) fs.rmSync(dir, { recursive: true, force: true });
+      results[t] = { ok: code === 0, ms: Math.round(performance.now() - started), deps: [...deps], log };
       process.stdout.write(code === 0 ? '.' : 'F');
       resolve(true);
     });
   });
   return Promise.all(Array.from({ length: conc }, async () => { while (await one()); })).then(() => {
-    if (cov) fs.rmSync(cov, { recursive: true, force: true });
+    if (base) fs.rmSync(base, { recursive: true, force: true });
     return results;
   });
 }
@@ -120,45 +162,68 @@ function report(results) {
   return failed;
 }
 
-function select() {
-  let map = null;
-  try { map = JSON.parse(fs.readFileSync(MAP, 'utf8')); } catch {}
-  if (!map?.tests || !map.hashes) return { files: tests, why: 'no test map yet; node test/affected.mjs --all makes one' };
-  const now = hashes();
-  const changed = Object.keys(now).filter(f => map.hashes[f] !== now[f]).filter(f => CODE.test(f));
-  const gone = Object.keys(map.hashes).filter(f => !(f in now));
-  if (!changed.length && !gone.length) return { files: tests.filter(t => map.tests[t]?.always), why: 'nothing changed since the map was made' };
-  const unseen = [...changed, ...gone].filter(f => !/^test\/[^/]+\.test\.mjs$/.test(f) && !Object.values(map.tests).some(e => e.loaded.includes(f)));
-  if (unseen.length) return { files: tests, why: `no test loaded ${unseen.join(', ')}, so every test runs` };
-  const newTests = tests.filter(t => !map.tests[t] || map.tests[t].always);
-  const files = tests.filter(t => newTests.includes(t) || [...changed, ...gone].some(c => c === `test/${t}` || map.tests[t]?.loaded.includes(c)));
-  return { files, why: `changed: ${[...changed, ...gone].join(', ')}` };
+// Writes the rows of the files that ran, at the states their dependencies are in now. A row depending on a path changed
+// since the run began would record the new state with what the old one did, so it keeps its old row and runs again.
+function writeRows(results, began) {
+  const map = readMap() ?? { version: MAP_VERSION, tests: {} };
+  const touched = rel => { try { return fs.statSync(at(rel)).mtimeMs >= began; } catch { return false; } };
+  let kept = 0;
+  for (const [t, r] of Object.entries(results)) {
+    if (r.deps.some(k => touched(k.slice(2)))) { kept++; continue; }
+    map.tests[t] = { ms: r.ms, ...(r.ok ? {} : { failed: true }), deps: Object.fromEntries(r.deps.sort().map(k => [k, stateOf(k)])) };
+  }
+  for (const t of Object.keys(map.tests)) if (!tests.includes(t)) delete map.tests[t];
+  const read = new Set(Object.values(map.tests).flatMap(r => Object.keys(r.deps)).filter(k => k.startsWith('r:')).map(k => k.slice(2)));
+  map.loose = Object.fromEntries(codeFiles().filter(f => !read.has(f) && !touched(f)).map(f => [f, stateOf(`r:${f}`)]));
+  // Another run may hold the file open on Windows; its rows are only a cache, so a failed write costs a wider selection
+  // next time, not this run's result.
+  try {
+    fs.mkdirSync(path.dirname(MAP), { recursive: true });
+    const tmp = `${MAP}.${process.pid}`;
+    fs.writeFileSync(tmp, `${JSON.stringify(map)}\n`);
+    fs.renameSync(tmp, MAP);
+  } catch (e) {
+    return `; the map was not written: ${e.message}`;
+  }
+  return kept ? `; ${kept} row(s) kept, since a file they depend on changed during the run` : '';
 }
 
-if (opts.all) {
-  const before = hashes();
+function select(map) {
+  if (!map) return { files: tests, why: 'no test map of this version yet, so every test runs and makes one' };
+  const why = new Map();
+  for (const t of tests) {
+    const row = map.tests[t];
+    if (!row) why.set(t, 'new');
+    else if (row.failed) why.set(t, 'failed last time');
+    else {
+      const changed = Object.entries(row.deps ?? {}).filter(([k, s]) => stateOf(k) !== s).map(([k]) => k.slice(2));
+      if (changed.length) why.set(t, [...new Set(changed)].join(', '));
+    }
+  }
+  const read = new Set(Object.values(map.tests).flatMap(r => Object.keys(r.deps ?? {})).filter(k => k.startsWith('r:')).map(k => k.slice(2)));
+  const loose = codeFiles().filter(f => !UNRUN.test(f) && !read.has(f) && map.loose?.[f] !== stateOf(`r:${f}`));
+  if (loose.length) for (const t of tests) if (!why.has(t)) why.set(t, `${loose.join(', ')} (no test reads it)`);
+  const files = tests.filter(t => why.has(t));
+  const reasons = [...new Set(files.flatMap(t => why.get(t).split(', ')))].slice(0, 8);
+  return { files, why: files.length ? `changed: ${reasons.join(', ')}` : 'nothing changed that a test depends on', reasons: why };
+}
+
+const slowest = results => Object.entries(results).sort((a, b) => b[1].ms - a[1].ms).slice(0, 5).map(([t, r]) => `${t} ${Math.round(r.ms / 1000)} s`).join(', ');
+
+const map = readMap();
+const ms = Object.fromEntries(Object.entries(map?.tests ?? {}).map(([t, r]) => [t, r.ms]));
+const { files, why, reasons } = opts.all || opts.every ? { files: tests, why: 'every test file' } : select(map);
+console.log(`${files.length}/${tests.length} test files: ${why}`);
+if (opts.list) {
+  for (const f of files) console.log(`  ${f}${reasons ? `  (${reasons.get(f).slice(0, 120)})` : ''}`);
+} else if (files.length) {
+  const record = !opts.every;
+  const began = Date.now();
   const started = performance.now();
-  const results = await withRetry(tests, { coverage: true });
+  const results = await withRetry(files, { record, ms });
   const failed = report(results);
-  // A file edited during the run would be recorded at its new hash with what its old version loaded, so the map is
-  // written only when nothing changed under it.
-  const after = hashes();
-  const moved = Object.keys({ ...before, ...after }).filter(f => before[f] !== after[f]);
-  if (!moved.length) {
-    fs.mkdirSync(path.dirname(MAP), { recursive: true });
-    fs.writeFileSync(MAP, `${JSON.stringify({ hashes: after, tests: Object.fromEntries(Object.entries(results).map(([t, r]) => [t, { ms: r.ms, loaded: r.loaded, ...(r.ok ? {} : { always: true }) }])) })}\n`);
-  }
-  const mapNote = moved.length ? `; the map was kept, since ${moved.join(', ')} changed during the run` : failed.length ? '; map written, with the failed files set to run on every selection' : '; map written';
-  console.log(`\n${tests.length - failed.length}/${tests.length} test files passed in ${Math.round((performance.now() - started) / 1000)} s${failed.length ? `; failed: ${failed.map(([t]) => t).join(', ')}` : ''}${mapNote}`);
+  const note = record ? writeRows(results, began) : '';
+  console.log(`\n${files.length - failed.length}/${files.length} passed in ${Math.round((performance.now() - started) / 1000)} s${failed.length ? `; failed: ${failed.map(([t]) => t).join(', ')}` : ''}${note}`);
+  if (files.length > 10) console.log(`slowest: ${slowest(results)}`);
   process.exitCode = failed.length ? 1 : 0;
-} else {
-  const { files, why } = opts.every ? { files: tests, why: 'every test file' } : select();
-  console.log(`${files.length}/${tests.length} test files: ${why}`);
-  if (opts.list) {
-    for (const f of files) console.log(`  ${f}`);
-  } else if (files.length) {
-    const failed = report(await withRetry(files, { coverage: false }));
-    console.log(`\n${files.length - failed.length}/${files.length} passed${failed.length ? `; failed: ${failed.map(([t]) => t).join(', ')}` : ''}`);
-    process.exitCode = failed.length ? 1 : 0;
-  }
 }

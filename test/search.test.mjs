@@ -506,10 +506,12 @@ test('sizes round up to the next unit, --help wins over the other options, and a
   assert.ok(!search(v, '--note', 'glim/weird').stdout.includes('function'));
 });
 
-test('a commit that changes only the lookup agent runs the tests', () => {
+test('the hook runs the test selection on every commit, and gates only oxlint on the code paths', () => {
+  // The hook gates only oxlint on the paths it names; the test selection runs on every commit.
   const hook = fs.readFileSync(path.resolve(import.meta.dirname, '..', '.githooks', 'pre-commit'), 'utf8');
-  const [, pattern] = /grep -qE '([^']+)'/.exec(hook);
-  assert.match('agents/vault-lookup.md', new RegExp(pattern));
+  const gated = /if git diff[^\n]*grep -qE[\s\S]*?\nfi\b/.exec(hook)[0];
+  assert.doesNotMatch(gated, /affected\.mjs/);
+  assert.match(hook, /node test\/affected\.mjs/);
 });
 
 test('a blank filter or limit on the command line counts as not given, as it does in JSON', t => {
