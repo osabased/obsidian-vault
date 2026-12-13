@@ -1,12 +1,12 @@
 import { config, guarded, inVaultFolder, recordUse } from '../vault.mjs';
-import { alwaysIn, ruleLine, pageLine, fitContext, cmp, mentions, byFit, hasScopeTopics, lookupNudge } from '../rules.mjs';
+import { alwaysIn, ruleLine, pageLine, fitContext, hasScopeTopics, lookupNudge } from '../rules.mjs';
 import { touchSession, turnStarted, markAlways, markShown, markExcerpts, markPages, dueAlways, dueExcerpts, duePages, marked, markMany } from '../sessions.mjs';
 import { promptExcerpts, sectionMark } from '../excerpts.mjs';
 import { words } from '../search.mjs';
 import { sessionView } from '../reach.mjs';
 import { warmIndex } from '../index.mjs';
 import { markDenied } from '../offers.mjs';
-import { pointedPages } from '../pointers.mjs';
+import { pointedPages, mentioned } from '../pointers.mjs';
 
 // Session start marks the always rules it loads, so these are the ones written, reworded or settled since,
 // or the ones of a domain the session moved into, less any an earlier prompt's keywords brought. A section's keys are the rules its items show, and its mark marks
@@ -18,11 +18,6 @@ function late(sid, reach, rules) {
     mark: n => markAlways(sid, due.slice(0, n)),
   };
 }
-
-const mentioned = (entries, said) => entries
-  .map(([key, note]) => ({ key, note, score: new Set(note.keywords.filter(kw => mentions(kw, said)).map(kw => kw.toLowerCase())).size }))
-  .filter(h => h.score > 0)
-  .sort((a, b) => b.score - a.score || byFit(a.note, b.note) || cmp(a.key, b.key));
 
 function excerpts(sid, reach, rules, said) {
   const ranked = mentioned(Object.entries(rules).filter(([, r]) => reach.keyword(r)), said);
