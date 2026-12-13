@@ -5,8 +5,14 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { runInWorker } from './inproc.mjs';
 
 const TOOLS = path.resolve(import.meta.dirname, '..', 'tools');
+// v.run runs a tool in a worker thread of the test process, a fraction of a node process's cost, but spawns it under
+// VAULT_TEST_SPAWN=1 and where a worker would differ from a process: a deadline to kill it at, a preload of the test's
+// own, and index-watch.mjs, which takes its role from isMainThread.
+const spawnAll = () => process.env.VAULT_TEST_SPAWN === '1';
+const inWorker = (script, env, timeout) => !spawnAll() && timeout === undefined && !Object.hasOwn(env, 'NODE_OPTIONS') && !/(^|\/)index-watch\.mjs$/.test(script);
 const FAKE_TREE = 'f'.repeat(40);
 
 // A note sits in its domain's folder for its topic, so a fixture note written anywhere else is a mistake in the test,
@@ -22,7 +28,8 @@ export function misplacedAt(rel, text) {
 
 // Each vault's tools/ is hard links to one copy per test process, since copying the files for every vault was most of a
 // parallel suite's file work. v.write gives a vault its own file before writing over a linked one; any other write into a
-// vault's tools/ changes every vault's, and the check at exit fails the test file.
+// vault's tools/ changes every vault's, and the check at exit fails the test file. A finished vault's tools/ that still
+// holds just those links moves to the next vault: one rename in place of a link and a removal per file.
 let staged;
 function stagedTools() {
   if (staged) return staged;
@@ -33,22 +40,42 @@ function stagedTools() {
   const files = entries.filter(e => e.isFile()).map(rel);
   const stamp = () => files.map(f => { const s = fs.statSync(path.join(dir, f)); return `${f} ${s.size} ${s.mtimeMs}`; });
   const before = stamp();
+  const spare = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-tools-spare-'));
   process.on('exit', () => {
     const changed = stamp().filter((line, i) => line !== before[i]).map(line => line.split(' ')[0]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    for (const d of [dir, spare]) fs.rmSync(d, { recursive: true, force: true });
     if (!changed.length) return;
     process.stderr.write(`a test wrote into a vault's tools/ without v.write, changing every vault's ${changed.join(', ')}\n`);
     process.exitCode = 1;
   });
-  staged = { dir, dirs: entries.filter(e => e.isDirectory()).map(rel), files };
+  const dirs = entries.filter(e => e.isDirectory()).map(rel);
+  const ino = files.map(f => fs.statSync(path.join(dir, f), { bigint: true }).ino);
+  staged = { dir, dirs, files, ino, names: [...dirs, ...files].sort().join('\n'), spare, kept: [], moved: 0 };
   return staged;
 }
 
 function linkTools(to) {
-  const { dir, dirs, files } = stagedTools();
+  const { dir, dirs, files, kept } = stagedTools();
+  const ready = kept.pop();
+  if (ready) {
+    try { return fs.renameSync(ready, to); } catch { fs.rmSync(ready, { recursive: true, force: true }); }
+  }
   fs.mkdirSync(to);
   for (const d of dirs) fs.mkdirSync(path.join(to, d));
   for (const f of files) fs.linkSync(path.join(dir, f), path.join(to, f));
+}
+
+// Keeps a finished vault's tools/ for the next vault when it holds the links linkTools made and nothing else. test/reads.mjs
+// leaves out what this reads by its name, and only its own direct calls.
+function keepTools(from) {
+  const { files, ino, names, spare, kept } = staged;
+  try {
+    if (fs.readdirSync(from, { recursive: true }).sort().join('\n') !== names) return;
+    for (let i = 0; i < files.length; i++) if (fs.statSync(path.join(from, files[i]), { bigint: true }).ino !== ino[i]) return;
+    const to = path.join(spare, String(staged.moved++));
+    fs.renameSync(from, to);
+    kept.push(to);
+  } catch {}
 }
 
 // The tools find the vault from their own location, so each test runs tools/ inside a vault of its own.
@@ -69,7 +96,9 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
   };
   const project = newProject();
   t.after(() => {
-    for (const dir of folders) fs.rmSync(dir, { recursive: true, force: true });  });
+    keepTools(path.join(root, 'tools'));
+    for (const dir of folders) fs.rmSync(dir, { recursive: true, force: true });
+  });
   linkTools(path.join(root, 'tools'));
   const at = (...xs) => path.join(root, ...xs);
 
@@ -109,9 +138,11 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
     // The command a refusal prints for an agent to run, with the script from this vault's tools/.
     command: (script, ...args) => ['node', `"${at('tools', script).replace(/\\/g, '/')}"`, ...args.map(a => (/\s/.test(a) ? `"${a}"` : a))].join(' '),
     run(script, args = [], { input, env = {}, cwd = root, timeout } = {}) {
+      const text = input === undefined ? '' : typeof input === 'string' ? input : JSON.stringify(input);
+      if (inWorker(script, env, timeout)) return runInWorker(at('tools', ...script.split('/')), args, { input: text, env: cleanEnv(env), cwd });
       const r = spawnSync(process.execPath, [at('tools', ...script.split('/')), ...args], {
         cwd,
-        input: input === undefined ? '' : typeof input === 'string' ? input : JSON.stringify(input),
+        input: text,
         env: cleanEnv(env),
         encoding: 'utf8',
         timeout,
@@ -319,9 +350,10 @@ export function proposeAtOnce(v, rules, { timeout } = {}) {
 let calls = 0;
 export function recordedCall(v, sid, { tool = 'keep', offer = null, allow = true, input = {}, subagent = null } = {}) {
   const call = `toolu_fixture${String(++calls).padStart(8, '0')}`;
-  const lib = pathToFileURL(v.at('tools', 'lib', 'calls.mjs')).href;
-  const code = `const c = await import(${JSON.stringify(lib)}); const a = JSON.parse(process.argv[1]); c.recordCall(a); if (a.allow) c.allowCall(a.call);`;
-  execFileSync(process.execPath, ['--input-type=module', '-e', code, JSON.stringify({ call, session: sid, subagent, tool, offer, allow, input })], { env: cleanEnv() });
+  const args = [pathToFileURL(v.at('tools', 'lib', 'calls.mjs')).href, JSON.stringify({ call, session: sid, subagent, tool, offer, allow, input })];
+  const script = path.join(import.meta.dirname, 'record-call.mjs');
+  const r = spawnAll() ? spawnSync(process.execPath, [script, ...args], { env: cleanEnv(), encoding: 'utf8' }) : runInWorker(script, args, { env: cleanEnv(), cwd: process.cwd() });
+  if ((r.code ?? r.status) !== 0) throw new Error(`recording call ${call} failed: ${r.stderr}`);
   return call;
 }
 
