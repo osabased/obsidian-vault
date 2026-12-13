@@ -1,5 +1,5 @@
 import { config, guarded, inVaultFolder, recordUse } from '../vault.mjs';
-import { alwaysIn, ruleLine, pageLine, fitContext, cmp, mentions, byFit, hasScopeTopics, lookupNudge } from '../rules.mjs';
+import { alwaysIn, ruleLine, pageLine, fitContext, cmp, mentions, byFit, hasScopeTopics, lookupNudge, appliedFor } from '../rules.mjs';
 import { touchSession, turnStarted, markAlways, markShown, markExcerpts, markPages, dueAlways, dueExcerpts, duePages, marked, markMany } from '../sessions.mjs';
 import { promptExcerpts, sectionMark } from '../excerpts.mjs';
 import { words } from '../search.mjs';
@@ -48,12 +48,12 @@ function pointers(event, reach, pageNotes, said) {
 // The passages of the vault that best match a typed prompt, so the agent answers from them rather than spend a lookup
 // subagent and a second call of its own. The vault folder's sessions work on the vault itself, and a prompt of a word or
 // two matches on chance. Each section comes once a session; compaction clears the marks with the context they were in.
-async function passages(event, agent, notes, said) {
+async function passages(event, agent, notes, said, hidden) {
   const sid = event.session;
   const budget = config().delivery.promptExcerpts;
   if (!budget || event.typed === false || UPKEEP.test(said) || inVaultFolder(event.cwd) || words(said).length < 3) return null;
   await warmIndex();
-  const found = guarded('prompt excerpts', () => promptExcerpts(notes, said, { budget, seen: m => marked('excerpts', sid, m) }), []);
+  const found = guarded('prompt excerpts', () => promptExcerpts(notes, said, { budget, seen: m => marked('excerpts', sid, m), hidden }), []);
   if (!found.length) return null;
   const lookup = agent.capabilities?.lookupAgent;
   const instead = lookup ? ` They stand in for asking the \`${lookup}\` agent: answer from them where they cover the request, and ask it only for what they leave out.` : '';
@@ -87,8 +87,10 @@ export async function prompt(event, agent) {
   // A Deny at the prompt leaves the keep's record unallowed, which only a prompt agent's records mean.
   if (agent.consent === 'prompt') guarded('denied offers', () => markDenied(sid));
   const said = String(event.text ?? '');
-  const { reach, notes, rules, pages } = await sessionView(sid, event.cwd, agent);
-  const found = await passages(event, agent, notes, said);
+  // A page the session's model applies at work unprompted comes up only when the session looks for it.
+  const hidden = appliedFor(event.model);
+  const { reach, notes, rules, pages } = await sessionView(sid, event.cwd, agent, hidden);
+  const found = await passages(event, agent, notes, said, hidden);
   // Excerpts come from the best pages, so pointers to read them would only send the agent to what it holds.
   const sections = [late(sid, reach, rules), excerpts(sid, reach, rules, said), found ?? pointers(event, reach, pages, said)];
   // Page pointers or excerpts that fit take the nudge's place. Without them it goes as the tail, which always fits, after

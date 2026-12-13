@@ -6,7 +6,7 @@ import {
 import {
   clip, normTopic, topicNotes, loadNotes, liveRules, evidenceSessions, validDay, byKey, cmp, sharedFiles, resolver, linkedKeys, evidenceSources, isSourcePage, joinList,
   rankPair, sourceItem, fitIn, readDerived, isDocSet, folderNames, unverifiedNow, packageId, comparedKeys, isTopicPage, linksUnder, byTopic, noteKeys,
-  namesPackage, checkedWithOnly, hasRequires, pastVersions, filled,
+  namesPackage, checkedWithOnly, hasRequires, pastVersions, filled, knownNow, markBy,
 } from './lib/rules.mjs';
 import { lint, tally } from './lib/lint.mjs';
 import { lintRan, lintDone, lintSince, upkeepDone, errorsSinceLint, tidy, trackedSessions, sessionDomains, sessionName, sessionHits, callerEntry } from './lib/sessions.mjs';
@@ -382,7 +382,8 @@ const unused = once(() => {
   const topicPages = byTopic(notes().filter(isTopicPage));
   const createdOf = n => (validDay(n.data.created) ? n.data.created : Number.isFinite(n.saved) ? today(new Date(n.saved)) : '');
   return {
-    pages: notes().filter(n => n.type === 'page').flatMap(n => {
+    // Upkeep leaves a page the model knows be, and one it applies at work unprompted is sent to no session on that model.
+    pages: notes().filter(n => n.type === 'page' && !knownNow(n) && !markBy(n, 'applied')).flatMap(n => {
       const created = createdOf(n);
       if (!created || created > since || noteKeys(n).some(k => hit.has(k))) return [];
       let action;

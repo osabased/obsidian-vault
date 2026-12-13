@@ -152,8 +152,9 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
       return v.hook('session-start', { session_id: sid, transcript_path: transcript, cwd, hook_event_name: 'SessionStart', source });
     },
     propose: (sid, input, { raw = false } = {}) => v.run('propose.mjs', [sid], { input: raw ? input : withKind(input) }),
-    edit: (sid, tool, toolInput, { cwd = project, agent, timeout } = {}) => v.hook('edit', {
+    edit: (sid, tool, toolInput, { cwd = project, agent, timeout, transcript } = {}) => v.hook('edit', {
       session_id: sid, cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: toolInput, ...(agent ? { agent_id: agent } : {}),
+      ...(transcript ? { transcript_path: transcript } : {}),
     }, { timeout }),
     // A git checkout or a sync gives every note a fresh mtime without changing what it says. The commit is there because
     // the design settles a note by whether git reports it unchanged from HEAD. The user's git config stays out, since a
@@ -275,15 +276,15 @@ export function cleanEnv(extra) {
 let sessions = 0;
 export const sessionId = () => `a1b2c3d4-0000-4000-8000-${String(++sessions).padStart(12, '0')}`;
 
-export const editFile = (v, sid, rel, { tool = 'Edit', text = 'set x to 1', abs, cwd, agent, timeout } = {}) => v.edit(sid, tool, {
+export const editFile = (v, sid, rel, { tool = 'Edit', text = 'set x to 1', abs, cwd, agent, timeout, transcript } = {}) => v.edit(sid, tool, {
   file_path: abs ?? path.join(v.project, ...rel.split('/')), ...(tool === 'Write' ? { content: text } : { old_string: 'a', new_string: text }),
-}, { cwd, agent, timeout });
+}, { cwd, agent, timeout, transcript });
 export const editVault = (v, sid, rel, tool, input, cwd = v.root) => v.edit(sid, tool, { file_path: v.at(...rel.split('/')), ...input }, { cwd });
 // The notes a prompt delivered, or null for none. Every typed prompt in a domain session also ends with the lookup
 // nudge, which delivery.test.mjs checks through v.hook.
 const NUDGE = /(?:^|\n\n)Vault: if this request touches one of the vault's topics, [^\n]*$/;
-export function prompt(v, sid, text, { cwd = v.project } = {}) {
-  const out = v.hook('prompt', { session_id: sid, cwd, prompt: text, hook_event_name: 'UserPromptSubmit' });
+export function prompt(v, sid, text, { cwd = v.project, transcript } = {}) {
+  const out = v.hook('prompt', { session_id: sid, cwd, prompt: text, hook_event_name: 'UserPromptSubmit', ...(transcript ? { transcript_path: transcript } : {}) });
   const rest = out?.hookSpecificOutput?.additionalContext?.replace(NUDGE, '');
   if (rest === undefined) return out;
   return rest ? { ...out, hookSpecificOutput: { ...out.hookSpecificOutput, additionalContext: rest } } : null;

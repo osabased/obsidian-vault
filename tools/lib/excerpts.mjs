@@ -119,9 +119,9 @@ function pickSections(ranked, budget, perPage = Infinity, { lead = 0, leadShare 
   return [...chosen].sort((a, b) => a.rank - b.rank || a.line - b.line);
 }
 
-// The pages a prompt's excerpts may come from: those the session reads, less any delivery holds back. Rules come by their
-// own routes, whole.
-const eligible = notes => notes.filter(n => n.type === 'page' && !isRetired(n) && !undelivered(n));
+// The pages a prompt's excerpts may come from: those the session reads, less any delivery holds back and those hidden
+// leaves out. Rules come by their own routes, whole.
+const eligible = (notes, hidden = () => false) => notes.filter(n => n.type === 'page' && !isRetired(n) && !undelivered(n) && !hidden(n));
 
 // The index ranks without reading a note, where it serves, over the pages of the pool's domains, so a domain the session
 // doesn't read takes no candidate's place; its document frequencies count every such page, the pool's alone in memory,
@@ -188,11 +188,11 @@ export const sectionMark = s => `sec|${s.key}|${s.line}|${shortHash(s.text)}`;
 // The sections of the best `top` pages for a prompt that fit in budget characters of text, less those seen(mark) says the
 // session was shown, each with its note's title and label.
 export function promptExcerpts(notes, said, opts = {}) {
-  return excerptsOf(prepare(notes, opts.raw), said, opts);
+  return excerptsOf(prepare(notes, opts.raw, opts.hidden), said, opts);
 }
 // What excerpts read of a set of notes, made once for all of a lookup's questions.
-function prepare(notes, raw) {
-  const pool = eligible(notes);
+function prepare(notes, raw, hidden) {
+  const pool = eligible(notes, hidden);
   const { reaches, paths } = raw ? sourcesNamed(pool) : { reaches: () => false, paths: [] };
   return { pool, byKey: new Map(pool.map(n => [n.key, n])), reaches, paths, memo: new Map() };
 }

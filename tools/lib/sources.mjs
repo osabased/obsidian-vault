@@ -7,7 +7,7 @@ import { cachedFiles } from './cache.mjs';
 import { checkDeadline } from './deadline.mjs';
 import {
   isUrl, validDay, rawFile, diskRel, bundleOf, bundleAbove, folderNames, isDocSet, manifestNames, filled, parsedFile, parsedHead, normUrl, evidenceSources, footnotes, locate, linkedKeys,
-  isSourcePage, undelivered, resolver, cmp, isMap, joinList, clip, isRetired, sourceItem,
+  isSourcePage, undelivered, resolver, cmp, isMap, joinList, clip, isRetired, sourceItem, knownNow,
 } from './rules.mjs';
 
 export const KINDS = ['pdf', 'video', 'audio', 'image', 'catalog', 'web'];
@@ -465,6 +465,8 @@ export function derive(notes, old = {}, chains = sourceChains()) {
     if (isRetired(n) || undelivered(n)) continue;
     const { ids, latest } = cites(n);
     for (const id of ids) (domains[n.domain] ??= new Set()).add(id);
+    // Upkeep leaves a page the model knows be, so its newer copies go unlisted; its sources still count for its domain.
+    if (knownNow(n)) continue;
     const changed = [...latest].flatMap(([id, i]) => {
       const newer = newerCopies(chains, id, i);
       return newer.length ? [{ id, day: chains.files.get(newer[0]).data.fetched }] : [];

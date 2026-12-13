@@ -5,7 +5,7 @@ import { journal, undoneAsLeft } from '../changes.mjs';
 import { shortName } from '../agents.mjs';
 import { routesOf, routesFor } from '../reach.mjs';
 import {
-  keyOf, loadNotes, loadNotesAsync, settledNotes, liveRules, livePages, deliverable, deliveryFor, byFit, ruleLine, rulePointer, pageLine, fitContext, cmp, clip, QUOTED, isMap, wroteByUser, isOpen,
+  keyOf, loadNotes, loadNotesAsync, settledNotes, liveRules, livePages, appliedFor, deliverable, deliveryFor, byFit, ruleLine, rulePointer, pageLine, fitContext, cmp, clip, QUOTED, isMap, wroteByUser, isOpen,
 } from '../rules.mjs';
 import { usersOwn, userNoteGuard, ruleChange, changeOf, frontmatter, pageProblem, PAGE_KEEPS, pageKept } from '../note-guards.mjs';
 import { matchTarget, targetNames, specificity, bySpecificity } from '../glob.mjs';
@@ -376,8 +376,8 @@ export async function preTool(event) {
   const matched = deliverable(matching(liveRules(notes)), ctx);
   const hits = dueRules(event, matched, text);
   // A page is told of once per session wherever it comes up, and is gated on each file as a rule is, so a page the
-  // budget left out of a refusal doesn't refuse the retry.
-  const pages = duePages(event, deliverable(matching(livePages(notes), true), ctx).filter(m => fires(m.note, text))
+  // budget left out of a refusal doesn't refuse the retry. A page the session's model applies at work unprompted isn't.
+  const pages = duePages(event, deliverable(matching(livePages(notes, appliedFor(event.model)), true), ctx).filter(m => fires(m.note, text))
     .sort((a, b) => bySpecificity(a.spec, b.spec) || byFit(a.note, b.note) || cmp(a.key, b.key)), Infinity)
     .map(m => ({ ...m, id: agentKey(event, `page|${keyHash(m.key, m.note.hash)}|${m.place}`) }))
     .filter(m => !marked('gate', event.session, m.id));

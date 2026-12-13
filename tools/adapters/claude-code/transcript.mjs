@@ -38,6 +38,39 @@ export function transcriptCheck(file) {
   return { ok: !missing.length, missing, records: rows.length };
 }
 
+// How much of a transcript's end sessionModel reads. A transcript runs to megabytes, and the most between two assistant
+// entries in this machine's was 808 KB (2026-12-13).
+const TAIL = 2 * 1024 * 1024;
+
+// The model a session's turns run on: the newest assistant entry's in its transcript, or in a subagent's own transcript
+// beside it, so a subagent is never taken for its parent. Null when there is none yet, as at a session's first prompt,
+// whose hook runs before anything names the model.
+export function sessionModel(transcript, agent) {
+  if (typeof transcript !== 'string' || !transcript) return null;
+  const file = agent ? path.join(transcript.replace(/\.jsonl$/i, ''), 'subagents', `agent-${agent}.jsonl`) : transcript;
+  let text;
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      const buf = Buffer.alloc(Math.min(size, TAIL));
+      fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+      text = buf.toString('utf8');
+    } finally { fs.closeSync(fd); }
+  } catch { return null; }
+  const lines = text.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"model')) continue;
+    let r;
+    try { r = JSON.parse(lines[i]); } catch { continue; }
+    const id = r?.type === 'assistant' && !r.isSidechain ? r.message?.model
+      : r?.type === 'attachment' && r.attachment?.type === 'model' ? r.attachment.identity?.modelId : null;
+    // Claude Code writes its own notices as assistant entries of the model <synthetic>.
+    if (typeof id === 'string' && id && id !== '<synthetic>') return id;
+  }
+  return null;
+}
+
 // The newest session file under ~/.claude/projects/<project>/, or null. A subagent's file sits a folder deeper.
 export function newestTranscript(home) {
   const dir = path.join(home, '.claude', 'projects');
