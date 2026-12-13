@@ -551,6 +551,21 @@ test('with the index built, search ranks as it does in memory, and sees a note t
   assert.ok(ranked(v.run('search.mjs', ['grid'], ON)).includes('glim/grid-gaps'));
 });
 
+test("--raw finds a page's readable copy when a baseline copy of it names it as replaced, and the baseline stays out as its twin", t => {
+  const v = makeVault(t);
+  const head = (...more) => ['---', 'url: https://example.com/n', 'fetched: 2026-12-06', ...more, '---', ''];
+  v.write('raw/refs/notes-739.md', [...head(), '- Live: The first tool would be dropped on the client.'].join('\n'));
+  v.write('raw/refs/notes-739.2c24cadf.md', [...head("replaces: 'raw/refs/notes-739.md'", 'baseline: true'), 'The first tool would be dropped on the client, in the raw page.'].join('\n'));
+  v.write('raw/refs/notes-739.4d5e6f70.md', [...head("replaces: 'raw/refs/notes-739.2c24cadf.md'"), 'A later change adds a zebra.'].join('\n'));
+  const memory = search(v, 'tool dropped client', '--raw');
+  assert.deepEqual(ranked(memory), ['raw/refs/notes-739.md']);
+  assert.deepEqual(ranked(search(v, 'zebra', '--raw')), ['raw/refs/notes-739.4d5e6f70.md']);
+  const built = v.run('index-watch.mjs', ['--build'], ON);
+  assert.equal(built.code, 0, built.stderr);
+  assert.equal(v.run('search.mjs', ['tool dropped client', '--raw'], ON).stdout, memory.stdout);
+  assert.deepEqual(ranked(v.run('search.mjs', ['zebra', '--raw'], ON)), ['raw/refs/notes-739.4d5e6f70.md']);
+});
+
 test('with the index built, a search of raw/refs/ ranks as it does in memory, and leaves out a copy a newer one replaces', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/fade-easing.md', page({ kind: 'concept', summary: "'How fades ease.'" }));
