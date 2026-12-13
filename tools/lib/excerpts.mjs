@@ -270,10 +270,8 @@ export function questionsIn(text) {
 // page excerpts held the same 81 and 13 (2026-12-09).
 // The pages after the best take at most restShare of the share, so the half a short best page leaves goes unspent rather
 // than to pages that rank low, but never less than restFloor of the budget, since in a lookup of many questions a share's
-// 0.3 is shorter than many sections. On the 53 lookups of fresh-a's search split (2026-12-13), sections of pages ranked
-// below the third were 39% of the passages' text and 4% of the answer pages' text; with this cap the passages lost 25% of
-// their text and held 86 of the 87 exact-match answer-key items they held before, and the same lookups asked three at a
-// time as one call held 77 of 77, where without the floor they held 70. Empty when no question finds any.
+// 0.3 is shorter than many sections (`reference/delivery.md` has the replay that set both). Empty when no question finds
+// any.
 export function lookupExcerpts(notes, text, { budget = 24000, most = 8, top = 40, perPage = 2, lead = 1, leadShare = 0.5, restShare = 0.3, restFloor = 0.1, raw = true, rawShare = 0.35 } = {}) {
   const prepared = prepare(notes, raw);
   if (!prepared.pool.length) return [];
