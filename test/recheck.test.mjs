@@ -54,7 +54,7 @@ const MODEL = 'claude-opus-5-5';
 
 function rig(t, extraEnv = {}) {
   const v = makeVault(t);
-  for (const f of ['run.mjs', 'turn.mjs', 'grading.md', 'recheck.mjs']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
+  for (const f of ['run.mjs', 'turn.mjs', 'call.mjs', 'grading.md', 'recheck.mjs']) v.write(`bench/${f}`, fs.readFileSync(path.join(import.meta.dirname, '..', 'bench', f), 'utf8'));
   for (const slug of ['zq-known-a', 'zq-known-b', 'zq-plain', 'zq-bare']) v.write(`wiki/glim/code/${slug}.md`, page({ kind: 'concept', keywords: [slug], body: long }));
   v.write('wiki/glim/code/zq-short.md', page({ kind: 'concept', body: ['Short.'] }));
   const fake = path.join(v.root, 'fake-claude.mjs');

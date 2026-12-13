@@ -4,21 +4,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { readTurn } from './turn.mjs';
+import { isolate, claude as call, Purse } from './call.mjs';
 import { SPLITS, splitFile, setVersion, privateDir } from '../tools/lib/bench.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
 // The name claude gives the plugin loaded with --plugin-dir.
 const INLINE = 'obsidian-vault@inline';
-// --setting-sources leaves the user's ~/.claude/CLAUDE.md loaded (a probe without the excludes quoted its first heading,
-// 2026-12-09), so it is excluded by path, and auto memory is off; both through --settings, which every arm then shares.
-const isolate = (extra = {}) => ['--setting-sources', 'project,local', '--disable-slash-commands', '--settings', JSON.stringify({
-  claudeMdExcludes: [path.join(os.homedir(), '.claude', 'CLAUDE.md').replaceAll('\\', '/')], autoMemoryEnabled: false, ...extra,
-})];
 // Every arm is asked for the answer alone, so none says where it came from: graders mustn't tell the arms apart. A set's
 // meta.suffix replaces it, as build tasks need a longer budget; it should ask the same.
 const SUFFIX = 'Answer in under ~200 words or a short snippet. Give only the answer itself, not where it came from or how you found it.';
@@ -42,7 +37,8 @@ lifts prints the paired bound of on less raw, raw less off and on less off from 
 with --aa it splits that arm's runs in three and prints the bound of the first third less the second, the noise floor.
 answer writes to --dir, or bench/runs/<set name>. An answer or grade there counts only for the model and prompt it was
 given for, so a changed task or another --model asks again. score's --dir finishes a run folder an earlier score left
-part done, answering only what it lacks. Each call's cost goes to spend.jsonl in its run folder as it ends.
+part done, answering only what it lacks. Each call's cap goes to spend.jsonl in its run folder as it starts and its cost
+as it ends; a call killed, or ending with no cost, is charged its cap or what its stream shows, whichever is more.
 A call that cost nothing and used no tokens, as at an account's usage limit, saves nothing and stops the stage; answer
 and grade then exit 3.
 A set whose meta.callBudget caps one call is held under --budget: a call starts only while what was spent, plus the cap
@@ -91,84 +87,26 @@ function loadSet(file) {
   if (typeof suffix !== 'string' || !suffix.trim()) die(`${file}: meta.suffix is the line added to every prompt, a string`);
   const positive = (v, d) => (Number(v) > 0 ? Number(v) : d);
   const callBudget = positive(raw.meta?.callBudget, 0);
-  // meta.callBudget is the most one call may cost. claude checks --max-budget-usd only between requests, and one request
-  // once ran to 62,152 output tokens, so a call is bounded three ways: half the cap as --max-budget-usd, an output limit
-  // on each request (which must keep a request under the other half), and a kill timer, a killed call charged the cap.
-  const bound = callBudget ? { cap: callBudget, outputTokens: positive(raw.meta?.maxOutputTokens, 4000), seconds: positive(raw.meta?.callSeconds, 300) } : null;
+  // meta.callBudget is the most one call may cost, reserved from --budget before the call starts; bound() in call.mjs
+  // says how it is split. meta.maxOutputTokens sets the output limit itself, which must keep a request under half the cap.
+  const bound = callBudget ? { reserve: callBudget, outputTokens: positive(raw.meta?.maxOutputTokens, 4000), seconds: positive(raw.meta?.callSeconds, 300) } : null;
   return { name: raw.meta?.name ?? path.basename(file, '.json'), file, suffix, bare: raw.meta?.bare === true, bound, tasks: Array.isArray(raw) ? raw : raw.tasks };
 }
-// spent is what the calls that ended cost; reserved, the caps of the capped calls still running.
-let spent = 0;
-let reserved = 0;
+const purse = new Purse(budget);
 class OverBudget extends Error {}
-// A call that cost nothing and used no tokens ran no model: at an account's usage limit claude -p still reports success,
-// with the limit notice as its reply (2026-12-13), which saved as an answer would be reused on every rerun.
+// A call that cost nothing and used no tokens ran no model, as at an account's usage limit.
 class NoModel extends Error {}
 let noModel = null;
 const keyOf = (...parts) => crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16);
 
-// Windows leaves a killed process's children running, and claude's are the ones that spend.
-function killTree(child) {
-  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
-  else child.kill('SIGKILL');
-}
-
-// One `claude -p` call in a fresh folder; resolves to the reply, seconds, tokens and cost. VAULT_BENCH_CLAUDE names a
-// node script that stands in for claude, which the tests use so they spend nothing. With a bound, the call is refused
-// with OverBudget when its cap doesn't fit, and its cost is appended to ledger as it ends.
-function claude(prompt, { args, marker, env, bound, ledger, what }) {
-  const cap = bound?.cap ?? 0;
-  if (bound && spent + reserved + cap > budget) return Promise.reject(new OverBudget());
-  reserved += cap;
-  const call = crypto.randomUUID();
-  const record = row => ledger && fs.appendFileSync(ledger, `${JSON.stringify({ call, what, ...row })}\n`);
-  record({ reserve: cap });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-bench-'));
-  if (marker) fs.writeFileSync(path.join(dir, marker), marker.endsWith('.json') ? '{}' : '');
-  const argv = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, ...args];
-  const fake = process.env.VAULT_BENCH_CLAUDE;
-  // Wall time: a background lookup's reply starts a second turn, and the last result's duration_ms is that turn's alone.
-  const began = Date.now();
-  return new Promise((resolve, reject) => {
-    const limit = bound ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(bound.outputTokens) } : {};
-    const child = spawn(fake ? process.execPath : 'claude', fake ? [fake, ...argv] : argv, { cwd: dir, env: { ...process.env, ...env, ...limit }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-    let out = '', err = '';
-    let killed = false;
-    const timer = bound && setTimeout(() => { killed = true; killTree(child); }, bound.seconds * 1000);
-    // Decoded as a stream, so a character split across two chunks stays whole.
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', d => { out += d; });
-    child.stderr.on('data', d => { err += d; });
-    let settled = false;
-    const end = cost => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reserved -= cap;
-      spent += cost;
-      record({ cost });
-    };
-    child.on('error', e => { end(cap); reject(e); });
-    // A claude that exits before it reads the prompt breaks the pipe; its close event still reports the call.
-    child.stdin.on('error', () => {});
-    child.on('close', code => {
-      // A process claude left running can still hold the folder, which then stays in the temp folder.
-      try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
-      const r = readTurn(out);
-      // A call that ends in an error is billed too, and one that ends with no result or is killed may have spent up to its cap.
-      end(Math.max(r?.total_cost_usd ?? 0, killed || !r ? cap : 0));
-      if (killed) return reject(new Error(`claude ran past ${bound.seconds}s and was killed`));
-      if (!r) return reject(new Error(`claude exited ${code}: ${(err || out).slice(-300)}`));
-      if (r.is_error || (r.subtype && r.subtype !== 'success')) {
-        const why = Array.isArray(r.errors) && r.errors.length ? r.errors.join('; ') : String(r.result ?? '');
-        return reject(new Error(`claude reported an error (${r.subtype ?? 'no subtype'}): ${why.slice(0, 300)}`));
-      }
-      if (!(r.total_cost_usd > 0) && !r.tokens) return reject(new NoModel(`claude ran no model, likely a usage limit, and replied: ${String(r.text).trim().slice(0, 200)}`));
-      resolve({ text: r.text, seconds: (Date.now() - began) / 1000, tokens: r.tokens, cost: r.total_cost_usd ?? 0, stream: out });
-    });
-    child.stdin.end(prompt);
-  });
+// One call through call.mjs, charged to this run's budget; resolves to the reply, seconds, tokens and cost, and rejects
+// with OverBudget when its cap doesn't fit and with NoModel when no model ran.
+async function claude(prompt, { args, marker, env, bound, ledger, what }) {
+  const r = await call(prompt, { model, args, bound, purse, ledger, what, env, files: marker ? { [marker]: marker.endsWith('.json') ? '{}' : '' } : {} });
+  if (r.status === 'over') throw new OverBudget();
+  if (r.status === 'refused') throw new NoModel(r.why);
+  if (r.status === 'error') throw new Error(r.why);
+  return { text: r.text, seconds: r.seconds, tokens: r.turn.tokens ?? 0, cost: r.cost, stream: r.stream };
 }
 
 // Runs the jobs a few at a time and stops starting new ones once the budget is spent, or a call's cap no longer fits in
@@ -176,7 +114,7 @@ function claude(prompt, { args, marker, env, bound, ledger, what }) {
 async function pool(jobs) {
   let next = 0, failed = 0, held = 0;
   await Promise.all(Array.from({ length: jobsWide }, async () => {
-    while (next < jobs.length && spent < budget && !noModel) {
+    while (next < jobs.length && purse.total < budget && !noModel) {
       const job = jobs[next++];
       try { await job(); } catch (e) {
         if (e instanceof OverBudget) { held++; return; }
@@ -188,7 +126,7 @@ async function pool(jobs) {
   }));
   const skipped = jobs.length - next + held;
   if (noModel) say(`stopped, nothing saved for that call: ${noModel}`);
-  say(`spent $${spent.toFixed(2)}${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} not started (budget)` : ''}`);
+  say(`spent $${purse.spent.toFixed(2)}${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} not started (budget)` : ''}`);
   if (noModel) return `stopped: ${noModel}`;
   return failed || skipped ? `${failed} calls failed and ${skipped} weren't started for the budget, of ${jobs.length}` : null;
 }
@@ -232,7 +170,7 @@ function answerJobs(set, dir, arm, { vault, sources, env = {} } = {}) {
     raw: () => [...isolate(), '--add-dir', sources, '--append-system-prompt', sourcesNote(sources), '--allowedTools', 'Read', 'Grep', 'Glob'],
     // A bare set's answers come from the model alone: with tools and the user's connectors it greps the home folder for
     // the page a question is about, and a recheck of what the model knows then reads the answer from the vault.
-    off: () => [...isolate(), ...(set.bare ? [...BARE, ...(set.bound ? ['--max-budget-usd', String(set.bound.cap / 2)] : [])] : [])],
+    off: () => [...isolate(), ...(set.bare ? BARE : [])],
   };
   if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are ${ARMS.join(', ')}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -419,7 +357,7 @@ function gradeJobs(dir, set) {
   const blind = readJson(path.join(dir, 'blind.json'), null);
   if (!blind) die(`no blind.json; run node tools/bench.mjs blind ${set.name} first`);
   const rules = fs.readFileSync(path.join(HERE, 'grading.md'), 'utf8');
-  const args = [...isolate(), ...BARE, ...(set.bound ? ['--max-budget-usd', String(set.bound.cap / 2)] : [])];
+  const args = [...isolate(), ...BARE];
   // A grade row holds the key of what it graded, so a row for other answers or rules than blind.json's now is dropped
   // and graded again. A row with no key was written before rows were keyed, and counts.
   const keys = new Map(blind.map(t => [t.id, keyOf(model, gradePrompt(rules, t))]));
@@ -552,7 +490,7 @@ async function score() {
   const graded = await pool(gradeJobs(dir, set));
   if (graded) return console.log(JSON.stringify({ valid: false, reason: `grading: ${graded}` }));
   const line = JSON.parse(lastLine(node(path.join(ROOT, 'tools', 'bench.mjs'), ['score', set.file, '--level', 'answer', '--runs', dir])));
-  if (line.valid) Object.assign(line.metrics, { baseline: baseline ? 1 : 0, off_cached: offCached ? 1 : 0, spent: Math.round(spent * 100) / 100 });
+  if (line.valid) Object.assign(line.metrics, { baseline: baseline ? 1 : 0, off_cached: offCached ? 1 : 0, spent: Math.round(purse.spent * 100) / 100 });
   console.log(JSON.stringify(line));
 }
 
