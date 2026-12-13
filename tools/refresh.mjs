@@ -188,11 +188,6 @@ function onlySiteWideChanges(pages) {
   };
 }
 
-function sameText(url, a, b, html, sameOnSite) {
-  if (html) return sameOnSite(url);
-  return !isHtml(a) && !isHtml(b) && maskTimes(a) === maskTimes(b);
-}
-
 // Where the runs of a diff sit on one side of it, as [start, end) spans of that side's blocks, mine being the op that
 // takes a block from it. A run with none of that side's blocks is an empty span at the point it sits.
 function spansIn(ops, mine) {
@@ -222,28 +217,13 @@ function onlyRefetchNoise(saved, first, second) {
   const [before, a, b] = [saved, first, second].map(pageBlocks);
   const changes = lineOps(before, a, MAX_EDITS), noise = lineOps(a, b, MAX_EDITS);
   if (!changes || !noise) return false;
-  const spans = [...spansIn(changes, '+').map(([s, e]) => ({ s, e, noise: false })), ...spansIn(noise, '-').map(([s, e]) => ({ s, e, noise: true }))]
-    .sort((x, y) => x.s - y.s || x.e - y.e);
-  let group = null;
-  for (const span of spans) {
-    if (group && span.s <= group.e + SLACK) {
-      group.e = Math.max(group.e, span.e);
-      group.noise ||= span.noise;
-      continue;
-    }
-    if (group && !group.noise) return false;
-    group = { ...span };
-  }
-  return !group || group.noise;
+  const noisy = spansIn(noise, '-');
+  return spansIn(changes, '+').every(([s, e]) => noisy.some(([ns, ne]) => s <= ne + SLACK && ns <= e + SLACK));
 }
 
 async function readsSameAgain(url, saved, first) {
-  let again;
-  try { again = await fetchText(url, {}); } catch (e) {
-    if (e instanceof Failed) return false;
-    throw e;
-  }
-  return onlyRefetchNoise(saved, first, again.text);
+  const again = await fetchText(url, {}).catch(e => (e instanceof Failed ? null : Promise.reject(e)));
+  return !!again && onlyRefetchNoise(saved, first, again.text);
 }
 
 const linksIn = (text, base) => new Set([...text.matchAll(/\]\(\s*<?([^)\s>]+)|(?<![(<\w])(https?:\/\/[^\s)>\]]+)/g)].flatMap(m => {
@@ -266,31 +246,31 @@ function copyName(prev, hash, ext) {
   }
 }
 
-async function fetchUrl(chain, was, { data }) {
+async function fetchUrl(chain, was, { data, body }) {
   const latest = chain.at(-1);
   // A stored etag belongs to the copy that was latest when it came, so a copy saved since then sends its own.
   const stored = was?.chain?.at(-1) === latest && (was.etag || was.lastModified);
   const sent = stored ? { etag: was.etag, lastModified: was.lastModified } : { etag: data.etag, lastModified: data.last_modified };
   const got = await fetchText(data.url, { etag: typeof sent.etag === 'string' ? sent.etag : null, lastModified: typeof sent.lastModified === 'string' ? sent.lastModified : null });
-  return { got, sent };
+  return { got, sent, html: got.text !== undefined && readAsHtml(body, got) };
 }
 
-async function checkUrl(id, chain, chains, { got, sent }, { data, body }, sameOnSite) {
+async function checkUrl(id, chain, chains, { got, sent, html }, { data, body }, sameOnSite) {
   const latest = chain.at(-1);
   if (got.status === 304) return { result: 'unchanged', note: ' (304)', etag: sent.etag ?? null, lastModified: sent.lastModified ?? null };
   const hash = sha256(got.text);
   const headers = { etag: got.etag, lastModified: got.lastModified };
   if (data.sha256 && hash === data.sha256) return { result: 'unchanged', ...headers };
   const manifest = chains.files.get(latest).manifest;
-  const html = readAsHtml(body, got);
-  if (data.sha256 && !manifest && (sameText(data.url, body, got.text, html, sameOnSite) || (html && await readsSameAgain(data.url, body, got.text)))) {
-    return { result: 'unchanged', note: ' (same text)', ...headers };
-  }
+  const compared = data.sha256 && !manifest;
+  const sameText = () => (html ? sameOnSite(data.url) : !isHtml(body) && !isHtml(got.text) && maskTimes(body) === maskTimes(got.text));
+  if (compared && sameText()) return { result: 'unchanged', note: ' (same text)', ...headers };
   // A sign-in or challenge page served in place of the page would replace the source with itself.
   const [had, has] = [wordCount(body, html), wordCount(got.text, html)];
   if (!manifest && had >= 200 && has * 4 < had) {
     throw new Failed(`the page served has ${plural(has, 'word')} where the saved copy has ${had}; it may be a sign-in or challenge page, so open it in a browser`);
   }
+  if (compared && html && await readsSameAgain(data.url, body, got.text)) return { result: 'unchanged', note: ' (same text)', ...headers };
   const result = data.sha256 ? 'changed' : 'baseline';
   const ext = manifest ? path.posix.extname(latest) : '.md';
   const copy = {
@@ -397,12 +377,12 @@ async function main() {
   const urls = ids.filter(id => !isGit(id));
   const fetched = await inPool(urls, 8, id => guarded(() => fetchUrl(chains.chains.get(id), before.sources?.[id], copies.get(id))));
   const sameOnSite = onlySiteWideChanges(urls.flatMap((id, i) => fetched[i].got?.text
-    ? [{ url: copies.get(id).data.url, before: copies.get(id).body, after: fetched[i].got.text, html: readAsHtml(copies.get(id).body, fetched[i].got) }]
+    ? [{ url: copies.get(id).data.url, before: copies.get(id).body, after: fetched[i].got.text, html: fetched[i].html }]
     : []));
-  for (const [i, id] of urls.entries()) {
-    results.set(id, fetched[i].result === 'failed' ? fetched[i]
-      : await guarded(() => checkUrl(id, chains.chains.get(id), chains, fetched[i], copies.get(id), sameOnSite)));
-  }
+  // A check may fetch its page a second time, so they run a few at a time too.
+  const checked = await inPool([...urls.keys()], 8, i => (fetched[i].result === 'failed' ? fetched[i]
+    : guarded(() => checkUrl(urls[i], chains.chains.get(urls[i]), chains, fetched[i], copies.get(urls[i]), sameOnSite))));
+  for (const [i, id] of urls.entries()) results.set(id, checked[i]);
 
   const day = today();
   // The copies are written under build.lock, where their names are taken, and before build reads raw/refs/ for the chains.
