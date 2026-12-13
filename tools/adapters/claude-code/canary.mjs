@@ -22,7 +22,7 @@ function argv(entry, run) {
   const settings = JSON.stringify({ pluginConfigs: { [PLUGIN]: { options: { vault: toPosix(ROOT) } } }, autoMemoryEnabled: false });
   return [program, [
     ...lead, '-p', prompt(entry), '--model', entry.model, '--max-budget-usd', String(run.runUsd),
-    '--output-format', 'stream-json', '--verbose', '--include-hook-events', '--permission-mode', 'dontAsk', '--allowedTools', 'Agent',
+    '--output-format', 'stream-json', '--verbose', '--include-hook-events', '--permission-mode', 'dontAsk', '--tools', 'Agent', '--allowedTools', 'Agent', '--strict-mcp-config',
     '--no-session-persistence', '--setting-sources', 'project,local', '--disable-slash-commands', '--settings', settings, '--plugin-dir', ROOT,
   ]];
 }
@@ -38,7 +38,7 @@ export function grade({ out, code, err = '', timedOut = false, entry, seconds = 
   const result = events.findLast(e => e.type === 'result');
   const init = events.find(e => e.type === 'system' && e.subtype === 'init');
   const usd = Number(result?.total_cost_usd) || 0;
-  const unsure = why => ({ status: 'inconclusive', usd, seconds, problems: [why] });
+  const unsure = why => ({ status: 'inconclusive', usd, seconds, problems: [why], stream: out });
   if (timedOut) return unsure(`the run was still going after ${options().timeoutSeconds} s`);
   if (!result) return unsure(`claude exited ${code} with no result: ${(err || out).slice(-200).replace(/\s+/g, ' ')}`);
   if (!init || !events.some(e => e.type === 'assistant')) return unsure(`the session never reached the model: ${String(result.result ?? err).slice(0, 200)}`);
@@ -53,9 +53,12 @@ export function grade({ out, code, err = '', timedOut = false, entry, seconds = 
   if (!started.length) problems.push('the session-start hook gave the session no context');
   else if (!started.some(e => contextOf(e).includes(toPosix(ROOT)))) problems.push(`the session-start context doesn't name this vault (${toPosix(ROOT)})`);
   if (!answers('UserPromptSubmit', e => String(contextOf(e) ?? '').includes(entry.page)).length) problems.push(`the prompt hook gave no pointer to ${entry.page}`);
-  const replies = events.filter(e => e.type === 'user').map(e => textOf(e.message?.content)).concat(textOf(result.result));
-  if (!replies.some(t => t.includes(entry.page))) problems.push(`the lookup's answer didn't name ${entry.page}`);
-  return { status: problems.length ? 'failed' : 'passed', usd, seconds, problems };
+  // The model's own reply doesn't count: the prompt's pointer has put the key in its context already.
+  const asked = events.some(e => e.type === 'assistant' && e.message?.content?.some?.(b => b?.type === 'tool_use' && ['Agent', 'Task'].includes(b.name)));
+  const replies = events.filter(e => e.type === 'user').map(e => textOf(e.message?.content));
+  if (!asked) problems.push('the session never asked the lookup agent');
+  else if (!replies.some(t => t.includes(entry.page))) problems.push(`the lookup's answer didn't name ${entry.page}`);
+  return { status: problems.length ? 'failed' : 'passed', usd, seconds, problems, stream: out };
 }
 
 async function run(key) {

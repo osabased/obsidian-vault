@@ -17,7 +17,8 @@ if (s.silent) process.exit(s.exit ?? 1);
 hook('SessionStart', s.start ?? null, s.startExit);
 hook('UserPromptSubmit', s.prompt ?? null);
 out({ type: 'system', subtype: 'init', claude_code_version: s.version, model: s.model });
-out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Agent', input: {} }] } });
+if (!s.noAsk) out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Agent', input: {} }] } });
+else out({ type: 'assistant', message: { content: [{ type: 'text', text: 'hi' }] } });
 out({ type: 'user', message: { content: [{ type: 'tool_result', content: s.answer ?? '' }] } });
 out({ type: 'result', subtype: s.subtype ?? 'success', is_error: false, total_cost_usd: s.usd ?? 0.1, result: s.reply ?? '' });
 `;
@@ -104,6 +105,7 @@ const FAILS = [
   ['names another vault', { start: 'Vault: C:/elsewhere' }, /doesn't name this vault/],
   ['gave no page pointer', { prompt: null }, /prompt hook gave no pointer to glim\/zorp/],
   ['let the lookup answer without the page', { answer: 'nothing found' }, /lookup's answer didn't name glim\/zorp/],
+  ['answered with the page in its reply and no lookup', { noAsk: true, answer: '', reply: 'glim/zorp' }, /session never asked the lookup agent/],
   ['exited with an error', { startExit: 1, stderr: 'boom' }, /SessionStart hook exited 1: boom/],
 ];
 for (const [what, scenario, problem] of FAILS) {
@@ -122,7 +124,7 @@ for (const [what, scenario, problem] of FAILS) {
   });
 }
 
-test('a run that never reached the model, ran out of budget or used another version is inconclusive and tells no one', async t => {
+test('a run that never reached the model, ran out of budget or used another version is inconclusive and never reported as a failure', async t => {
   for (const scenario of [{ silent: true, exit: 1 }, { subtype: 'error_max_budget_usd' }, { version: '1.0.0' }]) {
     const c = setUp(t, { scenario: { ...scenario, version: scenario.version ?? '9.1.0' } });
     c.stop('9.1.0');
@@ -140,7 +142,8 @@ test('a run that is passing records its cost and time', async t => {
   assert.equal(run.status, 'passed', JSON.stringify(run));
   assert.equal(run.usd, 0.07);
   assert.deepEqual(run.problems, []);
-  assert.match(c.runs()[0].args.join(' '), /--max-budget-usd 0\.4 .*--output-format stream-json/);
+  assert.match(c.runs()[0].args.join(' '), /--max-budget-usd 0\.4 .*--output-format stream-json.*--tools Agent .*--strict-mcp-config/);
+  assert.match(c.v.read('.state/canary-last.jsonl'), /"type":"result"/);
 });
 
 test('a pair with no verdict is tried once more, and then left', async t => {
@@ -163,4 +166,14 @@ test('a session is read once for each model it runs on', async t => {
   assert.equal(c.state().length, 1, 'the later turns of a session don\'t read its transcript again');
   c.stop('9.5.0', 'claude-test-2', { sid });
   assert.equal((await c.settled()).length, 2);
+});
+
+test('a run that hit its budget is not repeated, and the next session start says it checked nothing', async t => {
+  const c = setUp(t, { scenario: { subtype: 'error_max_budget_usd', usd: 0.4 } });
+  c.stop('9.1.0');
+  await c.settled();
+  c.stop('9.1.0');
+  assert.equal(c.state().length, 1);
+  assert.match(c.begin().hookSpecificOutput.additionalContext, /Vault delivery check couldn't run on version 9\.1\.0 with claude-test-1 \([\d-]+\): the run hit its budget/);
+  assert.ok(!JSON.stringify(c.begin()).includes('delivery check'));
 });

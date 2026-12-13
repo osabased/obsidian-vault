@@ -29,9 +29,11 @@ const read = () => {
 const save = s => writeJson(FILE(), { runs: s.runs.slice(-KEEP), seen: s.seen.slice(-SEEN) });
 const keyOf = (version, model) => `${version}|${model || 'unknown'}`;
 const TRIES = 2;
+// A run that reached no verdict and cost nothing, as offline does, is tried once more; one that cost something is left,
+// since a pair that hit its budget would only spend it again.
 const settledKey = (runs, key) => {
   const mine = runs.filter(r => r.key === key);
-  return mine.some(r => r.status !== 'inconclusive') || mine.length >= TRIES;
+  return mine.some(r => r.status !== 'inconclusive' || Number(r.usd) > 0) || mine.length >= TRIES;
 };
 
 // The run's project sits outside the vault folder, in the temp folder, one per vault.
@@ -106,7 +108,9 @@ export const entryFor = key => read().runs.findLast(r => r.key === key) ?? null;
 
 // status: passed, failed (the delivery path broke; problems say where) or inconclusive (the run didn't reach a verdict, as
 // offline or out of budget).
-export function finish(key, { status, usd = 0, seconds = 0, problems = [] }) {
+export function finish(key, { status, usd = 0, seconds = 0, problems = [], stream = null }) {
+  // What the run printed, for the one who has to see why it failed.
+  if (typeof stream === 'string') writeText(statePath('canary-last.jsonl'), stream.slice(0, 4 << 20));
   withLock(LOCK(), () => {
     const s = read();
     const r = s.runs.findLast(x => x.key === key);
@@ -117,30 +121,34 @@ export function finish(key, { status, usd = 0, seconds = 0, problems = [] }) {
 }
 
 // A run whose process was killed, or whose machine slept, never reports; it counts as inconclusive once it's overdue.
-function reap(s, timeoutSeconds) {
+function reap(s, timeoutSeconds, runUsd) {
   const late = Date.now() - 2 * timeoutSeconds * 1000 - 60_000;
   let any = false;
   for (const r of s.runs) {
     if (r.status !== 'running' || Date.parse(r.at) > late) continue;
-    Object.assign(r, { status: 'inconclusive', problems: ['the run never reported'], done: new Date().toISOString() });
+    Object.assign(r, { status: 'inconclusive', usd: runUsd, problems: ['the run never reported'], done: new Date().toISOString() });
     any = true;
   }
   return any;
 }
 
-// The failed runs session start hasn't told of yet, as the line it gives.
+// The last run of each pair that failed, or that reached no verdict and won't be tried again, and that session start hasn't
+// told of yet.
 export function failures() {
-  const { timeoutSeconds } = options();
+  const { timeoutSeconds, runUsd } = options();
   const s = read();
-  if (!s.runs.some(r => r.status === 'running' || (r.status === 'failed' && !r.told))) return [];
+  if (!s.runs.some(r => r.status === 'running' || (r.status !== 'passed' && !r.told))) return [];
   withLock(LOCK(), () => {
     const fresh = read();
-    if (reap(fresh, timeoutSeconds)) save(fresh);
+    if (reap(fresh, timeoutSeconds, runUsd)) save(fresh);
   });
-  return read().runs.filter(r => r.status === 'failed' && !r.told);
+  const { runs } = read();
+  return runs.filter((r, i) => !r.told && r.status !== 'passed' && r.status !== 'running' && !runs.slice(i + 1).some(x => x.key === r.key) && settledKey(runs, r.key));
 }
 
-export const failureLine = r => `Vault delivery check failed on version ${r.version} with ${r.model} (${String(r.at).slice(0, 10)}): ${r.problems.join('; ')}. Pages or hooks may not be reaching sessions; tell the user in your first reply.`;
+export const failureLine = r => (r.status === 'failed'
+  ? `Vault delivery check failed on version ${r.version} with ${r.model} (${String(r.at).slice(0, 10)}): ${r.problems.join('; ')}. Pages or hooks may not be reaching sessions; tell the user in your first reply.`
+  : `Vault delivery check couldn't run on version ${r.version} with ${r.model} (${String(r.at).slice(0, 10)}): ${r.problems.join('; ')}. Whether pages and hooks reach sessions there is unchecked; tell the user in your first reply.`);
 export function told(keys) {
   if (!keys.length) return;
   withLock(LOCK(), () => {
