@@ -630,8 +630,15 @@ test("a watcher whose copy of tools/ a commit replaced hands over to the current
   const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 90e3 });
   try {
     await until(() => fs.existsSync(v.at('.state', 'index')) && ready() === 1, "the old copy's index");
+    // A copy whose index-watch.mjs can't be read for a beat, as one held open by a virus scan, is tried again.
+    const file = v.at('.live', now, 'index-watch.mjs');
+    fs.renameSync(file, `${file}.away`);
     fs.writeFileSync(v.at('.live', 'current'), now);
+    await new Promise(r => setTimeout(r, 7000));
+    fs.renameSync(`${file}.away`, file);
     await until(() => ready() === 2, "the current copy's index");
+    // Leased, so a hook doesn't prune it once a later checkout leaves it behind.
+    assert.ok(fs.existsSync(v.at('.live', now, `.lease.${watcherRow(v).pid}`)), 'the copy it runs is leased');
     v.write('wiki/glim/code/zqwarp.md', page({ kind: 'concept', summary: "'The zqwarp flag.'" }));
     await until(() => fs.existsSync(v.at('index.md')) && v.read('index.md').includes('zqwarp'), 'the generated files');
   } finally {
@@ -641,11 +648,13 @@ test("a watcher whose copy of tools/ a commit replaced hands over to the current
   }
 });
 
-test("a watcher keeps running when a checkout makes current a copy whose watcher can't run on a worker", async t => {
+test("a watcher keeps running when a checkout makes current a copy whose watcher can't run on a worker, or fails as it starts", async t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
   const before = v.makeLive({ tree: 'b'.repeat(40) });
   fs.writeFileSync(v.at('.live', before, 'index-watch.mjs'), "import { isMainThread } from 'node:worker_threads';\nif (!isMainThread) process.exit(0);\n");
+  const broken = v.makeLive({ tree: 'c'.repeat(40) });
+  fs.writeFileSync(v.at('.live', broken, 'index-watch.mjs'), "// workerData?.role\nthrow new Error('boom');\n");
   const old = v.makeLive({ tree: 'a'.repeat(40) });
   let exited = false;
   const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 60e3 }).finally(() => { exited = true; });
@@ -654,10 +663,40 @@ test("a watcher keeps running when a checkout makes current a copy whose watcher
     fs.writeFileSync(v.at('.live', 'current'), before);
     await new Promise(r => setTimeout(r, 8000));
     assert.ok(!exited, 'the watcher exited');
+    fs.writeFileSync(v.at('.live', 'current'), broken);
+    await new Promise(r => setTimeout(r, 8000));
+    assert.ok(!exited, 'the watcher exited with the copy it swapped in');
+    assert.ok(Date.now() - watcherRow(v).beat < 15e3, 'the watcher still beats');
   } finally {
     v.run(`../.live/${old}/index-watch.mjs`, ['--stop'], ON);
     await watching;
   }
+});
+
+test('--stop run with the current copy ends a watcher that swaps to that copy afterward', async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  const now = v.makeLive({ tree: 'b'.repeat(40) });
+  fs.appendFileSync(v.at('.live', now, 'lib', 'tldr.mjs'), '\n// changed\n');
+  v.run(`../.live/${now}/index-watch.mjs`, ['--build'], ON);
+  const old = v.makeLive({ tree: 'a'.repeat(40) });
+  const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 30e3 });
+  await until(() => indexFiles(v).some(f => JSON.parse(metaOf(v, f, 'watcher') ?? 'null')?.beat), 'the first beat');
+  v.run(`../.live/${now}/index-watch.mjs`, ['--stop'], ON);
+  fs.writeFileSync(v.at('.live', 'current'), now);
+  const r = await watching;
+  assert.equal(r.code, 0, 'the watcher exits once it swaps');
+});
+
+// A watcher started before the watcher ran on a worker builds the generated files on a worker of this file, with no role.
+test('a worker of index-watch.mjs given no role builds the generated files and ends', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  const url = JSON.stringify(pathToFileURL(v.at('tools', 'index-watch.mjs')).href);
+  execFileSync(process.execPath, ['--input-type=module', '-e',
+    `const { Worker } = await import('node:worker_threads'); new Worker(new URL(${url}), { execArgv: [] }).on('exit', c => process.exit(c));`,
+  ], { cwd: v.root, env: cleanEnv(ON.env), timeout: 20e3 });
+  assert.ok(fs.existsSync(v.at('index.md')));
 });
 
 // A meta value of the index file f, or null while it has none.
@@ -816,6 +855,18 @@ test("a catch-up that can't write the index ranks what it couldn't index from th
     lock.exec('rollback');
     lock.close();
   }
+});
+
+test("this version's index is not served while it builds: a search ranks in memory", t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Motion.'" }));
+  v.run('index-watch.mjs', ['--build'], ON);
+  // Emptied and unmarked, as one mid-build is.
+  const m = new DatabaseSync(v.at('.state', 'index', indexFiles(v)[0]));
+  m.exec("delete from nt; delete from notes; delete from meta where k = 'ready'");
+  m.close();
+  assert.equal(servedHits(v, 'easing'), null);
+  assert.deepEqual(ranked(v.run('search.mjs', ['easing'], ON)), ['glim/motion']);
 });
 
 test('the index ranks the sources of a vault whose pages name hundreds of them', t => {

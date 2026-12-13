@@ -770,6 +770,14 @@ const readToken = file => { try { return fs.readFileSync(file, 'utf8'); } catch 
 // Whether process pid holds the lock at file, which withLock writes.
 export const heldBy = (file, pid) => readToken(file)?.startsWith(`${pid}:`) ?? false;
 
+// Marks the copy of tools/ at dir as in use by this process until it exits, as hooks/live.mjs's lease() does, so a hook
+// doesn't prune it.
+export function leaseCopy(dir) {
+  const file = path.join(dir, `.lease.${process.pid}`);
+  try { fs.writeFileSync(file, ''); } catch { return; }
+  process.on('exit', () => { try { fs.rmSync(file, { force: true }); } catch {} });
+}
+
 // Moving the file aside is atomic, so of several waiters that judge one lock stale only one gets it. If the lock moved was
 // a fresh one taken meanwhile, it goes back.
 function steal(file, seen, token) {

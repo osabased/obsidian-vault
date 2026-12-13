@@ -305,7 +305,7 @@ const watcherOf = db => {
 };
 const isLive = w => w && Date.now() - w.beat < LIVE_MS;
 
-// undefined until a call has looked; then what serves, or null, which warmIndex() keeps for the process: an index, and the
+// undefined until a call has found an index to serve, then what serves for the rest of the process: an index, and the
 // rels whose rows it doesn't hold as they are on disk, which rank from their files (see overlay()). partial is this
 // version's while a catch-up that ran out of time left it behind, which the next call with time resumes.
 let cached;
@@ -374,8 +374,8 @@ function degraded(why) {
 }
 
 // ready() with its stats run at once, for an entry point to await before it ranks: with no live watcher, the stat of
-// every note was most of a search's time. Its answer, null included, holds for the process. It throws nothing: after an
-// error, ready() tries again.
+// every note was most of a search's time. An index it serves holds for the process; with none built, the next call looks
+// again. It throws nothing: after an error, ready() tries again.
 export async function warmIndex() {
   if (cached !== undefined || partial) return;
   try {
@@ -607,7 +607,8 @@ export async function buildIndex() {
 }
 
 // Asks this version's watchers to exit at their next beat: the active one finds the row no longer its own, and one on
-// standby finds a stop newer than its start, which it would otherwise read as a dead watcher and take over from.
+// standby, or swapped in by its main thread, finds a stop newer than its process's start, which it would otherwise read as
+// a dead watcher and take over from.
 export function stopIndex() {
   if (!sqlite) return;
   const stamp = stampOf();
@@ -620,8 +621,9 @@ export function stopIndex() {
 // per version; another started while it lives waits on standby and takes over once its heartbeat stops. It exits when
 // its parent process (the MCP launcher) is gone, when no search has used the index for IDLE_MS, when wiki/ is gone, or
 // when stopIndex() stops it, on standby too.
-// onChange runs once the first build is done, and after each batch of changed notes is indexed.
-export async function watchIndex({ parent = null, onChange = () => {} } = {}) {
+// onChange runs once the first build is done, and after each batch of changed notes is indexed. A stop since `since`, when
+// the process that runs it started, ends it.
+export async function watchIndex({ parent = null, since = Date.now(), onChange = () => {} } = {}) {
   if (!sqlite) throw new Error('the index needs a Node with node:sqlite, and VAULT_INDEX not 0');
   const stamp = stampOf();
   const db = open(stamp, WRITER_BUSY_MS);
@@ -638,13 +640,13 @@ export async function watchIndex({ parent = null, onChange = () => {} } = {}) {
     beat();
   };
 
-  const started = Date.now();
+  if (watcherOf(db)?.stopped >= since) process.exit(0);
   // A live row of this process's own is the watcher its main thread just replaced with this one (see index-watch.mjs).
   const other = w => isLive(w) && w.pid !== process.pid;
   while (other(watcherOf(db))) {
     if (parentGone() || !fs.existsSync(root)) process.exit(0);
     await new Promise(r => setTimeout(r, BEAT_MS));
-    if (watcherOf(db)?.stopped >= started) process.exit(0);
+    if (watcherOf(db)?.stopped >= since) process.exit(0);
   }
   beat();
   prune(stamp);
