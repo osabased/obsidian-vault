@@ -15,8 +15,8 @@ import { checkBudget, withBudget, remaining } from './deadline.mjs';
 // pool. On 850 queries against copies of 466 and 1,320 notes (2026-12-08), its hits and scores matched the in-memory
 // ranker's exactly; a note outside FTS5's pool could still rank above one inside it, and none did there.
 //
-// On unless VAULT_INDEX=0, and needs a Node whose SQLite has FTS5; until a watcher has built it, searches rank in the
-// previous version's index (see servePrevious()), and otherwise in memory. Notes an index doesn't hold as they are on
+// On unless VAULT_INDEX=0, and needs a Node whose SQLite has FTS5; until a watcher has built this version's index, searches rank
+// in memory, notes only (see memoryRanker()). Notes an index doesn't hold as they are on
 // disk rank from their files (see overlay()). A failure while ranking falls back to the in-memory ranker; one while
 // reading a hit's body, after the ranker has returned, does not.
 //
@@ -322,90 +322,6 @@ function built() {
   }
   return db;
 }
-// The tables and columns indexRanker and the catch-up read: preparing them fails on an index whose format differs.
-// What words() makes of a sample of folding, stop words, stems and CJK grams. A previous version's index whose terms
-// another tokenizer wrote would miss what this one asks for, so it is served only while the two agree here.
-const TOKENS = () => shortHash(words('The Naïve CAFÉS were running quickly; 東京タワー x2 isn’t').join(' '));
-const PROBES = [
-  'select id, rel, key, domain, type, kind, topic, retired, m, s, at, len, replaces from notes limit 0',
-  'select bm25(nt, 3, 2, 1), name, mid, body from nt where nt match ? limit 0',
-];
-// The index an earlier version of this code built, opened read-only, with whether a live watcher keeps it current: after a
-// commit that changes the code, the hooks of sessions already open run the new code at once, but only a session started
-// since runs a watcher that builds its index, while theirs keep the old one current. This code never writes to it. Of
-// several, one a live watcher keeps, then the newest. Null when there is none of this VERSION in a format it can read.
-function previous() {
-  if (!sqlite) return null;
-  const mine = path.basename(dbFile(stampOf()));
-  let names = [];
-  try { names = fs.readdirSync(DIR()).filter(n => /^index-[\w-]+\.db$/.test(n) && n !== mine); } catch {}
-  const at = name => Math.max(...['', '-wal'].map(x => fs.statSync(path.join(DIR(), `${name}${x}`), { throwIfNoEntry: false })?.mtimeMs ?? 0));
-  const found = [];
-  for (const name of names) {
-    let db = null;
-    try {
-      db = new sqlite.DatabaseSync(path.join(DIR(), name), { readOnly: true });
-      db.exec(`pragma busy_timeout=${READER_BUSY_MS}`);
-      const stamp = getMeta(db, 'stamp');
-      if (stamp?.startsWith(`${VERSION}:`) && getMeta(db, 'ready') === stamp && getMeta(db, 'words') === TOKENS()) {
-        for (const sql of PROBES) db.prepare(sql);
-        found.push({ db, live: Boolean(isLive(watcherOf(db))), at: at(name), name });
-        continue;
-      }
-    } catch {}
-    try { db?.close(); } catch {}
-  }
-  found.sort((a, b) => b.live - a.live || b.at - a.at);
-  for (const f of found.slice(1)) f.db.close();
-  return found[0] ?? null;
-}
-
-// Rows of a previous version's index this code derives again, spread over its notes, and its smallest sources.
-const SAMPLE = 40;
-const SAMPLE_RAW = 4;
-// Whether this code derives what a previous version's index holds, on a sample of its rows whose files haven't changed:
-// most changes to the code leave every row as it was (none of 3,454 rows differed across 12 commits, 2026-12-11), and
-// one that changes the format changes most notes, which a sample finds. A change that touches only rare notes passes
-// it, and those rank as the previous version derived them until this version's index is built.
-function derivesAlike(prev) {
-  const { db, dirty, listed } = prev;
-  const { n } = db.prepare("select count(*) as n from notes where type is not 'raw'").get();
-  const step = Math.max(1, Math.floor(n / SAMPLE));
-  const rows = [
-    ...db.prepare(`select * from (select row_number() over (order by id) as i, * from notes where type is not 'raw') where i % ? = 0 limit ?`).all(step, SAMPLE),
-    ...db.prepare("select * from notes where type = 'raw' and retired = 0 order by s limit ?").all(SAMPLE_RAW),
-  ].filter(r => {
-    if (dirty.has(r.rel)) return false;
-    const st = fs.statSync(fullOf(r.rel), { throwIfNoEntry: false });
-    return st && st.mtimeMs === r.m && st.size === r.s;
-  });
-  const text = db.prepare('select name, mid, body from nt where rowid = ?');
-  for (const r of rows) {
-    const d = derive(r.rel, listed);
-    const stored = text.get(r.id);
-    const same = d && stored && ['name', 'mid', 'body'].every((c, i) => (stored[c] ?? '') === d.text[i])
-      && [r.key, r.domain, r.type, r.kind, r.topic, r.retired, r.replaces, r.m, r.s].every((v, i) => v === d.row[i]) && r.len === d.row[10];
-    if (!same) {
-      logError('search index', new Error(`the previous version's index (${prev.name}) holds ${r.rel} otherwise than this code derives it, so it isn't served`));
-      return false;
-    }
-  }
-  return true;
-}
-// The previous version's index, with the rels changed since it was written, when this code derives the rest alike.
-function servePrevious(prev, { todo, listed }) {
-  const served = { db: prev.db, dirty: todo, listed };
-  try {
-    if (derivesAlike({ ...served, name: prev.name })) return served;
-  } catch (e) {
-    prev.db.close();
-    throw e;
-  }
-  prev.db.close();
-  return null;
-}
-const UNCHANGED = () => ({ todo: new Set(), listed: null });
-
 // Whether catchUp ran within the hook's budget. Past it, the index holds what was indexed by then, and the rest ranks
 // from its files. A writer holding the lock past the wait is mid-batch: the call ranks what it hasn't indexed from files.
 function caughtUp(db, catchUp) {
@@ -422,25 +338,13 @@ function caughtUp(db, catchUp) {
   return done;
 }
 // This version's index, brought up to date by a stat of every note unless a live watcher keeps it so, with what a hook's
-// catch-up left to index; while it isn't built, the previous version's (see servePrevious()). Null when there is neither,
-// or a stat outlasts the hook's budget: this call then ranks in memory.
+// catch-up left to index. Null when this version's isn't built, or a stat outlasts the hook's budget: this call then
+// ranks in memory.
 function ready() {
   if (cached !== undefined) return cached;
   if (!partial) {
     const db = built();
-    if (!db) {
-      const prev = previous();
-      if (!prev) return null;
-      let changes;
-      try {
-        changes = prev.live ? UNCHANGED() : withBudget(remaining() / 2, () => changedSync(prev.db));
-      } catch (e) {
-        prev.db.close();
-        if (e?.code === 'EBUDGET') return null;
-        throw e;
-      }
-      return (cached = servePrevious(prev, changes));
-    }
+    if (!db) return null;
     partial = { db, dirty: null, listed: null };
   }
   const state = partial;
@@ -463,7 +367,8 @@ function ready() {
 
 // A search that serves less than the notes as they are says so in errors.log, which /lint shows, once per process.
 const told = new Set();
-function degraded(why) {
+export const indexOn = () => Boolean(sqlite);
+export function degraded(why) {
   if (told.has(why)) return;
   told.add(why);
   logError('search index', why);
@@ -476,11 +381,7 @@ export async function warmIndex() {
   if (cached !== undefined || partial) return;
   try {
     const db = built();
-    if (!db) {
-      const prev = previous();
-      cached = prev && servePrevious(prev, prev.live ? UNCHANGED() : await changed(prev.db, false, true));
-      return;
-    }
+    if (!db) return;
     if (isLive(watcherOf(db))) {
       caughtUp(db, () => {});
       cached = { db, dirty: new Set(), listed: null };
@@ -691,7 +592,6 @@ function prune(stamp) {
 // Brings this version's index up to date and marks it ready.
 async function build(db, stamp, between) {
   setMeta(db, 'stamp', stamp);
-  setMeta(db, 'words', TOKENS());
   const { todo, listed } = await changed(db, true);
   indexFiles(db, todo, between, listed);
   setMeta(db, 'ready', stamp);

@@ -643,6 +643,35 @@ test('a watcher whose copy of tools/ a commit replaced indexes but leaves the ge
   }
 });
 
+test("a watcher whose copy of tools/ a commit replaced hands the index to the current copy's watcher, which builds its own", async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  const old = v.makeLive({ tree: 'a'.repeat(40) });
+  const ready = () => {
+    const dir = v.at('.state', 'index');
+    return (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(f => /^index-.+\.db$/.test(f)).flatMap(f => {
+      const db = new DatabaseSync(path.join(dir, f), { readOnly: true });
+      try { return [db.prepare("select v from meta where k = 'ready'").get()?.v].filter(Boolean); } catch { return []; } finally { db.close(); }
+    });
+  };
+  const until = async (ok, what, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
+    assert.fail(`timed out waiting for ${what}`);
+  };
+  const now = v.makeLive({ tree: 'b'.repeat(40) });
+  fs.appendFileSync(v.at('.live', now, 'lib', 'tldr.mjs'), '\n// changed\n');
+  const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 90e3 });
+  try {
+    await until(() => ready().length === 1, "the old copy's index", 30e3);
+    // A beat after its build finds its copy replaced, and the new copy's watcher builds its own index.
+    await until(() => ready().length === 2, "the current copy's index", 40e3);
+  } finally {
+    v.run(`../.live/${now}/index-watch.mjs`, ['--stop'], ON);
+    v.run(`../.live/${old}/index-watch.mjs`, ['--stop'], ON);
+    await watching;
+  }
+});
+
 // The watcher's row in its index, as a hook reads it to tell whether a watcher keeps the index current.
 function watcherRow(v) {
   const dir = v.at('.state', 'index');
@@ -747,16 +776,25 @@ test("a hook's catch-up of the index stops at its budget and serves what the ind
 });
 
 test("notes a hook's budget leaves out of a search are counted in errors.log", t => {
-  // A previous version's index serves, and the notes added since rank from their files, which this search has no time
-  // to read.
-  const { v } = changedCode(t);
+  // The index can't be written, so the notes added since rank from their files, which this search has no time to read.
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Motion.'" }));
+  v.run('index-watch.mjs', ['--build'], ON);
   for (let i = 0; i < 20; i++) v.write(`wiki/glim/code/zq-${i}.md`, page({ kind: 'concept', keywords: ['zqwarp'], summary: `'Warp ${i}.'` }));
+  const lock = new DatabaseSync(v.at('.state', 'index', indexFiles(v)[0]));
+  lock.exec('begin immediate');
   const lib = name => JSON.stringify(pathToFileURL(v.at('tools', 'lib', name)).href);
-  const hits = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+  let hits;
+  try {
+    hits = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
     `const i = await import(${lib('index.mjs')}); const d = await import(${lib('deadline.mjs')}); d.armDeadline();
     await i.warmIndex(); const rank = d.withBudget(0, () => i.indexRanker());
     console.log(JSON.stringify(rank && rank('zqwarp').hits.length));`,
-  ], { cwd: v.root, env: cleanEnv({ VAULT_INDEX: '1', VAULT_HOOK_TIMEOUT: '100000' }) }).toString());
+    ], { cwd: v.root, env: cleanEnv({ VAULT_INDEX: '1', VAULT_HOOK_TIMEOUT: '100000' }) }).toString());
+  } finally {
+    lock.exec('rollback');
+    lock.close();
+  }
   assert.equal(hits, 0);
   assert.match(fs.readFileSync(v.at('.state', 'errors.log'), 'utf8'), /left 20 of 20 changed notes out/);
 });
@@ -770,52 +808,6 @@ function servedHits(v, query) {
   ], { cwd: v.root, env: cleanEnv({ VAULT_INDEX: '1' }) }).toString());
 }
 const indexFiles = v => fs.readdirSync(v.at('.state', 'index')).filter(f => /^index-.*\.db$/.test(f));
-// A vault with an index built, then its code changed so that index is a previous version's.
-function changedCode(t) {
-  const v = makeVault(t);
-  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Motion.'" }));
-  v.run('index-watch.mjs', ['--build'], ON);
-  const [old] = indexFiles(v);
-  v.write('tools/lib/tldr.mjs', `${fs.readFileSync(v.at('tools', 'lib', 'tldr.mjs'), 'utf8')}\n// changed\n`);
-  const db = file => new DatabaseSync(v.at('.state', 'index', file));
-  return { v, old, db };
-}
-
-test('after a code change, the index of the previous version serves until this version is built, and is left as it was', t => {
-  const { v, old } = changedCode(t);
-  const file = x => v.at('.state', 'index', `${old}${x}`);
-  const bytes = () => sha256(fs.readFileSync(file('')));
-  const before = bytes();
-  assert.deepEqual(servedHits(v, 'easing'), ['wiki/glim/code/motion.md']);
-  // A reader of a WAL database leaves its shared-memory file, and an empty log where none was.
-  assert.equal(bytes(), before, 'the previous index is only read');
-  assert.equal(fs.statSync(file('-wal'), { throwIfNoEntry: false })?.size ?? 0, 0);
-  assert.deepEqual(indexFiles(v), [old], 'and no index of this version is made');
-});
-
-test("the previous version's index serves the notes changed since it was written as they are on disk, and is left as it was", t => {
-  const { v, old, db } = changedCode(t);
-  v.write('wiki/glim/code/added.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Added.'" }));
-  const file = v.at('wiki', 'glim', 'code', 'motion.md');
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('easing', 'zqzqzq'));
-  assert.deepEqual(servedHits(v, 'easing'), ['wiki/glim/code/added.md'], 'a note added since ranks, and one edited no longer as it was');
-  assert.deepEqual(servedHits(v, 'zqzqzq'), ['wiki/glim/code/motion.md']);
-  assert.deepEqual(indexFiles(v), [old], 'and nothing is written');
-  const d = db(old);
-  d.prepare("insert into meta(k, v) values('watcher', ?) on conflict(k) do update set v = excluded.v").run(JSON.stringify({ pid: 1, beat: Date.now() }));
-  d.close();
-  assert.deepEqual(servedHits(v, 'easing'), ['wiki/glim/code/motion.md'], 'a live watcher keeps it current, so it serves as it holds');
-});
-
-test("a previous version's index whose rows this code derives otherwise is not served, and the error log says so", t => {
-  const { v } = changedCode(t);
-  const text = fs.readFileSync(v.at('tools', 'lib', 'search.mjs'), 'utf8');
-  assert.ok(text.includes('[n.summary, n.topic, '));
-  v.write('tools/lib/search.mjs', text.replace('[n.summary, n.topic, ', '[n.summary, '));
-  assert.equal(servedHits(v, 'easing'), null);
-  assert.match(fs.readFileSync(v.at('.state', 'errors.log'), 'utf8'), /holds wiki\/glim\/code\/motion\.md otherwise than this code derives it/);
-});
-
 test("a catch-up that can't write the index ranks what it couldn't index from the files", t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['easing'], summary: "'Motion.'" }));
@@ -832,26 +824,6 @@ test("a catch-up that can't write the index ranks what it couldn't index from th
     lock.exec('rollback');
     lock.close();
   }
-});
-
-test("a previous version's index of another format is not served, nor this version's while it builds", t => {
-  const { v, old, db } = changedCode(t);
-  // This version's index, built and then emptied and unmarked, as one mid-build is.
-  v.run('index-watch.mjs', ['--build'], ON);
-  const [mine] = indexFiles(v).filter(f => f !== old);
-  const m = db(mine);
-  m.exec("delete from nt; delete from notes; delete from meta where k = 'ready'");
-  m.close();
-  assert.deepEqual(servedHits(v, 'easing'), ['wiki/glim/code/motion.md'], 'the previous index serves, not the half-built one');
-  const d = db(old);
-  d.exec('drop index notes_replaces; alter table notes drop column replaces');
-  d.close();
-  assert.equal(servedHits(v, 'easing'), null, 'a column missing');
-  assert.ok(!fs.existsSync(v.at('.state', 'errors.log')) || !/search index/.test(fs.readFileSync(v.at('.state', 'errors.log'), 'utf8')), 'and nothing logged');
-  const e = db(old);
-  e.exec("alter table notes add column replaces text; update meta set v = '0:' || substr(v, instr(v, ':') + 1) where k in ('stamp', 'ready')");
-  e.close();
-  assert.equal(servedHits(v, 'easing'), null, 'another VERSION');
 });
 
 test('the index ranks the sources of a vault whose pages name hundreds of them', t => {
@@ -891,4 +863,15 @@ test('a build deletes index files of other versions a day old, and a search trim
   assert.ok(!fs.existsSync(pending) || fs.statSync(pending).size < 1 << 10, 'the marks older than the window go');
   v.run('index-watch.mjs', ['--build'], ON);
   assert.ok(!fs.existsSync(old), 'the old version is deleted');
+});
+
+test('with no index of this version built, a search of saved sources ranks the notes alone, says so once, and builds nothing', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['zqwarp'], summary: "'Motion.'" }));
+  v.write('raw/refs/zq-guide.md', ['---', 'url: https://example.com/z', 'fetched: 2026-01-01', '---', '', 'Zqwarp curves.'].join('\n'));
+  const out = v.run('search.mjs', ['zqwarp', '--raw'], ON).stdout;
+  assert.match(out, /motion/);
+  assert.doesNotMatch(out, /zq-guide/);
+  assert.match(fs.readFileSync(v.at('.state', 'errors.log'), 'utf8'), /a search of saved sources ranks the notes alone/);
+  assert.deepEqual(fs.existsSync(v.at('.state', 'index')) ? indexFiles(v) : [], []);
 });
