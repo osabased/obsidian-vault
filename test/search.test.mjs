@@ -571,10 +571,6 @@ test('the watcher builds the generated files once the notes stop changing', asyn
   const v = makeVault(t);
   v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
   const watching = v.runAsync('index-watch.mjs', [], { ...ON, timeout: 60e3 });
-  const until = async (ok, what) => {
-    for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
-    assert.fail(`timed out waiting for ${what}`);
-  };
   try {
     await until(() => v.exists('index.md') && v.read('index.md').includes('wiki/glim/code/motion'), 'the first build');
     v.write('wiki/glim/code/zebra-gaps.md', page({ kind: 'concept', summary: "'Gaps between zebras.'" }));
@@ -591,10 +587,6 @@ test('the watcher indexes a source saved under raw/refs/ after it started', asyn
   v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
   v.write('raw/refs/old-guide.md', ['---', 'url: https://example.com/o', 'fetched: 2026-01-01', '---', '', 'Nothing here.'].join('\n'));
   const watching = v.runAsync('index-watch.mjs', [], { ...ON, timeout: 60e3 });
-  const until = async (ok, what) => {
-    for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
-    assert.fail(`timed out waiting for ${what}`);
-  };
   // Read the index itself: a search with no index ranks in memory and would find the source anyway.
   const indexed = rel => {
     const dir = v.at('.state', 'index');
@@ -634,14 +626,7 @@ test("a watcher whose copy of tools/ a commit replaced hands over to the current
   // A copy whose code stamps the index differently, made current only once the old copy's watcher has built its own.
   fs.appendFileSync(v.at('.live', now, 'lib', 'tldr.mjs'), '\n// changed\n');
   const old = v.makeLive({ tree: 'a'.repeat(40) });
-  const ready = () => indexFiles(v).filter(f => {
-    const db = new DatabaseSync(v.at('.state', 'index', f), { readOnly: true });
-    try { return Boolean(db.prepare("select v from meta where k = 'ready'").get()?.v); } catch { return false; } finally { db.close(); }
-  }).length;
-  const until = async (ok, what) => {
-    for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
-    assert.fail(`timed out waiting for ${what}`);
-  };
+  const ready = () => indexFiles(v).filter(f => metaOf(v, f, 'ready')).length;
   const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 90e3 });
   try {
     await until(() => fs.existsSync(v.at('.state', 'index')) && ready() === 1, "the old copy's index");
@@ -665,7 +650,7 @@ test("a watcher keeps running when a checkout makes current a copy whose watcher
   let exited = false;
   const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 60e3 }).finally(() => { exited = true; });
   try {
-    for (const end = Date.now() + 30e3; !watcherRow(v)?.beat && Date.now() < end;) await new Promise(r => setTimeout(r, 200));
+    await until(() => watcherRow(v)?.beat, 'the first beat');
     fs.writeFileSync(v.at('.live', 'current'), before);
     await new Promise(r => setTimeout(r, 8000));
     assert.ok(!exited, 'the watcher exited');
@@ -675,22 +660,26 @@ test("a watcher keeps running when a checkout makes current a copy whose watcher
   }
 });
 
+// A meta value of the index file f, or null while it has none.
+function metaOf(v, f, key) {
+  const db = new DatabaseSync(v.at('.state', 'index', f), { readOnly: true });
+  try { return db.prepare('select v from meta where k = ?').get(key)?.v ?? null; } catch { return null; } finally { db.close(); }
+}
+
 // The watcher's row in its index, as a hook reads it to tell whether a watcher keeps the index current.
 function watcherRow(v) {
-  const dir = v.at('.state', 'index');
-  const f = fs.existsSync(dir) && fs.readdirSync(dir).find(x => /^index-.+\.db$/.test(x));
-  if (!f) return null;
-  const db = new DatabaseSync(path.join(dir, f), { readOnly: true });
-  try { return JSON.parse(db.prepare("select v from meta where k = 'watcher'").get()?.v ?? 'null'); } catch { return null; } finally { db.close(); }
+  const f = fs.existsSync(v.at('.state', 'index')) && indexFiles(v)[0];
+  return f ? JSON.parse(metaOf(v, f, 'watcher') ?? 'null') : null;
 }
+
+const until = async (ok, what) => {
+  for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
+  assert.fail(`timed out waiting for ${what}`);
+};
 
 test('--stop ends a watcher waiting on standby too, rather than handing it the index', async t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
-  const until = async (ok, what) => {
-    for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
-    assert.fail(`timed out waiting for ${what}`);
-  };
   const active = v.runAsync('index-watch.mjs', [], { ...ON, timeout: 40e3 });
   await until(() => watcherRow(v)?.pid, 'the first watcher');
   // The standby looks every 5 s, so one still running 20 s after the stop has taken over.

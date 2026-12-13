@@ -14,7 +14,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Worker, isMainThread, workerData } from 'node:worker_threads';
-import { logError, skipIfLocked, toolsPath, vaultPath, statePath } from './lib/vault.mjs';
+import { logError, skipIfLocked, heldBy, toolsPath, vaultPath, statePath } from './lib/vault.mjs';
 import { superseded } from './lib/current.mjs';
 import { watchIndex, buildIndex, stopIndex } from './lib/index.mjs';
 import { build } from './lib/build.mjs';
@@ -55,52 +55,50 @@ const later = () => {
 };
 
 const BEAT_MS = 5000;
-const holdsBuildLock = () => {
-  try { return fs.readFileSync(statePath('build.lock'), 'utf8').startsWith(`${process.pid}:`); } catch { return false; }
-};
+// The text it looks for is the role line at the end of this file, which the watchers running since it was written look
+// for too: keep it there word for word.
 const runsOnWorker = dir => {
-  try { return fs.readFileSync(path.join(dir, 'index-watch.mjs'), 'utf8').includes("workerData?.role"); } catch { return false; }
+  try { return fs.readFileSync(path.join(dir, 'index-watch.mjs'), 'utf8').includes('workerData?.role'); } catch { return false; }
 };
 // Runs the watcher of the copy of tools/ at dir on a worker, and each beat swaps it for the current copy's once a commit
 // has replaced dir. The process ends with the watcher it runs.
 function supervise(dir, argv) {
-  let worker = null;
-  const start = from => {
-    dir = from;
-    worker = new Worker(pathToFileURL(path.join(dir, 'index-watch.mjs')), { argv, workerData: { role: 'watch' } });
-    const mine = worker;
+  const start = () => {
+    const worker = new Worker(pathToFileURL(path.join(dir, 'index-watch.mjs')), { argv, workerData: { role: 'watch' } });
     worker.on('error', e => logError('index watcher', e));
-    worker.on('exit', code => { if (worker === mine) process.exit(code); });
+    worker.on('exit', code => process.exit(code));
+    return worker;
   };
-  start(dir);
+  let worker = start();
   // The old watcher ends before the new one starts, so the two never beat the same row. A copy whose index-watch.mjs
   // can't run the watcher on a worker, as one from before this file did, which a checkout back to it makes current, is
   // left to the next session. A swap waits out a build of the generated files this process holds the lock of: ended
   // mid-build, it would leave the lock to a live pid, which the new watcher's builds skip.
-  let swapping = false;
-  setInterval(async () => {
-    const current = !swapping && superseded(dir, vaultPath());
-    if (!current || !runsOnWorker(current) || holdsBuildLock()) return;
-    swapping = true;
-    try {
-      const old = worker;
-      worker = null;
-      await old.terminate();
-      start(current);
-    } finally {
-      swapping = false;
+  let refused = null;
+  const beat = async () => {
+    const current = superseded(dir, vaultPath());
+    if (current && current !== refused && !heldBy(statePath('build.lock'), process.pid)) {
+      if (!runsOnWorker(current)) refused = current;
+      else {
+        worker.removeAllListeners('exit');
+        await worker.terminate();
+        dir = current;
+        worker = start();
+      }
     }
-  }, BEAT_MS);
+    setTimeout(beat, BEAT_MS);
+  };
+  setTimeout(beat, BEAT_MS);
 }
 
-const role = isMainThread ? 'main' : workerData?.role ?? 'build';
+const role = isMainThread ? 'main' : workerData?.role;
 if (role === 'build') buildIfChanged();
 else {
   const { values } = parseArgs({ options: { parent: { type: 'string' }, build: { type: 'boolean' }, stop: { type: 'boolean' } } });
-  const watch = role === 'watch'
-    ? () => watchIndex({ parent: values.parent ? Number(values.parent) : null, onChange: later })
+  const run = values.stop ? async () => stopIndex()
+    : values.build ? buildIndex
+    : role === 'watch' ? () => watchIndex({ parent: values.parent ? Number(values.parent) : null, onChange: later })
     : async () => supervise(toolsPath(), process.argv.slice(2));
-  const run = values.stop ? async () => stopIndex() : values.build ? buildIndex : watch;
   run().catch(e => {
     logError('index watcher', e);
     process.exit(1);

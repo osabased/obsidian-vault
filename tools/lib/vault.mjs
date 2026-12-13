@@ -767,6 +767,8 @@ function stale(token, ageMs, staleMs) {
 }
 
 const readToken = file => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+// Whether process pid holds the lock at file, which withLock writes.
+export const heldBy = (file, pid) => readToken(file)?.startsWith(`${pid}:`) ?? false;
 
 // Moving the file aside is atomic, so of several waiters that judge one lock stale only one gets it. If the lock moved was
 // a fresh one taken meanwhile, it goes back.

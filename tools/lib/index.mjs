@@ -15,9 +15,10 @@ import { checkBudget, withBudget, remaining } from './deadline.mjs';
 // pool. On 850 queries against copies of 466 and 1,320 notes (2026-12-08), its hits and scores matched the in-memory
 // ranker's exactly; a note outside FTS5's pool could still rank above one inside it, and none did there.
 //
-// On unless VAULT_INDEX=0, and needs a Node whose SQLite has FTS5; until a watcher has built this version's index, searches rank
-// in memory (see memoryRanker() in search.mjs). Notes an index doesn't hold as they are on disk rank from their files (see overlay()). A failure while ranking falls back to the in-memory ranker; one while
-// reading a hit's body, after the ranker has returned, does not.
+// On unless VAULT_INDEX=0, and needs a Node whose SQLite has FTS5; until a watcher has built this version's index,
+// searches rank in memory (see memoryRanker() in search.mjs). Notes an index doesn't hold as they are on disk rank from
+// their files (see overlay()). A failure while ranking falls back to the in-memory ranker; one while reading a hit's
+// body, after the ranker has returned, does not.
 //
 // With no live watcher, a search first stats every note to catch the index up, which at 25,000 notes on Windows costs
 // more than the search: callers that can await call warmIndex() first, which runs the stats at once in the thread pool.
