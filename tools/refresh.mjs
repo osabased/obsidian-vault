@@ -7,7 +7,7 @@ import { sourceChains, copyStem, sourceProblems, sha256, webTextOf } from './lib
 import { extractOne } from './lib/extract.mjs';
 import { clone, hasOrigin, fetchOrigin, hasCommit, remoteHead, lastChange, sizeAt, showAt } from './lib/git.mjs';
 import { build } from './lib/build.mjs';
-import { htmlText } from './lib/quotes.mjs';
+import { htmlText, isHtml } from './lib/quotes.mjs';
 import { commonEnds, lineOps } from './lib/diff.mjs';
 
 const USAGE = 'usage: node tools/refresh.mjs';
@@ -17,11 +17,17 @@ let timeoutSeconds, maxBytes, timeout;
 // A failed check: its reason is recorded, and nothing is written under raw/.
 class Failed extends Error {}
 
-// Line ends as parse() reads a saved file's body, with no \r left before a \n, so the sha256 of the text is the one
-// lint checks.
-function asText(bytes) {
-  let text;
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw new Failed("body isn't UTF-8 text"); }
+// A body in another charset names it in its Content-Type or, failing that, in a meta tag near its top, which only ASCII
+// spells, so the head is read as Latin-1 to find it. A UTF-8 byte order mark wins over both. Line ends come out as
+// parse() reads a saved file's body, with no \r left before a \n, so the sha256 of the text is the one lint checks.
+function asText(bytes, type = null) {
+  const label = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8'
+    : /;\s*charset\s*=\s*["']?([^"';\s]+)/i.exec(type ?? '')?.[1]
+      ?? /<meta\b[^>]*\bcharset\s*=\s*["']?([^"'\s/>;]+)/i.exec(Buffer.from(bytes.subarray(0, 4096)).toString('latin1'))?.[1]
+      ?? 'utf-8';
+  let decoder, text;
+  try { decoder = new TextDecoder(label, { fatal: true }); } catch { throw new Failed(`body's charset ${label} isn't one refresh reads`); }
+  try { text = decoder.decode(bytes); } catch { throw new Failed(decoder.encoding === 'utf-8' ? "body isn't UTF-8 text" : `body isn't ${decoder.encoding} text`); }
   return text.replace(/\r+\n/g, '\n');
 }
 
@@ -66,7 +72,11 @@ async function fetchText(url, { etag, lastModified }) {
       throw new Failed(`HTTP ${res.status}`);
     }
     const bytes = res.body ? await readCapped(res.body) : Buffer.alloc(0);
-    return { status: res.status, text: asText(bytes), etag: res.headers.get('etag'), lastModified: res.headers.get('last-modified') };
+    const type = res.headers.get('content-type');
+    return {
+      status: res.status, text: asText(bytes, type), typedHtml: /^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(type ?? ''),
+      etag: res.headers.get('etag'), lastModified: res.headers.get('last-modified'),
+    };
   } catch (e) {
     if (e instanceof Failed) throw e;
     if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw new Failed(`no answer in ${timeoutSeconds} s`);
@@ -83,15 +93,17 @@ const cloneDir = repo => {
 
 // A web page served again with new cache-busting query strings, Cloudflare ray IDs or hashed bundle names reads the
 // same, and a copy of it would mark every note citing it unverified for nothing. Only HTML is read this way: stripping
-// tags from Markdown or plain text would hide a real change such as Vec<String> to Vec<u8>.
-const isHtml = text => /^\s*<(?:!doctype html|html)[\s>]/i.test(text);
+// tags from Markdown or plain text would hide a real change such as Vec<String> to Vec<u8>. A page is HTML when it
+// opens as one or the server says so, since some open with a bare <link> and no doctype. A saved copy of a page served
+// as HTML is taken for HTML too: it is what an earlier fetch of the same URL got.
+const readAsHtml = (saved, got) => got.typedHtml || (isHtml(saved) && isHtml(got.text));
 // A docs page restamped with the time it was built reads the same too.
 const maskTimes = text => text.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?\b/g, '<time>');
 const noScripts = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ');
 const BLOCK_TAGS = /<\/?(?:p|div|li|ul|ol|dl|dd|dt|h[1-6]|tr|td|th|table|section|article|aside|nav|header|footer|main|br|hr|blockquote|pre|figure|figcaption|form|button|span|a)\b[^>]*>/gi;
 const blocksOf = html => maskTimes(htmlText(noScripts(html).replace(BLOCK_TAGS, '\n')))
   .split('\n').map(b => b.replace(/\s+/g, ' ').trim()).filter(Boolean);
-const wordCount = text => (isHtml(text) ? htmlText(noScripts(text)) : text).split(/\s+/).filter(Boolean).length;
+const wordCount = (text, html) => (html || isHtml(text) ? htmlText(noScripts(text)) : text).split(/\s+/).filter(Boolean).length;
 
 // A page's asides, navs, headers and footers: a store widget, a news list or a menu, never what a note cites. Sites nest
 // a nav in a nav, so the chrome is cut by depth, not up to its first closing tag, and a page whose tags don't close is
@@ -163,8 +175,8 @@ function slideUp(ops) {
 function onlySiteWideChanges(pages) {
   const site = url => URL.parse(url)?.host ?? '';
   const changesOf = new Map(), madeBy = new Map();
-  for (const { url, before, after } of pages) {
-    if (!isHtml(before) || !isHtml(after)) continue;
+  for (const { url, before, after, html } of pages) {
+    if (!html) continue;
     const made = before === after ? { changes: new Set(), own: false } : blockChanges(before, after);
     changesOf.set(url, made);
     const bySite = madeBy.get(site(url)) ?? madeBy.set(site(url), new Map()).get(site(url));
@@ -176,9 +188,62 @@ function onlySiteWideChanges(pages) {
   };
 }
 
-function sameText(url, a, b, sameOnSite) {
-  if (isHtml(a) && isHtml(b)) return sameOnSite(url);
+function sameText(url, a, b, html, sameOnSite) {
+  if (html) return sameOnSite(url);
   return !isHtml(a) && !isHtml(b) && maskTimes(a) === maskTimes(b);
+}
+
+// Where the runs of a diff sit on one side of it, as [start, end) spans of that side's blocks, mine being the op that
+// takes a block from it. A run with none of that side's blocks is an empty span at the point it sits.
+function spansIn(ops, mine) {
+  const spans = [];
+  let at = 0, span = null;
+  for (const [op] of ops) {
+    if (op === ' ') {
+      if (span) spans.push(span);
+      span = null;
+      at++;
+      continue;
+    }
+    span ??= [at, at];
+    if (op === mine) span[1] = ++at;
+  }
+  if (span) spans.push(span);
+  return spans;
+}
+
+// Some pages differ from themselves between two fetches seconds apart: a request id in a hidden div, a list of other
+// talks drawn at random. A change counts only apart from what a second fetch disagrees with the first on. The blocks
+// such a list repeats, such as "by", line up by chance between the two fetches, so a change within SLACK blocks of
+// a span they disagree on is taken for theirs too: on gdcvault.com one landed a block away. A real edit that close
+// to such text goes unseen.
+const SLACK = 1;
+function onlyRefetchNoise(saved, first, second) {
+  const [before, a, b] = [saved, first, second].map(pageBlocks);
+  const changes = lineOps(before, a, MAX_EDITS), noise = lineOps(a, b, MAX_EDITS);
+  if (!changes || !noise) return false;
+  const spans = [...spansIn(changes, '+').map(([s, e]) => ({ s, e, noise: false })), ...spansIn(noise, '-').map(([s, e]) => ({ s, e, noise: true }))]
+    .sort((x, y) => x.s - y.s || x.e - y.e);
+  let group = null;
+  for (const span of spans) {
+    if (group && span.s <= group.e + SLACK) {
+      group.e = Math.max(group.e, span.e);
+      group.noise ||= span.noise;
+      continue;
+    }
+    if (group && !group.noise) return false;
+    group = { ...span };
+  }
+  return !group || group.noise;
+}
+
+async function readsSameAgain(url, saved, first) {
+  let again;
+  try { again = await fetchText(url, {}); } catch (e) {
+    if (e instanceof Failed) return false;
+    throw e;
+  }
+  return onlyRefetchNoise(saved, first, again.text);
 }
 
 const linksIn = (text, base) => new Set([...text.matchAll(/\]\(\s*<?([^)\s>]+)|(?<![(<\w])(https?:\/\/[^\s)>\]]+)/g)].flatMap(m => {
@@ -210,16 +275,19 @@ async function fetchUrl(chain, was, { data }) {
   return { got, sent };
 }
 
-function checkUrl(id, chain, chains, { got, sent }, { data, body }, sameOnSite) {
+async function checkUrl(id, chain, chains, { got, sent }, { data, body }, sameOnSite) {
   const latest = chain.at(-1);
   if (got.status === 304) return { result: 'unchanged', note: ' (304)', etag: sent.etag ?? null, lastModified: sent.lastModified ?? null };
   const hash = sha256(got.text);
   const headers = { etag: got.etag, lastModified: got.lastModified };
   if (data.sha256 && hash === data.sha256) return { result: 'unchanged', ...headers };
   const manifest = chains.files.get(latest).manifest;
-  if (data.sha256 && !manifest && sameText(data.url, body, got.text, sameOnSite)) return { result: 'unchanged', note: ' (same text)', ...headers };
+  const html = readAsHtml(body, got);
+  if (data.sha256 && !manifest && (sameText(data.url, body, got.text, html, sameOnSite) || (html && await readsSameAgain(data.url, body, got.text)))) {
+    return { result: 'unchanged', note: ' (same text)', ...headers };
+  }
   // A sign-in or challenge page served in place of the page would replace the source with itself.
-  const [had, has] = [wordCount(body), wordCount(got.text)];
+  const [had, has] = [wordCount(body, html), wordCount(got.text, html)];
   if (!manifest && had >= 200 && has * 4 < had) {
     throw new Failed(`the page served has ${plural(has, 'word')} where the saved copy has ${had}; it may be a sign-in or challenge page, so open it in a browser`);
   }
@@ -329,7 +397,7 @@ async function main() {
   const urls = ids.filter(id => !isGit(id));
   const fetched = await inPool(urls, 8, id => guarded(() => fetchUrl(chains.chains.get(id), before.sources?.[id], copies.get(id))));
   const sameOnSite = onlySiteWideChanges(urls.flatMap((id, i) => fetched[i].got?.text
-    ? [{ url: copies.get(id).data.url, before: copies.get(id).body, after: fetched[i].got.text }]
+    ? [{ url: copies.get(id).data.url, before: copies.get(id).body, after: fetched[i].got.text, html: readAsHtml(copies.get(id).body, fetched[i].got) }]
     : []));
   for (const [i, id] of urls.entries()) {
     results.set(id, fetched[i].result === 'failed' ? fetched[i]
