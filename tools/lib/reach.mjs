@@ -38,12 +38,13 @@ export const routesFor = (hits, cwd, agent) => routesOf(hits.map(h => h.domain),
 
 // A running session as a prompt in cwd sees it: its routes, and the notes, rules and pages delivery may give it. Session
 // start finds the routes itself, since it is what records them.
-export async function sessionView(sid, cwd, agent) {
-  const hits = sessionHits(sid, cwd);
+export async function viewFor(hits, cwd, agent, { settle = true } = {}) {
   const reach = routesFor(hits, cwd, agent);
-  const notes = settledNotes(await loadNotesAsync(reach.readable));
-  return viewOf(reach, notes, deliveryFor(hits, null, cwd));
+  const loaded = await loadNotesAsync(reach.readable);
+  return viewOf(reach, settle ? settledNotes(loaded) : loaded, deliveryFor(hits, null, cwd));
 }
+
+export const sessionView = (sid, cwd, agent) => viewFor(sessionHits(sid, cwd), cwd, agent);
 
 const reaching = (notes, reaches) => Object.fromEntries(Object.entries(notes).filter(([, n]) => reaches(n)));
 

@@ -32,7 +32,7 @@ function pointers(event, reach, pageNotes, said) {
   const entries = Object.entries(pageNotes).filter(([, p]) => reach.keywordPage(p));
   const pages = duePages(event, pointedPages(event, entries, mentioned(entries, said), said));
   return {
-    noun: 'page', head: 'Vault pages on this request. Read the ones that bear on it:', items: pages.map(h => pageLine(h.key, h.note)),
+    noun: 'page', head: 'Vault pages on this request. Read the ones that bear on it:', items: pages.map(h => pageLine(h.key, h.note)), reaches: pages.map(h => h.key),
     mark: n => {
       markPages(event, pages.slice(0, n), Infinity);
       recordUse('pointer', pages.slice(0, n).map(h => h.key), { vault: inVaultFolder(event.cwd) });
@@ -54,7 +54,7 @@ async function passages(event, agent, notes, said) {
   const instead = lookup ? ` They stand in for asking the \`${lookup}\` agent: answer from them where they cover the request, and ask it only for what they leave out.` : '';
   return {
     noun: 'excerpt', head: `Vault excerpts for this request, the passages of the user's knowledge base that best match it.${instead} Where they differ from what you remember, they hold.`,
-    items: found.map(s => `### ${[s.title, s.path].filter(Boolean).join(' › ')} (${s.key}, ${s.label})\n${s.text}`),
+    items: found.map(s => `### ${[s.title, s.path].filter(Boolean).join(' › ')} (${s.key}, ${s.label})\n${s.text}`), reaches: found.map(s => s.key),
     mark: n => {
       markMany('excerpts', sid, found.slice(0, n).map(sectionMark));
       recordUse('excerpt', found.slice(0, n).map(s => (s.label === 'raw file' ? s.rel : s.key)));
@@ -72,6 +72,22 @@ function nudge(event, agent, reach, notes) {
   return guarded('lookup nudge', () => hasScopeTopics(reach.readable, notes), false) ? lookupNudge(lookup) : '';
 }
 
+// What a typed prompt brings a session with the view it has, and how much of it the output budget kept. It reads the
+// session's markers and writes none, so a tool can ask what the hook would show; prompt() marks what was kept.
+// reaches are the pages the output points to, or shows excerpts of, best first.
+export async function promptContext(event, agent, { reach, notes, rules, pages }) {
+  const said = String(event.text ?? '');
+  const found = await passages(event, agent, notes, said);
+  // Excerpts come from the best pages, so pointers to read them would only send the agent to what it holds.
+  const sections = [late(event.session, reach, rules), excerpts(event.session, reach, rules, said), found ?? pointers(event, reach, pages, said)];
+  // Page pointers or excerpts that fit take the nudge's place. Without them it goes as the tail, which always fits, after
+  // anything the budget left out.
+  const tail = nudge(event, agent, reach, notes);
+  let { text: context, kept } = fitContext(sections);
+  if (tail && !kept[2]) ({ text: context, kept } = fitContext(sections, { tail }));
+  return { context, sections, kept, excerpted: Boolean(found), reaches: sections[2].reaches.slice(0, kept[2]) };
+}
+
 export async function prompt(event, agent) {
   const sid = event.session;
   if (!sid) return null;
@@ -81,16 +97,7 @@ export async function prompt(event, agent) {
   touchSession(event, undefined, agent.name, { prompted: event.typed !== false });
   // A Deny at the prompt leaves the keep's record unallowed, which only a prompt agent's records mean.
   if (agent.consent === 'prompt') guarded('denied offers', () => markDenied(sid));
-  const said = String(event.text ?? '');
-  const { reach, notes, rules, pages } = await sessionView(sid, event.cwd, agent);
-  const found = await passages(event, agent, notes, said);
-  // Excerpts come from the best pages, so pointers to read them would only send the agent to what it holds.
-  const sections = [late(sid, reach, rules), excerpts(sid, reach, rules, said), found ?? pointers(event, reach, pages, said)];
-  // Page pointers or excerpts that fit take the nudge's place. Without them it goes as the tail, which always fits, after
-  // anything the budget left out.
-  const tail = nudge(event, agent, reach, notes);
-  let { text: context, kept } = fitContext(sections);
-  if (tail && !kept[2]) ({ text: context, kept } = fitContext(sections, { tail }));
+  const { context, sections, kept } = await promptContext(event, agent, await sessionView(sid, event.cwd, agent));
   // What the budget cut is neither marked delivered nor counted as shown, so a later prompt brings it.
   sections.forEach((s, i) => s?.mark(kept[i]));
   markShown(sid, sections.flatMap((s, i) => s?.keys?.slice(0, kept[i]) ?? []));
