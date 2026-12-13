@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isBuiltin } from 'node:module';
 import {
-  config, vaultPath, moveFile, foldCase, shortHash, plural, today, daysBetween, datedFiles, filesIn, pickRows, proposalRows, rewriteText, writeText, lf, readJsonSafe, toPosix, memo, statePath, isVaultOnly, isMarkerName, clock, inVaultFolder,
+  config, vaultPath, moveFile, foldCase, shortHash, plural, today, daysBetween, datedFiles, filesIn, pickRows, proposalRows, rewriteText, writeText, lf, readJsonSafe, toPosix, memo, statePath, isVaultOnly, isMarkerName, clock, inVaultFolder, toolCommand,
   PROPOSAL_MODES, autonomyProblem, aboveZero, domainEntries, configView, declaredDomains, LOCAL_CONFIG, SHARED_CONFIG,
 } from './vault.mjs';
 import { editsFile, sentToHook, hookMatchers, listedAgents, typedFor, hasAgent, AGENT_NAME } from './agents.mjs';
@@ -174,7 +174,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
     }
   }
   // changes.md goes stale on its own when a change is put back by hand, which the next build or turn's end lists.
-  for (const f of build({ check: true, notes })) add(f === 'changes.md' || f.startsWith('wiki/') ? 'warn' : 'error', f, f.startsWith('wiki/') ? 'its TL;DR is stale; run node tools/build.mjs' : 'stale; run node tools/build.mjs');
+  for (const f of build({ check: true, notes })) add(f === 'changes.md' || f.startsWith('wiki/') ? 'warn' : 'error', f, f.startsWith('wiki/') ? `its TL;DR is stale; run ${toolCommand('build.mjs')}` : `stale; run ${toolCommand('build.mjs')}`);
   lintCode(add);
   lintSkillCopies(found);
   return found.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
@@ -799,7 +799,7 @@ function lintDerived(add, hashOf, versions) {
     for (const anchor of anchorsIn(body).bad) add('warn', f, `anchor ${anchor} isn't [p. N] or [t=hh:mm:ss]`);
     const now = versions.get(data.extractor);
     if (now !== undefined && String(data.extractor_version ?? '') !== now) {
-      add('warn', f, `made by ${data.extractor} ${data.extractor_version}, and ${data.extractor} is ${now} now. Run node tools/extract.mjs ${rawFile(source) ?? source}`);
+      add('warn', f, `made by ${data.extractor} ${data.extractor_version}, and ${data.extractor} is ${now} now. Run ${toolCommand('extract.mjs', rawFile(source) ?? source)}`);
     }
   }
 }
@@ -897,7 +897,7 @@ function lintEvidence(n, ctx, add) {
       const { texts, why } = rel ? textsOf(rel) : {};
       if (!rel) add('warn', n.rel, `an Evidence line cites ${source}. Cite a URL or a file under raw/ that exists`);
       else if (why === 'image') add('warn', n.rel, `an Evidence line quotes ${rel}, an image, as a source. What an image shows is a reading: give it basis reading`);
-      else if (why) add('warn', n.rel, `"${quote}" can't be checked: ${rel} has no derived text. Run node tools/extract.mjs ${rel}, or save it as UTF-8`);
+      else if (why) add('warn', n.rel, `"${quote}" can't be checked: ${rel} has no derived text. Run ${toolCommand('extract.mjs', rel)}, or save it as UTF-8`);
       else if (texts && !saidIn(quote, texts)) add('warn', n.rel, `"${quote}" isn't in ${rel}. Quote the file's own words, with … where you leave some out`);
     } else {
       unchecked.push({ note: n.rel, cites: source, quote });

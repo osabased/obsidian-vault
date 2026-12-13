@@ -116,7 +116,7 @@ test('decisions.md lists picks with no domain under their own heading', t => {
 test('a session no domain reaches hears how to record picks, unless its folder is quiet', t => {
   const v = vault(t);
   const dir = folder(t);
-  assert.match(context(v, dir), /record each pick the user makes between options you showed them.*with the vault's `pick` tool/);
+  assert.match(context(v, dir), /record it with the vault's `pick` tool/);
   v.write('vault.local.json', `${JSON.stringify({ ...JSON.parse(v.read('vault.local.json')), quiet: [dir, `${dir}/**`] }, null, 2)}\n`);
   assert.doesNotMatch(context(v, dir), /`pick` tool/);
 });

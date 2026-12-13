@@ -90,14 +90,14 @@ test('a domain set to manual stops page writes in it alone; global and auto doma
   assert.match(denied(editVault(v, sid, 'wiki/glim/code/code.md', 'Write', { content: pageNote() }, v.project)) ?? '', MANUAL_REFUSAL);
   assert.equal(denied(editVault(v, sid, 'wiki/global/code/code.md', 'Write', { content: pageNote({ domain: 'global' }) }, v.project)), null);
   const text = context(v);
-  assert.match(text, /For glim, capture is manual, so propose no rules and write no pages there/);
+  assert.match(text, /For glim, capture is manual, so leave rules and pages there to \/ingest/);
   assert.doesNotMatch(text, /from this session/);
   assert.match(text, /Write what is worth keeping/);
 });
 
-test('with rules off and only global manual, the start note says to write no pages in global', t => {
+test('with rules off and only global manual, the start note says to leave pages in global to /ingest', t => {
   const v = vaultWith(t, { rules: false, autonomy: MANUAL }, { domains: { glim: { autonomy: { capture: 'auto', askFirst: [] } } } });
-  assert.match(context(v), /Write what is worth keeping.*Capture is manual for global, so write no pages there\./);
+  assert.match(context(v), /Write what is worth keeping.*Capture is manual for global, so leave pages there to \/ingest\./);
 });
 
 test('under top-level capture manual a project session starts no domain', t => {

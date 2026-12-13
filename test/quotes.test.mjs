@@ -202,7 +202,7 @@ test('a binary source is checked against its derived text', t => {
   const frames = quote => pdf(quote, 'frames', 'Size each frame at 8 bytes.', 'Pad a frame to 16.');
   const none = frames('the spec says frames are 8 bytes');
   assert.equal(none.code, 1);
-  assert.match(none.stderr, /raw\/refs\/spec\.pdf has no text propose\.mjs can read: it isn't UTF-8 and has no derived text\. Run node tools\/extract\.mjs raw\/refs\/spec\.pdf, or save it as UTF-8/);
+  assert.match(none.stderr, /raw\/refs\/spec\.pdf has no text propose\.mjs can read: it isn't UTF-8 and has no derived text\. Run node "[^"]+extract\.mjs" raw\/refs\/spec\.pdf, or save it as UTF-8/);
   v.write(`derived/${sha256(spec)}.md`, withFields(
     { kind: 'pdf', extractor: 'fixture', extractor_version: "'1.0'", source: 'raw/refs/spec.pdf' },
     '[p. 1]\nA frame is 8 bytes long.\nThe header comes\n[p. 2]\nbefore every frame.\n',
@@ -299,8 +299,8 @@ test('lint warns once per quote it cannot check against a binary with no derived
   const v = makeVault(t, { presets: ['archive'] });
   v.write('wiki/glim/code/talk-rule.md', sourceRule('talk', 'raw/refs/talk.mp4 · dated 2026-10-01 · "the talk opens on cells"', 'raw/refs/talk.mp4 · dated 2026-10-01 · "and closes on grids"'));
   assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/code/talk-rule.md'), [
-    '"the talk opens on cells" can\'t be checked: raw/refs/talk.mp4 has no derived text. Run node tools/extract.mjs raw/refs/talk.mp4, or save it as UTF-8',
-    '"and closes on grids" can\'t be checked: raw/refs/talk.mp4 has no derived text. Run node tools/extract.mjs raw/refs/talk.mp4, or save it as UTF-8',
+    `"the talk opens on cells" can't be checked: raw/refs/talk.mp4 has no derived text. Run ${v.command('extract.mjs', 'raw/refs/talk.mp4')}, or save it as UTF-8`,
+    `"and closes on grids" can't be checked: raw/refs/talk.mp4 has no derived text. Run ${v.command('extract.mjs', 'raw/refs/talk.mp4')}, or save it as UTF-8`,
   ]);
 });
 
@@ -360,7 +360,7 @@ test('a file too large to read whole is a binary: no text, no derived text, and 
   assert.deepEqual(quoteTexts('raw/refs/huge.txt'), { why: 'no derived text' });
   assert.equal(lineCount('raw/refs/huge.txt'), null);
   assert.deepEqual(await evidenceWarnings(v, 'wiki/glim/code/huge-rule.md'), [
-    '"the log is long" can\'t be checked: raw/refs/huge.txt has no derived text. Run node tools/extract.mjs raw/refs/huge.txt, or save it as UTF-8',
+    `"the log is long" can't be checked: raw/refs/huge.txt has no derived text. Run ${v.command('extract.mjs', 'raw/refs/huge.txt')}, or save it as UTF-8`,
   ]);
 });
 

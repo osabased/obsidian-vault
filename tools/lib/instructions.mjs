@@ -18,15 +18,18 @@ const HOLD = [HOLD_RULE, RELEASE].join(' ');
 // folder's instructions say how it writes and logs pages, so its note leaves pages out.
 // The propose tool's description draws the same line.
 export const RULE_LINE = "A rule is only for a silent or costly mistake an agent would make at a set moment unless told, and it needs the user's words, a failure or a dated source.";
-const pagesLine = (under = '') => `Write what is worth keeping, an answer drawn from the vault included, as a page${under} (format: \`${toPosix(vaultPath('reference', 'notes.md'))}\`, Pages), and end your final reply with one line naming the pages you wrote or changed.`;
-const globalDir = () => ` under \`${toPosix(vaultPath('wiki', 'global'))}/\``;
+const WRITE = 'Write what is worth keeping, an answer drawn from the vault included, as a page';
+const REPLY = 'and end your final reply with one line naming the pages you wrote or changed.';
+// The vault's path comes once: a session outside its folder can't guess it, and the format page sits in it.
+const pagesLine = () => `${WRITE} (format: \`${toPosix(vaultPath('reference', 'notes.md'))}\`, Pages), ${REPLY}`;
+const globalPagesLine = () => `${WRITE} under \`${toPosix(vaultPath('wiki', 'global'))}/\` (format: Pages in \`reference/notes.md\` of that vault), ${REPLY}`;
 
 // Under capture manual the propose and domain tools and the edit hook refuse every capture outside the vault folder, so
 // the session is told to leave the vault alone rather than learn it from refusals.
 const MANUAL = 'capture is manual, so the vault grows only through /ingest in the vault folder.';
-const LEAVE = 'Propose no rules and write no vault pages from this session.';
+const LEAVE = 'Leave rules and pages to it.';
 // The same for some of the session's domains only, beside the others' modes.
-const LEAVE_THESE = 'capture is manual, so propose no rules and write no pages there; they grow only through /ingest in the vault folder.';
+const LEAVE_THESE = 'capture is manual, so leave rules and pages there to /ingest in the vault folder.';
 
 // What the agent does under each mode the autonomy setting reads as, for taste and practice rules.
 const WHAT = {
@@ -70,15 +73,19 @@ export function proposeNote(domains, vaultFolder = false) {
 
 // What a session hears instead of proposeNote while the vault has rules off.
 export function pagesNote(domains) {
-  if (allManual(domains)) return `Vault: ${MANUAL} Write no vault pages from this session.`;
+  if (allManual(domains)) return `Vault: ${MANUAL} Leave pages to it.`;
   const manual = manualOf(domains);
-  const none = manual.length ? ` Capture is manual for ${joinList(manual, 'and')}, so write no pages there.` : '';
+  const none = manual.length ? ` Capture is manual for ${joinList(manual, 'and')}, so leave pages there to /ingest.` : '';
   return `Vault: ${pagesLine()}${none}`;
 }
 
+// A subagent starts with none of its session's notes, so this is where it hears how to hand back what it learned.
+export const subagentPagesNote = domains => (allManual(domains) ? '' : `Vault: ${pagesLine()}`);
+
 export function pickNote() {
   return [
-    "Vault: record each pick the user makes between options you showed them, and each comment on a piece of work, with the vault's `pick` tool.",
+    "Vault: when the user picks between options you showed them, or comments on one piece of work, record it with the vault's `pick` tool.",
+    'A pick you make alone while the user is away is provisional.',
     'Before building or reviewing a piece that has picks, call `pick` with `show` and the subject, and keep to what it returns.',
   ].join(' ');
 }
@@ -97,7 +104,7 @@ export function uncoveredNote({ quiet = false } = {}) {
   if (!rulesOn()) {
     return [
       'Vault: this project is in no domain.',
-      pagesLine(globalDir()),
+      globalPagesLine(),
       ...(quiet ? [] : [
         "For pages that would not fit global, suggest a domain to the user in your reply (a name, a title, and a file in this project that marks its kind), and call the vault's `domain` tool once they agree.",
       ]),
@@ -108,7 +115,7 @@ export function uncoveredNote({ quiet = false } = {}) {
     GLOBAL[proposalMode('global')],
     'The same holds for knowledge rules in this project: hold them as `global` rules with `applies_to` globs, and release them before your final reply.',
     RULE_LINE,
-    pagesLine(globalDir()),
+    globalPagesLine(),
     ...(quiet ? [] : [
       "If it holds only for projects like this one, suggest a domain to the user in your reply (a name, a title, and a file in this project that marks its kind), and call the vault's `domain` tool once they agree.",
     ]),

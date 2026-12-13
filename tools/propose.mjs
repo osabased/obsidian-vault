@@ -14,8 +14,16 @@ const topicLines = () => [...domainTopics()].flatMap(([d, topics]) => (topics.le
 const S = 'string';
 const row = (label, help, indent) => ({ label, help, ...(indent && { indent }) });
 
-// The schema keeps only named fields, so the rows below reach --help alone. Nine fields say "see basis", so basis carries their
-// content in short.
+// The schema keeps only named fields, so the rows below reach --help alone, and each basis names in CITES the fields it takes. Those
+// fields carry no description of their own, and a session with rules off, which proposes pages only, reads no more.
+const CITES = {
+  stated: 'quote, or page and quote',
+  inferred: 'quote',
+  pick: 'pick and asked',
+  reading: 'reading',
+  failure: 'error, fix and file',
+  source: 'source, source_date and quote',
+};
 const BASES = [
   row('stated', ["the user's words state the rule. quote: their words, as they typed them in this session.", "page: instead of a session, the vault path of a page of the user's own, one with author: user, like wiki/<domain>/<topic>/<slug>.md; quote is their words on that page, and propose.mjs refuses one it doesn't hold. The page's frontmatter and its ## Agent notes aren't the user's words."], 2),
   row('inferred', ['rewords only, taste and practice: you generalized a correction. quote: the words you generalized, as the user typed them.', 'A quote may leave words out with …; propose.mjs refuses one the user never typed in this session.'], 2),
@@ -25,7 +33,6 @@ const BASES = [
   row('source', ['knowledge only: a dated source shows it.', 'source: its URL, or a file under raw/refs/.', 'source_date: when the source was published or last updated, as YYYY-MM-DD.', "quote: the source's words; propose.mjs refuses one a text file under raw/refs/ doesn't hold."], 2),
 ];
 
-const BASIS = "what backs the rule, written into the note as given. stated: the user's words; give quote, or, instead of a session, page (the vault path of the user's own page, author: user) and quote from it. inferred (rewords only): quote the words you generalized. pick (taste and practice, when the user asks): pick, the id of a raw/picks/ row (q-), and asked. reading (rewords only): reading, what you saw in one line. failure (knowledge only): error as printed, fix, file you fixed. source (knowledge only): source (URL or raw/refs/ file), source_date (YYYY-MM-DD) and quote, the source's words.";
 
 const fields = () => [
   { name: 'domain', type: S, help: ["this session's domain (in the vault folder, any domain that isn't vaultOnly), or global for every project;", 'a session in a folder no domain reaches proposes to global only'] },
@@ -35,9 +42,9 @@ const fields = () => [
   { name: 'not', type: S },
   { name: 'because', type: S, help: ["the user's reason, or for knowledge the cause; empty rather than invented"] },
   { name: 'topic', type: S, help: ["a short topic; reuse one the domain's rules or pages have, or one of its listed topics:", ...topicLines()], describe: "a short topic; reuse one the domain's rules or pages have, or one the start note lists" },
-  { name: 'basis', type: S, enum: ['stated', 'inferred', 'pick', 'reading', 'failure', 'source'], help: ['and what to cite for it, written into the note as given:'], describe: BASIS },
+  { name: 'basis', type: S, enum: ['stated', 'inferred', 'pick', 'reading', 'failure', 'source'], help: ['and what to cite for it, written into the note as given:'], describe: `what backs the rule: ${Object.entries(CITES).map(([basis, cites]) => `${basis} (${cites})`).join(', ')}. A quote is the user's words as they typed them in this session, with … for words left out.` },
   ...BASES,
-  ...['quote', 'page', 'pick', 'reading', 'error', 'fix', 'file', 'source', 'source_date'].map(name => ({ name, type: S, describe: 'see basis' })),
+  ...['quote', 'page', 'pick', 'reading', 'error', 'fix', 'file', 'source', 'source_date'].map(name => ({ name, type: S })),
   { name: 'keywords', type: 'string[]', help: ['words a request about it would use'] },
   { name: 'applies_to', type: 'string[]', help: ['globs from the project root; give them to a rule about code or files'] },
   { name: 'triggers', type: 'string[]', help: ['regexes tested against the new text of an edit; when given, the rule applies only if one matches', 'A rule needs keywords or applies_to.', "always: true is the user's to set in Obsidian, so propose.mjs refuses it."] },

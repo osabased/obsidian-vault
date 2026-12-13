@@ -78,16 +78,20 @@ test('the domain-name scan reads the reference files too', t => {
   assert.deepEqual(namedIn(dir, { zorblax: { title: 'Zorblax' } }), ['reference/notes.md:3: key "zorblax"']);
 });
 
-// The notes name tools, not scripts, so no path or session id differs between machines or sessions.
+// The notes name tools, not scripts, so no session id differs between sessions. The vault's path, which differs between
+// machines and is the fixture's in a test, is measured as a placeholder.
 const notesOf = (out, re) => (out?.hookSpecificOutput?.additionalContext ?? '').split('\n\n').filter(b => re.test(b)).join('\n\n');
+const bare = (v, text) => text.split(v.root.replace(/\\/g, '/')).join('<vault>');
 
 test('a domain session\'s propose and pick notes stay within budget, name the vault\'s tools and keep what nothing else tells the agent', t => {
-  const text = notesOf(makeVault(t).startSession(sessionId()), /`propose` tool|`pick` tool/);
-  assert.ok(text.length <= 1900, `the propose and pick notes are ${text.length} characters:\n${text}`);
+  const v = makeVault(t);
+  const text = bare(v, notesOf(v.startSession(sessionId()), /`propose` tool|`pick` tool/));
+  assert.ok(text.length <= 1850, `the propose and pick notes are ${text.length} characters:\n${text}`);
   // The vault skill finds the tool that sets the mode by the name this note gives it.
   assert.match(text, /through the vault's `propose` tool/);
   assert.match(text, /through the vault's `autonomy` tool/);
-  assert.match(text, /with the vault's `pick` tool/);
+  assert.match(text, /record it with the vault's `pick` tool/);
+  assert.match(text, /A pick you make alone while the user is away is provisional\./);
   assert.match(text, /call `pick` with `show` and the subject/);
   assert.doesNotMatch(text, /\.mjs|node "|\bpipe|heredoc|shell/i);
   // propose checks only quotes of the user's words against the session, so nothing else holds an agent to it.
@@ -103,15 +107,16 @@ test('every mode\'s note names the propose tool and what it takes, with no scrip
   const ask = notesOf(makeVault(t, { config: { proposals: 'ask' } }).startSession(sessionId()), /`propose` tool/);
   assert.match(ask, /offer a rule through the vault's `propose` tool and do what it returns; nothing is written until the user agrees\./);
   const off = notesOf(makeVault(t, { config: { proposals: 'off' } }).startSession(sessionId()), /capture is manual/);
-  assert.match(off, /Propose no rules and write no vault pages from this session\./);
+  assert.match(off, /Leave rules and pages to it\./);
   assert.doesNotMatch(off, /`propose` tool|\.mjs/);
 });
 
 test('a session no domain reaches gets its note within budget, naming the tools that set the mode and start a domain', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-uncovered-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const text = notesOf(makeVault(t).startSession(sessionId(), { cwd: dir }), /no domain/);
-  assert.ok(text.length <= 1300, `the no-domain note is ${text.length} characters:\n${text}`);
+  const v = makeVault(t);
+  const text = bare(v, notesOf(v.startSession(sessionId(), { cwd: dir }), /no domain/));
+  assert.ok(text.length <= 1140, `the no-domain note is ${text.length} characters:\n${text}`);
   assert.match(text, /through the vault's `autonomy` tool/);
   assert.match(text, /vault's `domain` tool/);
   assert.doesNotMatch(text, /\.mjs|node "|\bpipe|heredoc|shell/i);
@@ -141,17 +146,17 @@ function toolsListed(root, clientInfo) {
   });
 }
 
-test('the vault\'s tools/list for Claude Code stays within 13,200 characters', async t => {
+test('the vault\'s tools/list for Claude Code stays within 12,580 characters', async t => {
   const v = makeVault(t);
   v.makeLive();
   const tools = await toolsListed(v.root, { name: 'claude-code', version: '2.1.309' });
   assert.deepEqual(tools.map(x => x.name).sort(), ['autonomy', 'domain', 'keep', 'log', 'pick', 'propose', 'search', 'status', 'undo']);
   const sizes = tools.map(x => [x.name, JSON.stringify(x).length]).sort((a, b) => b[1] - a[1]);
   const total = sizes.reduce((sum, [, n]) => sum + n, 0);
-  assert.ok(total <= 13200, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
+  assert.ok(total <= 12580, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
 });
 
-test("with a parts catalog, search offers catalog and group, and the vault's tools/list stays within 13,500 characters", async t => {
+test("with a parts catalog, search offers catalog and group, and the vault's tools/list stays within 12,880 characters", async t => {
   const v = makeVault(t);
   v.write('catalog/ref.jsonl', `${JSON.stringify({ id: 'a#1', source_file: 'a.rbxm', part_class: 'Beam', name: 'Beam', props: {} })}\n`);
   v.makeLive();
@@ -159,22 +164,26 @@ test("with a parts catalog, search offers catalog and group, and the vault's too
   const search = tools.find(x => x.name === 'search');
   assert.ok(search.inputSchema.properties.catalog && search.inputSchema.properties.group);
   const total = tools.reduce((sum, x) => sum + JSON.stringify(x).length, 0);
-  assert.ok(total <= 13500, `tools/list is ${total} characters`);
+  assert.ok(total <= 12880, `tools/list is ${total} characters`);
 });
 
 const startContext = out => out?.hookSpecificOutput?.additionalContext ?? '';
 const subagentContext = (v, sid) => startContext(v.hook('subagent-start', { session_id: sid, cwd: v.project, hook_event_name: 'SubagentStart', agent_type: 'general-purpose', agent_id: 'agent-1' }));
 
-test('the topics note asks for no page filing: a subagent leaves pages to its session, and capture manual writes none', t => {
+test('a subagent hears where the page format lives and to hand its answer back as a page, and capture manual hears to leave pages to /ingest', t => {
   const v = makeVault(t, { presets: ['glim'] });
   const sid = sessionId();
   v.startSession(sid);
   const sub = subagentContext(v, sid);
   assert.match(sub, /is the user's knowledge base/);
-  assert.doesNotMatch(sub, /as a page|File a useful answer/);
+  assert.match(sub, /as a page \(format: `[^`]*\/reference\/notes\.md`, Pages\), and end your final reply with one line naming the pages you wrote or changed/);
+  assert.equal(sub.match(/reference\/notes\.md/g)?.length, 1);
+  const manualSub = (() => { const m = makeVault(t, { presets: ['glim'], config: { proposals: 'off' } }); const s = sessionId(); m.startSession(s); return subagentContext(m, s); })();
+  assert.match(manualSub, /is the user's knowledge base/);
+  assert.doesNotMatch(manualSub, /as a page/);
   const manual = startContext(makeVault(t, { presets: ['glim'], config: { proposals: 'off' } }).startSession(sessionId()));
   assert.match(manual, /is the user's knowledge base/);
-  assert.match(manual, /write no vault pages/);
+  assert.match(manual, /Leave rules and pages to it/);
   assert.doesNotMatch(manual, /as a page|File a useful answer/);
 });
 
@@ -196,20 +205,23 @@ test('a session in no domain is told the vault path of global and of the format 
     v.write('vault.config.json', `${JSON.stringify({ ...JSON.parse(v.read('vault.config.json')), rules })}\n`);
     const text = notesOf(v.startSession(sessionId(), { cwd: dir }), /no domain/);
     assert.ok(text.includes(`under \`${root}/wiki/global/\``), `rules ${rules}: ${text}`);
-    assert.ok(text.includes(`\`${root}/reference/notes.md\``), `rules ${rules}: ${text}`);
+    assert.match(text, /\(format: Pages in `reference\/notes\.md` of that vault\)/, `rules ${rules}`);
+    assert.equal(text.split(root).length - 1, 1, `the vault's path comes once: ${text}`);
     assert.doesNotMatch(text, /a file here|rules are off in this vault/, `rules ${rules}`);
   }
 });
 
-test("propose's schema says in basis what each field that points to it holds, and leaves the topic list to the start note", t => {
+test("propose's schema names in basis the fields each basis takes, describes none of them twice, and leaves the topic list to the start note", t => {
   const v = makeVault(t);
   const { properties } = JSON.parse(v.run('propose.mjs', ['--schema']).stdout).inputSchema;
-  const pointing = Object.entries(properties).filter(([, p]) => p.description === 'see basis').map(([name]) => name);
-  assert.deepEqual(pointing, ['quote', 'page', 'pick', 'reading', 'error', 'fix', 'file', 'source', 'source_date']);
+  const takes = ['quote', 'page', 'pick', 'reading', 'error', 'fix', 'file', 'source', 'source_date'];
+  for (const name of takes) assert.equal(properties[name].description, undefined, `${name} is described by basis`);
   const { description } = properties.basis;
   assert.doesNotMatch(description, /:$/);
-  for (const name of pointing) assert.ok(description.includes(name), `basis says nothing of ${name}`);
+  for (const name of [...takes, 'asked']) assert.match(description, new RegExp(`\\b${name}\\b`), `basis says nothing of ${name}`);
   for (const b of properties.basis.enum) assert.ok(description.includes(b), `basis says nothing of ${b}`);
+  assert.match(description, /as they typed them in this session/);
+  assert.match(description, /…/);
   assert.doesNotMatch(properties.topic.description, /\b\w+: \w+, /);
 });
 
@@ -220,5 +232,19 @@ test("the lint skill's Upkeep section runs every script from the vault folder, w
   assert.ok(upkeep.length > 100);
   assert.doesNotMatch(upkeep, /node tools\//);
   assert.match(upkeep, /`<vault>` is the vault folder/);
-  for (const m of upkeep.matchAll(/node <vault>\/tools\/([\w-]+\.mjs)/g)) assert.ok(fs.existsSync(path.join(ROOT, 'tools', m[1])), m[1]);
+  for (const m of upkeep.matchAll(/node "<vault>\/tools\/([\w-]+\.mjs)"/g)) assert.ok(fs.existsSync(path.join(ROOT, 'tools', m[1])), m[1]);
+});
+
+// The writing skill belongs to a Claude Code plugin, so only reference/notes.md names it, with "when your agent has it", and the
+// skills point to that section, which keeps the Codex copies in .agents/ from telling Codex to load a skill it lacks.
+test('the skills that write pages point to the Pages section of reference/notes.md, which alone names the writing skill', () => {
+  const notes = fs.readFileSync(path.join(ROOT, 'reference', 'notes.md'), 'utf8');
+  assert.match(notes, /load the `mattpocock-skills:writing-for-agents` skill when your agent has it/);
+  for (const dir of ['.claude', '.agents']) {
+    for (const skill of ['ingest', 'distill', 'lint']) {
+      const text = fs.readFileSync(path.join(ROOT, dir, 'skills', skill, 'SKILL.md'), 'utf8');
+      assert.match(text, /`reference\/notes\.md` says under Pages/, `${dir}/${skill}`);
+      assert.doesNotMatch(text, /writing-for-agents/, `${dir}/${skill} names a skill Codex may lack`);
+    }
+  }
 });

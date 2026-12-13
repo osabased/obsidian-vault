@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  config, plural, toPosix, pathKey, guarded, errorsLog, localDay, today, usageRows, appendLog, proposalRows, isVaultOnly, sessionReach, cwdOf, queueRows, isMarkerName, domainsFor, isFileAt,
+  config, plural, toPosix, pathKey, guarded, errorsLog, localDay, today, usageRows, appendLog, proposalRows, isVaultOnly, sessionReach, cwdOf, queueRows, isMarkerName, domainsFor, isFileAt, toolCommand,
 } from './lib/vault.mjs';
 import {
   clip, normTopic, topicNotes, loadNotes, liveRules, evidenceSessions, validDay, byKey, cmp, sharedFiles, resolver, linkedKeys, evidenceSources, isSourcePage, joinList,
@@ -411,7 +411,7 @@ function unusedPages(max = 20) {
   const counts = [...kinds].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).map(([k, c]) => `${c} ${k}`).join(', ');
   const more = pages.length - max;
   return [`${plural(pages.length, 'page')}: ${counts}.`, ...pages.slice(0, max).map(p => p.line),
-    ...(more > 0 ? [`${more} more: node tools/review.mjs unused lists them all.`] : [])];
+    ...(more > 0 ? [`${more} more: ${toolCommand('review.mjs', 'unused')} lists them all.`] : [])];
 }
 
 // /lint's reading step takes these topics whole, since a contradiction or repeat new since the last run has a changed
