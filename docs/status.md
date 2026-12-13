@@ -10,6 +10,7 @@ Last checked 2026-12-10, at `680cd1a`; the Design docs and the user's waiting it
 - One worktree remains: `wt3`, in another session's scratchpad (`C:/Users/Lowle/AppData/Local/Temp/claude/s/454634786355/scratchpad/wt3`). It's detached at fd55687, which `main` holds, and has 25 uncommitted edits to bench and docs files, last touched 2026-12-08. It was left because it belongs to another session.
 - Since 2026-12-13 each part of the core plan is built on its own `be-god/` branch and reviewed by two reviewer models on the user's behalf before the main session merges it.
 - `be-god/future-proof` was merged into `main` on 2026-12-11 (not pushed), then deleted with its worktree. Its census spike, `be-god/wild-formats`, was deleted unmerged at d89e270; `main` holds the census rebuilt from it.
+- `be-god/canary` holds the delivery canary (`reference/delivery.md`, after the session-start lines), with the two reviewers' fixes; it waits for the main session to merge it. A pass proves only that the session-start, prompt and lookup-call hooks reach a `claude -p` session on that version and model: the lookup hook answers the Agent call itself, and the run drops MCP servers (`--strict-mcp-config`), so the `vault-lookup` agent and the plugin's `search` server aren't exercised. Open: with `delivery.lookupSeed` true the agent would run in the canary without its search tool, which may fail the check when delivery works.
 
 ## Design docs
 

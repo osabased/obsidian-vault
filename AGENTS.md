@@ -48,4 +48,4 @@ The vault's tools list their fields in their schemas. The start hook tells each 
 ## Never
 
 - Change the user's words: the quotes under `## Evidence` and `## You said`, and a page with `author: user` outside its `## Agent notes`. Add a line instead.
-- Write outside the vault. The one exception is `node tools/compile.mjs`, which the user runs; it writes only a project's `AGENTS.md`, inside its marked section.
+- Write outside the vault. The exceptions are `node tools/compile.mjs`, which the user runs and which writes only a project's `AGENTS.md`, inside its marked section, and the canary's scratch project in the temp folder.

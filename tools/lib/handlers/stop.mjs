@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import { vaultRel, vaultOwn, cwdOf, plainText, pathKey, guarded } from '../vault.mjs';
+import { vaultRel, vaultOwn, cwdOf, plainText, pathKey, guarded, logError } from '../vault.mjs';
+import { observe } from '../canary.mjs';
 import { refreshChanges } from '../changes.mjs';
 import { loadNotesAsync, settledNotes, liveRules, deliverable, deliveryFor, ruleLine, fitContext } from '../rules.mjs';
 import { changedFiles } from '../git.mjs';
@@ -32,7 +33,12 @@ function shellWritten(event, cwd, since) {
 // Each file's rules are listed under it; a rule already listed under an earlier file is named again without its text.
 // Every rule due is marked gated on its file, so the next stop, and a later edit of that file, pass, and the markers
 // alone keep it to one continuation per file.
-export async function stop(event) {
+export async function stop(event, agent) {
+  try { await observe(event, agent); } catch (e) {
+    if (e?.code === 'EDEADLINE' || e?.code === 'EBUDGET') throw e;
+    // Another session is planning a run; a later turn asks again.
+    if (e?.code !== 'ELOCKED') logError('canary', e);
+  }
   const sid = event.session;
   const since = sid ? turnStart(sid) : null;
   if (since === null) return null;

@@ -3,6 +3,7 @@ import { joinList } from './lib/rules.mjs';
 import { registry, shownInContext } from './lib/sessions.mjs';
 import { sessionView } from './lib/reach.mjs';
 import { statusLine } from './lib/status.mjs';
+import { lastProblem } from './lib/canary.mjs';
 import { agent, hasAgent, currentSession, FIRST_AGENT } from './lib/agents.mjs';
 import { UsageError, refuse, failure, schemaOf, schemaArg } from './lib/input.mjs';
 
@@ -16,7 +17,7 @@ const help = () => [
   '',
   "Prints the session's status line for the folder its latest prompt came from, then the rules and pages the vault has shown",
   "the session and its subagents since it started or was last compacted. Without a session id it takes the one the",
-  "agent's shell sets.",
+  "agent's shell sets. Then the last delivery check that didn't pass, if any.",
 ].join('\n');
 
 function shown(sid) {
@@ -34,7 +35,7 @@ async function status(sid) {
   if (!entry) refuse(`the vault has no session ${sid}.`);
   const cwd = entry.last_cwd ?? entry.reach?.cwd ?? entry.cwd;
   const adapter = agent(hasAgent(entry.agent) ? entry.agent : FIRST_AGENT);
-  return [statusLine(await sessionView(sid, cwd, adapter), entry), shown(sid)].join('\n');
+  return [statusLine(await sessionView(sid, cwd, adapter), entry), shown(sid), lastProblem()].filter(Boolean).join('\n');
 }
 
 const args = process.argv.slice(2);
