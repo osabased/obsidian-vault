@@ -1,6 +1,6 @@
 # Where the vault's work stands
 
-Last checked 2026-12-10, at `680cd1a`. This file holds what a session needs that is in no other file in git: which docs are still live, the rules for measuring, and the decisions waiting for the user. Git, the tests and the design docs are the source of truth for the rest. When you move one of the items below, change this file in the same change.
+Last checked 2026-12-13, at `2f3fab6`. This file holds what a session needs that is in no other file in git: which docs are still live, the rules for measuring, and the decisions waiting for the user. The decisions already made, and why, are in `docs/decisions.md`. Git, the tests and the live design docs are the source of truth for the rest. When you move one of the items below, change this file in the same change.
 
 ## Branches
 
@@ -8,21 +8,20 @@ Last checked 2026-12-10, at `680cd1a`. This file holds what a session needs that
 - The roblox-vfx skill's catalog line is on osaskills' local `main` (`816b0d05`) and isn't pushed.
 - On 2026-12-11 the user had the old worktrees, their patches and every branch merged into `main` deleted. Every one was merged (`git branch --merged main`), so `main`'s history holds their tips: candidate/digit-length cf2bf0f, candidate/footnote-defs 889521f, candidate/footnote-dupes 47aeee0, claude/catalog-delivery a2a4efc, claude/distil dff0337, claude/intake-catalog 09bb2cd, claude/prompt-hook-25k 5448102, claude/search-scale ffdd400, claude/task-bench b6a2715, claude/upkeep-shape f017b17, merge/overnight-1 d00f85d, worktree-agent-a105b0278a0639307 8bff78e, worktree-agent-a01ce/afe7a 03958b4. `.claude/old-worktrees/` now holds only the eval results copied out of them.
 - One worktree remains: `wt3`, in another session's scratchpad (`C:/Users/Lowle/AppData/Local/Temp/claude/s/454634786355/scratchpad/wt3`). It's detached at fd55687, which `main` holds, and has 25 uncommitted edits to bench and docs files, last touched 2026-12-08. It was left because it belongs to another session.
+- Since 2026-12-13 each part of the core plan is built on its own `be-god/` branch and reviewed by two reviewer models on the user's behalf before the main session merges it.
 - `be-god/future-proof` was merged into `main` on 2026-12-11 (not pushed), then deleted with its worktree. Its census spike, `be-god/wild-formats`, was deleted unmerged at d89e270; `main` holds the census rebuilt from it.
 
 ## Design docs
 
-Each doc's Status line says what is built. Where a doc and the code disagree, the code wins: fix the doc.
+A design doc stays here only while it is live or waiting. Once it is built, its decisions move to `docs/decisions.md` and the doc is removed; git keeps it. Where a doc and the code disagree, the code wins: fix the doc.
 
 | Doc | Covers | State |
 |---|---|---|
+| `docs/decisions.md` | every settled choice and its reason, and the items waiting for a trigger | live |
 | `docs/design-ingest.md` | intake, catalog, distil, retrieval, the task bench, upkeep, scale | live; its §5 is the progress table and the record of measurements |
-| `docs/design-quality.md` | the with-vs-without bench, the lookup agent, TL;DRs, fact checks | built |
-| `docs/design-reframe.md` | from taste store to general wiki; topic folders, guide kind | §5 built; §3 waits for its triggers |
-| `docs/design-autonomy.md` | `autonomy` and `askFirst` | built |
-| `docs/design-self-maintaining.md` | capture, the queue, `/lint`, the status line | built, as revised |
-| `docs/design-all-rounder.md` | the format, delivery, adapters | built |
-| `docs/design-learn-loop.md` | learning from work (NeoCognition's symbolic world models), piloted on osaskills roblox-vfx: a Setup map and a growing build kit | draft; waits on the user's answers in its §6 |
+| `docs/design-learn-loop.md` | learning from work (NeoCognition's symbolic world models), piloted on osaskills roblox-vfx: a Setup map and a growing build kit | draft, parked (2026-12-13); waits on the user's answers in its §6 |
+
+The VFX notes were merged as pages under `wiki/roblox-dev/`, but the merge plan (`2f3fab6:docs/design-reframe.md` §6) was not checked item by item (seen 2026-12-10).
 
 ## What the measurements say
 
@@ -74,17 +73,19 @@ Don't act on these unasked. The list holds the larger items; the smaller ones ar
 1. **Push osaskills' `main`.**
 2. **The catalog reaches work through the skills, not the hooks** (the user, 2026-12-11). Delivering parts from the prompt hook and a refused lookup was built and removed the same day: on real prompts, 8 of the 27 that got parts were asking for the part named (`dfd437c`, in `main`'s history). Open: pointing roblox-vfx at `search` with `catalog: true` for each layer it builds (osaskills' local `main` has a catalog line), and a test of whether effects built from catalog parts are kept more often.
 3. **Catalog text in `/ingest`.** The skill says to read a binary's derived text in full, but a catalog source's text can be megabytes of rows. It needs wording for kind `catalog`.
-4. **Texture index by effect type.** The candidate page (`.claude/overnight/candidates/textures-by-effect-type.md`) measured no gain and no loss. Should it draw on the catalog's 85 files, the UNSORTED place, or both?
-5. **Two "Texture Library" pages:** `wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`. Merge them?
-6. **Sources to re-save.**
-   - Three saved sources now redirect: apple `design/tips`, valve and MIT.
-   - About 14 source checks fail on the fetch side.
-   - A re-save adds a file to `raw/`.
-7. **The ref-keyed search split doesn't warn.** `~/.vault-bench/splits/ref-a/` (20 tasks, 41 ref keys; scripts and results in `.claude/evals/ref-split/`, untracked) scored 42/123 key-calls on the base tools, the seed-recall patch (`.claude/evals/seed-recall/final.patch`) and `a597047` alike, while task-b fell 34 → 28 of 66 on the patch. Comparing a change's gain on its tuning prompts with its gain on ref-a (`check2.sh`) failed on the patch and on the known-good merge `694ca69..5324ac1` alike (replays of 2026-12-11, `PREREG-2.md`), so it is no gate. Open: a split with its own task-b-like failure, before any further recall climb.
-8. **The 276 MB Desktop reference folder:** copy it into `raw/refs/`? Deferred.
-9. **MicroGamepad.** Release notes 739 say Live; the creator docs saved 2026-12-09 call it future.
-10. **Searches a hook's budget cuts short are logged** (`degraded()` in `tools/lib/index.mjs`, tests in `test/search.test.mjs`, 2026-12-11): a stat of the notes cut short, and changed notes the overlay leaves out, each write one line to `errors.log` per hook. The overlay's line needs thousands of changed notes to fire (estimate: 0.87 ms to parse a note, measured 2026-12-11, against about 4 s of a 9 s hook).
-11. **An open session's watcher follows a commit.** `tools/index-watch.mjs` runs the watcher on a worker and, each beat, swaps it for the current copy's once a commit replaces its copy, so the new version's index and the generated files are built without a new session: 24.6 s from the switch to the new index on a copy of the vault (523 notes, 2,931 raw rows) under load, 2026-12-12 (test "hands over" in `test/search.test.mjs`). Previous-version serving and its sampled check are deleted: until this version's index is built, searches rank in memory (709-847 ms against 234 ms indexed on that copy). The swap skips a copy whose `index-watch.mjs` can't run on a worker (a checkout back past this change) and waits out a build lock this process holds. Until this version's index is built, a lookup gets no saved sources, which come through the index alone (`tools/lib/excerpts.mjs`, `if (!indexed) return inMemory`), and logs nothing. A swapped-in watcher that fails goes back to the one it replaced; the swap leases the copy it runs. `--stop` reaches the watchers of the stamp it is run with, and a watcher a swap later brings to that stamp if the stop came after its process started. A watcher started before this change keeps the old code, and one idle past 2 h has exited; its session's hooks rank in memory until some session's watcher builds the current version's index, then read it with a stat catch-up. Stamps: `test/stamps.test.mjs` fails when a `libStamp()` leaves out a file it or its listed files import, unless `INFRA` or `LEFT_OUT` there gives a reason; the index's stamp gained `sources.mjs` and `cache.mjs`. A behavioral stamp (hash of derive() over a corpus) was spiked on `be-god/wild-stamp` and not adopted.
+4. **About 14 source checks fail on the fetch side.** A re-save adds a file to `raw/`.
+5. **Searches a hook's budget cuts short are logged** (`degraded()` in `tools/lib/index.mjs`, tests in `test/search.test.mjs`, 2026-12-11): a stat of the notes cut short, and changed notes the overlay leaves out, each write one line to `errors.log` per hook. The overlay's line needs thousands of changed notes to fire (estimate: 0.87 ms to parse a note, measured 2026-12-11, against about 4 s of a 9 s hook).
+6. **An open session's watcher follows a commit.** `tools/index-watch.mjs` runs the watcher on a worker and, each beat, swaps it for the current copy's once a commit replaces its copy, so the new version's index and the generated files are built without a new session: 24.6 s from the switch to the new index on a copy of the vault (523 notes, 2,931 raw rows) under load, 2026-12-12 (test "hands over" in `test/search.test.mjs`). Previous-version serving and its sampled check are deleted: until this version's index is built, searches rank in memory (709-847 ms against 234 ms indexed on that copy). The swap skips a copy whose `index-watch.mjs` can't run on a worker (a checkout back past this change) and waits out a build lock this process holds. Until this version's index is built, a lookup gets no saved sources, which come through the index alone (`tools/lib/excerpts.mjs`, `if (!indexed) return inMemory`), and logs nothing. A swapped-in watcher that fails goes back to the one it replaced; the swap leases the copy it runs. `--stop` reaches the watchers of the stamp it is run with, and a watcher a swap later brings to that stamp if the stop came after its process started. A watcher started before this change keeps the old code, and one idle past 2 h has exited; its session's hooks rank in memory until some session's watcher builds the current version's index, then read it with a stat catch-up. Stamps: `test/stamps.test.mjs` fails when a `libStamp()` leaves out a file it or its listed files import, unless `INFRA` or `LEFT_OUT` there gives a reason; the index's stamp gained `sources.mjs` and `cache.mjs`. A behavioral stamp (hash of derive() over a corpus) was spiked on `be-god/wild-stamp` and not adopted.
+
+## Settled on 2026-12-13
+
+The user settled these in the core-plan grilling. `be-god/ingest-public` carries out all but the ref-split item; see that branch for what it did.
+- **Texture index by effect type:** drop the candidate page (`.claude/overnight/candidates/textures-by-effect-type.md`).
+- **The two "Texture Library" pages** (`wiki/roblox-dev/vfx-textures/texture-library.md` and `texture-library-2.md`): merge them.
+- **The three saved sources that now redirect** (apple `design/tips`, valve and MIT): don't re-save them.
+- **The 276 MB Desktop reference folder:** copy it into `raw/refs/`.
+- **MicroGamepad:** update it to Live, as release notes 739 say; the creator docs saved 2026-12-09 call it future.
+- **The ref-keyed search split:** retired, not to be rebuilt. `~/.vault-bench/splits/ref-a/` scored the base tools, the seed-recall patch and `a597047` alike while task-b fell on the patch, and its comparison failed on a known-good merge too, so it is no gate (replays of 2026-12-11, `.claude/evals/ref-split/`).
 
 ## Untracked working files
 

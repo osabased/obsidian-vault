@@ -83,7 +83,7 @@ function split(set, { seed, holdout, confirm }) {
     writeJson(f, { meta: { ...meta, split: s }, tasks: parts[s] });
   }
   const small = SPLITS.filter(s => s !== 'search' && parts[s].length < 50);
-  return `${set.name}: ${SPLITS.map(s => `${s} ${parts[s].length}`).join(', ')} tasks, in ${path.dirname(files[0][1])}${small.length ? `. ${small.join(' and ')} under 50 tasks; see Size in §2 of docs/design-quality.md` : ''}`;
+  return `${set.name}: ${SPLITS.map(s => `${s} ${parts[s].length}`).join(', ')} tasks, in ${path.dirname(files[0][1])}${small.length ? `. ${small.join(' and ')} under 50 tasks; see Size under Bench in docs/decisions.md` : ''}`;
 }
 
 const runsDir = (set, values) => (values.runs ? path.resolve(values.runs) : vaultPath('bench', 'runs', set.name));

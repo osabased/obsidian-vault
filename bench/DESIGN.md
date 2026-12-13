@@ -1,9 +1,9 @@
 # With-vs-without benchmark
 
-Does the vault make an agent answer better than the same model without it? This folder holds the method; `docs/design-quality.md` §2 holds the reasons. The method is ported from the LihFolk Vault V2 benchmark, used with permission.
+Does the vault make an agent answer better than the same model without it? This folder holds the method; `docs/decisions.md`, under Bench, holds the reasons. The method is ported from the LihFolk Vault V2 benchmark, used with permission.
 
 - `grading.md`: the blind grading rules a grader follows.
-- `run.mjs`: runs the arms and the graders through `claude -p`, and `score`, a climb's evaluator (`docs/design-quality.md` §2, Before and after). It lives here, not in `tools/`, because it starts processes.
+- `run.mjs`: runs the arms and the graders through `claude -p`, and `score`, a climb's evaluator. It lives here, not in `tools/`, because it starts processes.
 - `../tools/bench.mjs`: `blind`, `report`, `split`, and `score` at the find level and on a graded runs folder at the answer level, which need no model.
 - `sets/` and `runs/`: the question sets and their results, gitignored like `wiki/`, since they reveal the user's domains.
 
