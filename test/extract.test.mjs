@@ -64,7 +64,7 @@ test("a newer extractor version is lint's drift warning, and extract replaces th
   const v = archive(t);
   const out = `derived/${hashOf(v, PAPER)}.md`;
   v.write('tools/ext/extractors/fixture.mjs', FIXTURE_EXTRACTOR.replace("version = '1.0'", "version = '1.1'"));
-  const drift = `made by fixture 1.0, and fixture is 1.1 now. Run node tools/extract.mjs ${PAPER}`;
+  const drift = `made by fixture 1.0, and fixture is 1.1 now. Run ${v.command('extract.mjs', PAPER)}`;
   assert.deepEqual((await found(v)).filter(f => f.file === out).map(f => f.msg), [drift]);
   const r = extract(v, PAPER);
   assert.equal(r.code, 0, r.stderr);

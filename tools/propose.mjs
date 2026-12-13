@@ -14,6 +14,26 @@ const topicLines = () => [...domainTopics()].flatMap(([d, topics]) => (topics.le
 const S = 'string';
 const row = (label, help, indent) => ({ label, help, ...(indent && { indent }) });
 
+// The schema keeps only named fields, so the rows below reach --help alone, and each basis names in CITES the fields it takes. Those
+// fields carry no description of their own, and a session with rules off, which proposes pages only, reads no more.
+const CITES = {
+  stated: 'quote, or page, the vault path of a page of the user\'s own, and quote',
+  inferred: 'rewords only: quote',
+  pick: 'pick, a q- id, and asked',
+  reading: 'rewords only: reading',
+  failure: 'error, fix and file',
+  source: 'source, source_date as YYYY-MM-DD and quote',
+};
+const BASES = [
+  row('stated', ["the user's words state the rule. quote: their words, as they typed them in this session.", "page: instead of a session, the vault path of a page of the user's own, one with author: user, like wiki/<domain>/<topic>/<slug>.md; quote is their words on that page, and propose.mjs refuses one it doesn't hold. The page's frontmatter and its ## Agent notes aren't the user's words."], 2),
+  row('inferred', ['rewords only, taste and practice: you generalized a correction. quote: the words you generalized, as the user typed them.', 'A quote may leave words out with …; propose.mjs refuses one the user never typed in this session.'], 2),
+  row('pick', ['taste and practice only, when the user asks: their recorded answer backs a rule in any domain.', 'pick: the id of a row in raw/picks/ (q-), and asked.', "The row's own words are cited; a row backs one rule. A provisional, replaced or confirmed pick backs none."], 2),
+  row('reading', ['rewords only, taste and practice: your own reading of what you saw, labelled as yours. reading: what you saw, in one line.'], 2),
+  row('failure', ['knowledge only: something worked only after a failure.', 'error: one line of the error as it was printed.', 'fix: what fixed it, in one line.', 'file: the file you fixed, from the project root.'], 2),
+  row('source', ['knowledge only: a dated source shows it.', 'source: its URL, or a file under raw/refs/.', 'source_date: when the source was published or last updated, as YYYY-MM-DD.', "quote: the source's words; propose.mjs refuses one a text file under raw/refs/ doesn't hold."], 2),
+];
+
+
 const fields = () => [
   { name: 'domain', type: S, help: ["this session's domain (in the vault folder, any domain that isn't vaultOnly), or global for every project;", 'a session in a folder no domain reaches proposes to global only'] },
   { name: 'slug', type: S, help: ['lowercase-kebab-case'] },
@@ -21,15 +41,10 @@ const fields = () => [
   { name: 'do', type: S, label: 'do, not', help: [`one line each. Do, Not and Because, with their labels, come to at most ${maxChars('practice')} characters;`, `a knowledge rule's, with its as_of date, at most ${maxChars('knowledge')}`] },
   { name: 'not', type: S },
   { name: 'because', type: S, help: ["the user's reason, or for knowledge the cause; empty rather than invented"] },
-  { name: 'topic', type: S, help: ["a short topic; reuse one the domain's rules or pages have, or one of its listed topics:", ...topicLines()] },
-  { name: 'basis', type: S, enum: ['stated', 'inferred', 'pick', 'reading', 'failure', 'source'], help: ['and what to cite for it, written into the note as given:'] },
-  row('stated', ["the user's words state the rule. quote: their words, as they typed them in this session", 'page: instead of a session, the vault path of a page of the user\'s own, one with author: user,', 'like wiki/<domain>/<topic>/<slug>.md. quote: their words on that page; propose.mjs refuses one it', "doesn't hold. The page's frontmatter and its ## Agent notes aren't the user's words."], 2),
-  row('inferred', ['rewords only, taste and practice: you generalized a correction. quote: the words you generalized, as the user typed them', 'A quote may leave words out with …; propose.mjs refuses one the user never typed in this session.'], 2),
-  row('pick', ["taste and practice only, when the user asks: their recorded answer backs a rule in any domain.", 'pick: the id of a row in raw/picks/ (q-), and asked.', "The row's own words are cited; a row backs one rule. A provisional, replaced or confirmed pick backs none."], 2),
-  row('reading', ['rewords only, taste and practice: your own reading of what you saw, labelled as yours. reading: what you saw, in one line'], 2),
-  row('failure', ['knowledge only: something worked only after a failure.', 'error: one line of the error as it was printed', 'fix: what fixed it, in one line', 'file: the file you fixed, from the project root'], 2),
-  row('source', ['knowledge only: a dated source shows it.', 'source: its URL, or a file under raw/refs/', 'source_date: when the source was published or last updated, as YYYY-MM-DD', "quote: the source's words; propose.mjs refuses one a text file under raw/refs/ doesn't hold"], 2),
-  ...['quote', 'page', 'pick', 'reading', 'error', 'fix', 'file', 'source', 'source_date'].map(name => ({ name, type: S, describe: 'see basis' })),
+  { name: 'topic', type: S, help: ["a short topic; reuse one the domain's rules or pages have, or one of its listed topics:", ...topicLines()], describe: "a short topic; reuse one the domain's rules or pages have, or one the start note lists" },
+  { name: 'basis', type: S, enum: ['stated', 'inferred', 'pick', 'reading', 'failure', 'source'], help: ['and what to cite for it, written into the note as given:'], describe: `what backs the rule: ${Object.entries(CITES).map(([basis, cites]) => `${basis} (${cites})`).join(', ')}. A quote is the user's words as they typed them in this session, with … for words left out.` },
+  ...BASES,
+  ...['quote', 'page', 'pick', 'reading', 'error', 'fix', 'file', 'source', 'source_date'].map(name => ({ name, type: S })),
   { name: 'keywords', type: 'string[]', help: ['words a request about it would use'] },
   { name: 'applies_to', type: 'string[]', help: ['globs from the project root; give them to a rule about code or files'] },
   { name: 'triggers', type: 'string[]', help: ['regexes tested against the new text of an edit; when given, the rule applies only if one matches', 'A rule needs keywords or applies_to.', "always: true is the user's to set in Obsidian, so propose.mjs refuses it."] },

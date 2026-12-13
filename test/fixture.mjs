@@ -106,6 +106,8 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
     },
     // The path under the vault of rel in the copy current names, or of the copy itself.
     live: (rel = '') => `.live/${fs.readFileSync(at('.live', 'current'), 'utf8').trim()}${rel ? `/${rel}` : ''}`,
+    // The command a refusal prints for an agent to run, with the script from this vault's tools/.
+    command: (script, ...args) => ['node', `"${at('tools', script).replace(/\\/g, '/')}"`, ...args.map(a => (/\s/.test(a) ? `"${a}"` : a))].join(' '),
     run(script, args = [], { input, env = {}, cwd = root, timeout } = {}) {
       const r = spawnSync(process.execPath, [at('tools', ...script.split('/')), ...args], {
         cwd,

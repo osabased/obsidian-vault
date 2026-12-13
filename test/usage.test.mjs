@@ -180,7 +180,7 @@ test('status lists at most 20 unused pages and names the command that lists them
   writeUsage(v, [{ at: day(40), via: 'read', keys: ['glim/none'] }]);
   const listed = bloat(v);
   assert.equal(listed.filter(l => l.startsWith('- ')).length, 20);
-  assert.equal(listed.at(-1), '5 more: node tools/review.mjs unused lists them all.');
+  assert.equal(listed.at(-1), `5 more: ${v.command('review.mjs', 'unused')} lists them all.`);
   const all = v.run('review.mjs', ['unused']);
   assert.equal(all.code, 0, all.stderr);
   assert.equal(all.stdout.split('\n').filter(l => l.startsWith('- ')).length, 25);

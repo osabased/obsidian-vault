@@ -56,7 +56,7 @@ test('lint --fix rewrites the paths lint gives outside the quoted words, and reb
   assert.ok(lines.includes('rebuilt index.md'), r.stdout);
   assert.deepEqual(lines.slice(-3), [
     'warn wiki/glim/code/code.md: links [[nowhere]], which has no note',
-    "warn wiki: 2 quotes can't be checked: 2 cite a session whose transcript is gone. node tools/review.mjs status lists them.",
+    `warn wiki: 2 quotes can't be checked: 2 cite a session whose transcript is gone. ${v.command('review.mjs', 'status')} lists them.`,
     '0 errors, 2 warnings',
   ]);
 
@@ -129,12 +129,12 @@ test('lint errors when a skill has no copy in .agents/skills/ or one that differ
   const skill = '---\nname: ingest\ndescription: Take in a source.\n---\r\n\nSteps with a curly ’quote’.\n';
   v.write('.claude/skills/ingest/SKILL.md', skill);
   const missing = v.run('lint.mjs');
-  assert.match(missing.stdout, /^error \.agents\/skills\/ingest\/SKILL\.md: missing; run node tools\/lint\.mjs --fix to copy \.claude\/skills\/ingest\/SKILL\.md$/m);
+  assert.match(missing.stdout, /^error \.agents\/skills\/ingest\/SKILL\.md: missing; run node "[^"]+lint\.mjs" --fix to copy \.claude\/skills\/ingest\/SKILL\.md$/m);
   v.write('.agents/skills/ingest/SKILL.md', skill.replace('\r\n', '\n'));
   assert.doesNotMatch(v.run('lint.mjs').stdout, /\.agents\/skills/, 'a copy that differs only in line endings is the same skill');
   v.write('.agents/skills/ingest/SKILL.md', skill.replace('Steps', 'Old steps'));
   const differs = v.run('lint.mjs');
-  assert.match(differs.stdout, /^error \.agents\/skills\/ingest\/SKILL\.md: differs from \.claude\/skills\/ingest\/SKILL\.md; edit the skill there, then run node tools\/lint\.mjs --fix to copy it$/m);
+  assert.match(differs.stdout, /^error \.agents\/skills\/ingest\/SKILL\.md: differs from \.claude\/skills\/ingest\/SKILL\.md; edit the skill there, then run node "[^"]+lint\.mjs" --fix to copy it$/m);
   const fixed = v.run('lint.mjs', ['--fix']);
   assert.match(fixed.stdout, /^fixed \.agents\/skills\/ingest\/SKILL\.md: /m);
   assert.ok(fs.readFileSync(v.at('.agents', 'skills', 'ingest', 'SKILL.md')).equals(Buffer.from(skill)));

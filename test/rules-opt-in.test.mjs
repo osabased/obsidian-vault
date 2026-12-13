@@ -33,8 +33,8 @@ test('with rules off, no rule is delivered: no always block, no edit gate, and t
   const { sid, out } = started(v);
   assert.doesNotMatch(context(out), /Always do this/);
   assert.doesNotMatch(context(out), /propose/i);
-  assert.match(context(out), /rules are off in this vault/);
-  assert.match(context(out), /end your final reply with one line naming any vault pages/);
+  assert.match(context(out), /as a page \(format: /);
+  assert.match(context(out), /end your final reply with one line naming the pages you wrote/);
   assert.equal(out.systemMessage, 'vault: glim · rules off');
   assert.equal(denied(edit(v, sid, 'src/ui/main.zq')), null);
   v.run('build.mjs');
@@ -73,7 +73,7 @@ test('a session no domain reaches hears it writes pages to global when rules are
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-off-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const { out } = started(v, { cwd: dir });
-  assert.match(context(out), /this project is in no domain, and rules are off in this vault/);
+  assert.match(context(out), /^Vault: this project is in no domain\. Write what is worth keeping/m);
   assert.doesNotMatch(context(out), /`global` rule/);
 });
 
