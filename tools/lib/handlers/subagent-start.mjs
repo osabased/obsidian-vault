@@ -2,6 +2,7 @@ import { guarded } from '../vault.mjs';
 import { alwaysContext, fitContext, indexNote, scopeTopics } from '../rules.mjs';
 import { markShown } from '../sessions.mjs';
 import { sessionView } from '../reach.mjs';
+import { subagentPagesNote } from '../instructions.mjs';
 
 // A subagent starts with none of its parent's context, so it hears what a session start gives: the always rules and the
 // topics of the session's domains. They count as shown in the session, but not as delivered to it: the parent's next
@@ -18,6 +19,7 @@ export async function subagentStart(event, agent) {
   const { text: context } = fitContext([
     { noun: 'block of always rules', items: always.text ? [always.text] : [] },
     { noun: 'topic', items: topics, render: indexNote },
+    topics.length ? subagentPagesNote(reach.doms) : '',
   ]);
   return context ? { context } : null;
 }

@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { makeVault, ruleNote, denied, sessionId, editVault, pageNote, zqEntityPage } from './fixture.mjs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { makeVault, ruleNote, denied, sessionId, editVault, pageNote, zqEntityPage, cleanEnv } from './fixture.mjs';
 import { codexInput, codexPatch } from './codex.mjs';
 
 const SID = '9f8e7d6c-0000-4000-8000-000000000002';
@@ -189,8 +192,9 @@ test('from a vault-folder session, a new note written by an edit the hook cannot
 test('from a vault-folder session, queue.md is refused as a generated file, as active.md is', t => {
   const v = vault(t, { 'queue.md': 'generated\n', 'active.md': 'generated\n' });
   const write = rel => editVault(v, SID, rel, 'Write', { content: 'by hand\n' });
-  assert.equal(denied(write('active.md')), 'active.md is generated from the notes. Edit the notes instead, then run `node tools/build.mjs`.');
-  assert.equal(denied(write('queue.md')), 'queue.md is generated from the entries in raw/queue/. Use tools/queue.mjs instead.');
+  assert.equal(denied(write('active.md')), 'active.md is generated from the notes. Edit the notes instead, then run `' + v.command('build.mjs') + '`.');
+  assert.ok(v.exists('tools/queue.mjs'));
+  assert.equal(denied(write('queue.md')), `queue.md is generated from the entries in raw/queue/. Read the queue with \`${v.command('queue.mjs', 'list')}\`.`);
 });
 
 test('from a vault-folder session, a new rule file, or a page turned into a rule, is refused and pointed to propose', t => {
@@ -351,4 +355,52 @@ test("Codex, from a project session: an update to a page's body or frontmatter p
   const moved = 'wiki/glim/layout/shop-2.md';
   const why = denied(codexEdit(v, [{ update: abs(v, SHOP), moveTo: abs(v, moved), chunks: [{ context: '## Log', lines: [` ${KEPT}`, '+- more'] }] }])) ?? '';
   assert.ok(why.includes(gone(SHOP)), `the move's source: ${why}`);
+});
+
+// The commands a refusal prints are run by an agent whose shell starts in its project, in whatever folder the vault lives in.
+test("every command a refusal prints runs as written, from the project, with a space in the vault's path", t => {
+  const under = fs.mkdtempSync(path.join(os.tmpdir(), 'vault space '));
+  t.after(() => fs.rmSync(under, { recursive: true, force: true }));
+  const v = makeVault(t, { under, config: { autonomy: { capture: 'auto', askFirst: ['upkeep'] } } });
+  v.write('queue.md', 'generated\n');
+  fs.mkdirSync(v.at('raw', 'refs'), { recursive: true });
+  fs.writeFileSync(v.at('raw', 'refs', 'clip.bin'), Buffer.from([0xff, 0xfe, 0x00, 0xd8, 0x00, 0xff, 0xc3, 0x28]));
+  const sid = sessionId();
+  v.startSession(sid);
+  const asWritten = (command, input = '') => spawnSync(command, { shell: true, cwd: v.project, input, encoding: 'utf8', env: cleanEnv({ CLAUDE_CODE_SESSION_ID: sid }) });
+  const commandsIn = text => [...text.matchAll(/`(node "[^`"]+\.mjs"[^`]*)`/g)].map(m => m[1]);
+  const page = '---\ntype: page\nkind: topic\ndomain: glim\nsummary: Zq.\n---\n\n# Zq\n\nZq parses screens.\n';
+  const rel = 'wiki/glim/general/zq.md';
+  const ran = [];
+  const run = (why, input) => {
+    const found = commandsIn(why);
+    assert.ok(found.length, why);
+    for (const command of found) {
+      const r = asWritten(command, input);
+      assert.equal(r.status, 0, `${command}\n${r.stdout}${r.stderr}`);
+      ran.push(command);
+    }
+  };
+  run(denied(v.edit(sid, 'Write', { file_path: v.at('queue.md'), content: 'by hand\n' })));
+  const draft = denied(v.edit(sid, 'Write', { file_path: v.at(...rel.split('/')), content: page }, { agent: 'agent-1' }));
+  assert.match(draft, /\{"page": "wiki\/glim\/general\/zq\.md", "text"/);
+  const drafted = asWritten(commandsIn(draft)[0], JSON.stringify({ page: rel, text: page }));
+  assert.equal(drafted.status, 0, `${drafted.stdout}${drafted.stderr}`);
+  assert.match(drafted.stdout, /^Drafted `u-/);
+  // The hooks of a real session run from the copy of tools/ in .live/, so the script it names sits there.
+  const tree = v.makeLive();
+  const liveHook = spawnSync(process.execPath, [path.join(v.root, '.live', tree, 'adapters', 'claude-code', 'hooks', 'edit.mjs')], {
+    input: JSON.stringify({ session_id: sid, cwd: v.project, hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: v.at(...rel.split('/')), content: page }, agent_id: 'agent-1' }),
+    cwd: v.project, env: cleanEnv({}), encoding: 'utf8',
+  });
+  const liveCommand = commandsIn(JSON.parse(liveHook.stdout).hookSpecificOutput.permissionDecisionReason)[0];
+  assert.ok(liveCommand.includes('/.live/'), liveCommand);
+  const liveDrafted = asWritten(liveCommand, JSON.stringify({ page: rel, text: page }));
+  assert.match(liveDrafted.stdout, /^Drafted `u-/, `${liveCommand}\n${liveDrafted.stdout}${liveDrafted.stderr}`);
+  const unreadable = v.propose(sid, { domain: 'glim', slug: 'clip-rate', kind: 'knowledge', do: 'Read clips at 30 fps.', not: 'Assume 60 fps.', because: 'The format fixes it.', topic: 'code', basis: 'source', source: 'raw/refs/clip.bin', source_date: '2026-10-01', quote: 'thirty frames', keywords: ['clip'] });
+  const extract = /Run (node "[^"]+extract\.mjs" \S+?), or save/.exec(unreadable.stderr)?.[1];
+  assert.ok(extract, unreadable.stderr);
+  const extracted = asWritten(extract);
+  assert.doesNotMatch(extracted.stderr, /MODULE_NOT_FOUND|Cannot find module|usage:/, `${extract}\n${extracted.stderr}`);
+  assert.equal(ran.length, 1);
 });

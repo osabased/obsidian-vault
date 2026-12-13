@@ -61,12 +61,12 @@ export async function lookupCall(event) {
   if (config().delivery.lookupSeed && event.args) return { update: { ...event.args, prompt: [
     event.questions,
     '---',
-    'The vault already ran your searches for these questions: below are the passages its `search` tool ranks first for each, so searching with the same words finds the same pages. Answer from them without searching. Only for a question none of them touches, or a detail they cut off, run one `search` with other words or one `note` read.' + rawNote,
+    'The vault already ran your searches for these questions: below are the passages its `search` tool ranks first for each. Answer from them without searching. Only for a question none of them touches, or a detail they cut off, run one `search` with other words or one `note` read.' + rawNote,
     ...blocks,
     ...(left.length ? [`No passage here for: ${left.map(q => `"${q}"`).join('; ')}. Search once for these.`] : []),
   ].join('\n\n') } };
   return { deny: [
-    'The vault answered this lookup from its pages, without starting the agent: these are the passages that best match each question, from the pages its `search` tool ranks first, so searching again with the same words finds the same pages. Answer now from them, and say plainly what they leave out. Only for a question none of them touches, you may run one `search` with other words. Where they differ from what you remember, they hold.' + rawNote,
+    'Answered from the vault without starting the agent: the passages below are what `search` ranks first for each question. Answer from them and say what they leave out; where they differ from your memory, they hold. For a question none of them touches, run one `search` with other words.' + rawNote,
     ...blocks,
     ...(left.length ? [`No passage here for: ${left.map(q => `"${q}"`).join('; ')}. Search once for these, with other words.`] : []),
   ].join('\n\n') };

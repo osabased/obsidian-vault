@@ -1,11 +1,17 @@
 import { inVaultFolder } from './vault.mjs';
-import { mentions } from './rules.mjs';
+import { mentions, byFit, cmp } from './rules.mjs';
 import { words } from './search.mjs';
 import { checkDeadline } from './deadline.mjs';
 
 // A prompt term backs a page only when at most this many reachable pages carry it in their slug or keywords,
 // so a common word ("design", "roblox") can't.
 const RARE = 2;
+
+// The entries a prompt mentions a keyword of, most keywords first.
+export const mentioned = (entries, said) => entries
+  .map(([key, note]) => ({ key, note, score: new Set(note.keywords.filter(kw => mentions(kw, said)).map(kw => kw.toLowerCase())).size }))
+  .filter(h => h.score > 0)
+  .sort((a, b) => b.score - a.score || byFit(a.note, b.note) || cmp(a.key, b.key));
 
 const slugPhrase = key => key.split('/').pop().replace(/-/g, ' ');
 

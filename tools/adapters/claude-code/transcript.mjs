@@ -38,6 +38,66 @@ export function transcriptCheck(file) {
   return { ok: !missing.length, missing, records: rows.length };
 }
 
+// How much of a transcript's end is read. A transcript runs to megabytes, and the most between two assistant entries in
+// this machine's was 808 KB (2026-12-13). The last few lines usually suffice, so the end is read small first.
+const TAIL = 2 * 1024 * 1024;
+const FIRST = 64 * 1024;
+
+// The newest of a transcript's lines, from its end, each passed to take until it returns true; a line cut by the read's
+// start is skipped. Nothing for a file that can't be read.
+function fromEnd(file, take) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    for (const want of [FIRST, TAIL]) {
+      const length = Math.min(size, want);
+      const buf = Buffer.alloc(length);
+      fs.readSync(fd, buf, 0, length, size - length);
+      const lines = buf.toString('utf8').split('\n');
+      for (let i = lines.length - 1; i >= (size > length ? 1 : 0); i--) if (take(lines[i])) return;
+      if (length === size) return;
+    }
+  } catch {} finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+const parsed = (line, word) => {
+  if (!line.includes(word)) return null;
+  try { return JSON.parse(line); } catch { return null; }
+};
+const modelOf = r => {
+  const id = r?.type === 'assistant' && !r.isSidechain ? r.message?.model
+    : r?.type === 'attachment' && r.attachment?.type === 'model' ? r.attachment.identity?.modelId : null;
+  // Claude Code writes its own notices as assistant entries of the model <synthetic>.
+  return typeof id === 'string' && id && id !== '<synthetic>' ? id : null;
+};
+
+// The model a session's turns run on: the newest assistant entry's in its transcript, or in a subagent's own transcript
+// beside it, so a subagent is never taken for its parent. Null when there is none yet, as at a session's first prompt,
+// whose hook runs before anything names the model.
+export function sessionModel(transcript, agent) {
+  if (typeof transcript !== 'string' || !transcript) return null;
+  let model = null;
+  fromEnd(agent ? path.join(transcript.replace(/\.jsonl$/i, ''), 'subagents', `agent-${agent}.jsonl`) : transcript, line => (model = modelOf(parsed(line, '"model'))) !== null);
+  return model;
+}
+
+// The Claude Code version and model of the session that wrote a transcript, each null where no line names it. Claude
+// Code writes its version on every message line, so the newest line that has one is this session's.
+export function sessionFacts(transcript) {
+  const facts = { version: null, model: null };
+  if (typeof transcript !== 'string' || !transcript) return facts;
+  fromEnd(transcript, line => {
+    const r = parsed(line, '"version"') ?? parsed(line, '"model');
+    if (facts.version === null && typeof r?.version === 'string' && /^\d+\.\d+/.test(r.version)) facts.version = r.version;
+    facts.model ??= modelOf(r);
+    return facts.version !== null && facts.model !== null;
+  });
+  return facts;
+}
+
 // The newest session file under ~/.claude/projects/<project>/, or null. A subagent's file sits a folder deeper.
 export function newestTranscript(home) {
   const dir = path.join(home, '.claude', 'projects');
@@ -51,30 +111,3 @@ export function newestTranscript(home) {
   return files.map(f => ({ f, at: fs.statSync(f).mtimeMs })).sort((a, b) => b.at - a.at)[0]?.f ?? null;
 }
 
-const TAIL = 64 * 1024;
-// Claude Code writes its version on the message lines of a transcript, none of the bookkeeping lines at its end, so the
-// last line that has one is the version of the session that wrote it.
-export function transcriptVersion(transcript) {
-  if (typeof transcript !== 'string' || !transcript) return null;
-  let fd;
-  try {
-    fd = fs.openSync(transcript, 'r');
-    const size = fs.fstatSync(fd).size;
-    const length = Math.min(size, TAIL);
-    const buf = Buffer.alloc(length);
-    fs.readSync(fd, buf, 0, length, size - length);
-    const lines = buf.toString('utf8').split('\n');
-    for (let i = lines.length - 1; i >= (size > length ? 1 : 0); i--) {
-      if (!lines[i].includes('"version"')) continue;
-      try {
-        const v = JSON.parse(lines[i]).version;
-        if (typeof v === 'string' && /^\d+\.\d+/.test(v)) return v;
-      } catch {}
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}

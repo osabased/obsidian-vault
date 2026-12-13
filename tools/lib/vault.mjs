@@ -16,6 +16,10 @@ export const ROOT = findRoot();
 export const vaultPath = (...xs) => path.join(ROOT, ...xs);
 // The tools/ this code runs from, so a script a hook names is from the same commit as the hook.
 export const toolsPath = (...xs) => path.join(import.meta.dirname, '..', ...xs);
+// A command a message tells an agent to run: the script by its full path, so it runs from the project the agent works in, and any
+// argument with a space quoted, so a vault folder with one still runs.
+const shellWord = x => (/\s/.test(x) ? `"${x}"` : x);
+export const toolCommand = (script, ...args) => ['node', `"${toPosix(toolsPath(script))}"`, ...args.map(shellWord)].join(' ');
 
 export const DEFAULTS = {
   delivery: { maxRulesPerEdit: 3, maxRuleChars: 300, maxKnowledgeRuleChars: 600, maxBlockChars: 1200, maxPromptExcerpts: 3, maxPages: 3, promptExcerpts: 0, lookupExcerpts: 24000, lookupSeed: false, maxContextChars: 8000, activeMaxLines: 60, activeMaxBytes: 4096, settleSeconds: 60, tidyMaxMarkers: 2000 },
@@ -34,6 +38,8 @@ export const DEFAULTS = {
   // Empty means ~/.vault-bench (lib/bench.mjs).
   bench: { privateDir: '' },
   catalog: { file: 'catalog/ref.jsonl' },
+  // The model whose known_by mark lets upkeep leave a page be.
+  recheck: { model: 'claude-opus-5-5' },
 };
 // domains holds one setting of its own beside the domains it maps.
 export const DOMAIN_SETTINGS = { suggestAfterProjects: 2 };

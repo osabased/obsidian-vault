@@ -1,47 +1,77 @@
+import os from 'node:os';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ROOT, toPosix, leaseCopy, toolsPath, logError } from '../../lib/vault.mjs';
-import { entryFor, finish, options, prepareScratch } from '../../lib/canary.mjs';
+import { entryFor, finish, command, prepareScratch, RUN_USD, TIMEOUT_SECONDS } from '../../lib/canary.mjs';
 
 // The canary's run: a headless session in a scratch project of the target's domain, loaded with this vault as an inline
 // plugin as bench/run.mjs's on arm does, so the run exercises this vault's hooks and nothing the user installed.
 const SELF = fileURLToPath(import.meta.url);
 const PLUGIN = 'obsidian-vault@inline';
 const LOOKUP = 'obsidian-vault:vault-lookup';
+// claude --help (2.1.345) lists no flag that bounds turns or output, so the run is stopped at its fourth tool call and its
+// answers are capped through Claude Code's environment variable.
+const MAX_CALLS = 3;
+const MAX_OUTPUT_TOKENS = '4096';
+// After a kill, a process the run started may hold its output open; the verdict doesn't wait past this.
+const DRAIN_MS = 2000;
 
 export function launch(entry) {
-  const child = spawn(process.execPath, [SELF, '--run', entry.key], { detached: true, stdio: 'ignore', windowsHide: true });
+  // Started in the temp folder, as a process's folder on Windows can't be removed or renamed while it runs.
+  const child = spawn(process.execPath, [SELF, '--run', entry.key], { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true });
   child.on('error', e => logError('canary', e));
   child.unref();
 }
 
 const prompt = entry => `Call the Agent tool once, in the foreground, with subagent_type "${LOOKUP}" and the question "What does the vault say about ${entry.keyword}?". Then reply with the page keys its answer names, nothing else.`;
 
-function argv(entry, run) {
-  const [program, ...lead] = run.command.length ? run.command : [process.env.CLAUDE_CODE_EXECPATH || 'claude'];
-  const settings = JSON.stringify({ pluginConfigs: { [PLUGIN]: { options: { vault: toPosix(ROOT) } } }, autoMemoryEnabled: false });
+function argv(entry) {
+  const own = command();
+  const [program, ...lead] = own.length ? own : [process.env.CLAUDE_CODE_EXECPATH || 'claude'];
+  // --setting-sources leaves the user's ~/.claude/CLAUDE.md loaded, as bench/run.mjs found, so it is excluded by path.
+  const settings = JSON.stringify({
+    pluginConfigs: { [PLUGIN]: { options: { vault: toPosix(ROOT) } } }, autoMemoryEnabled: false,
+    claudeMdExcludes: [toPosix(path.join(os.homedir(), '.claude', 'CLAUDE.md'))],
+  });
   return [program, [
-    ...lead, '-p', prompt(entry), '--model', entry.model, '--max-budget-usd', String(run.runUsd),
+    ...lead, '-p', prompt(entry), '--model', entry.model, '--max-budget-usd', String(RUN_USD),
     '--output-format', 'stream-json', '--verbose', '--include-hook-events', '--permission-mode', 'dontAsk', '--tools', 'Agent', '--allowedTools', 'Agent', '--strict-mcp-config',
     '--no-session-persistence', '--setting-sources', 'project,local', '--disable-slash-commands', '--settings', settings, '--plugin-dir', ROOT,
   ]];
 }
 
+// The run inherits the ended session's environment, which ties it to that session: the desktop app's channel back to it,
+// its ids, and the variable that marks it attended, which would let the run's own session start hear, and use up, a
+// failure meant for the user. Auth and provider settings stay.
+const HOST = /^(?:CLAUDECODE$|CLAUDE_CODE_(?:SESSION_|MESSAGING_|HOST_|CHILD_|DESKTOP_|ENTRYPOINT$|EXECPATH$|USER_EMAIL$|ACCOUNT_UUID$|ORGANIZATION_UUID$|TERMINAL_MCP_TOOLS$|REPORT_FINDINGS$|EMIT_|STARTER_|STARTUP_|ENABLE_|DISABLE_CRON$|EAGER_FLUSH$)|CLAUDE_(?:PLUGIN_|AGENT_SDK_|PROJECT_DIR$|ENV_FILE$|PID$|EFFORT$|PREVIEW_))/;
+export function childEnv(env = process.env) {
+  const out = Object.fromEntries(Object.entries(env).filter(([k]) => !HOST.test(k)));
+  return { ...out, CLAUDE_CODE_SESSION_ATTENDED: '0', CLAUDE_CODE_MAX_OUTPUT_TOKENS: MAX_OUTPUT_TOKENS };
+}
+
 const parse = out => out.split('\n').flatMap(l => { try { return l.trim() ? [JSON.parse(l)] : []; } catch { return []; } });
 const textOf = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.map(textOf).join('\n') : typeof c?.text === 'string' ? c.text : textOf(c?.content ?? ''));
 const contextOf = e => { try { return JSON.parse(e.output).hookSpecificOutput?.additionalContext; } catch { return undefined; } };
+const calls = e => (e.type === 'assistant' && !e.parent_tool_use_id && Array.isArray(e.message?.content) ? e.message.content.filter(b => b?.type === 'tool_use') : []);
+// A key counts only whole: glim/zorp is not named by glim/zorp-legacy.
+const names = (text, key) => new RegExp(`(?<![\\p{L}\\p{N}_/-])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_/-])`, 'u').test(text);
 
-// What the stream shows of the three things the canary checks, as a verdict. A run that never reached the model, or ran
-// out of budget, says nothing about the hooks, so it's inconclusive and doesn't name a break.
-export function grade({ out, code, err = '', timedOut = false, entry, seconds = 0 }) {
+// What the stream shows of the three things the canary checks, as a verdict. A run that never reached the model, was
+// refused by the API, or ran out of budget says nothing about the hooks, so it's inconclusive and doesn't name a break.
+// usd is the cost the result reports, or the run's cap when it reached the model and reported none.
+export function grade({ out, code, err = '', stopped = null, entry, seconds = 0 }) {
   const events = parse(out);
   const result = events.findLast(e => e.type === 'result');
   const init = events.find(e => e.type === 'system' && e.subtype === 'init');
-  const usd = Number(result?.total_cost_usd) || 0;
+  const reached = Boolean(init) || events.some(e => e.type === 'assistant');
+  const cost = Number(result?.total_cost_usd);
+  const usd = result && Number.isFinite(cost) && cost >= 0 ? cost : reached ? RUN_USD : 0;
   const unsure = why => ({ status: 'inconclusive', usd, seconds, problems: [why], stream: out });
-  if (timedOut) return unsure(`the run was still going after ${options().timeoutSeconds} s`);
+  if (stopped) return unsure(stopped);
   if (!result) return unsure(`claude exited ${code} with no result: ${(err || out).slice(-200).replace(/\s+/g, ' ')}`);
-  if (!init || !events.some(e => e.type === 'assistant')) return unsure(`the session never reached the model: ${String(result.result ?? err).slice(0, 200)}`);
+  const spoke = events.filter(e => e.type === 'assistant' && e.message?.model !== '<synthetic>');
+  if (!init || !spoke.length || result.is_error) return unsure(`the session never reached the model: ${String(result.result ?? err).slice(0, 200)}`);
   if (result.subtype === 'error_max_budget_usd') return unsure('the run hit its budget before it finished');
   if (init.claude_code_version && init.claude_code_version !== entry.version) return unsure(`the run used version ${init.claude_code_version}, not ${entry.version}`);
 
@@ -52,12 +82,14 @@ export function grade({ out, code, err = '', timedOut = false, entry, seconds = 
   const started = answers('SessionStart', e => contextOf(e));
   if (!started.length) problems.push('the session-start hook gave the session no context');
   else if (!started.some(e => contextOf(e).includes(toPosix(ROOT)))) problems.push(`the session-start context doesn't name this vault (${toPosix(ROOT)})`);
-  if (!answers('UserPromptSubmit', e => String(contextOf(e) ?? '').includes(entry.page)).length) problems.push(`the prompt hook gave no pointer to ${entry.page}`);
-  // The model's own reply doesn't count: the prompt's pointer has put the key in its context already.
-  const asked = events.some(e => e.type === 'assistant' && e.message?.content?.some?.(b => b?.type === 'tool_use' && ['Agent', 'Task'].includes(b.name)));
-  const replies = events.filter(e => e.type === 'user').map(e => textOf(e.message?.content));
-  if (!asked) problems.push('the session never asked the lookup agent');
-  else if (!replies.some(t => t.includes(entry.page))) problems.push(`the lookup's answer didn't name ${entry.page}`);
+  if (!answers('UserPromptSubmit', e => names(String(contextOf(e) ?? ''), entry.page)).length) problems.push(`the prompt hook gave no pointer to ${entry.page}`);
+  // Only the lookup's own answer counts: the model's reply has the prompt's pointer in context, and the subagent's prompt
+  // is the model's words.
+  const asked = new Set(events.flatMap(calls).filter(b => ['Agent', 'Task'].includes(b.name)).map(b => b.id));
+  const replies = events.filter(e => e.type === 'user' && !e.parent_tool_use_id && Array.isArray(e.message?.content))
+    .flatMap(e => e.message.content.filter(b => b?.type === 'tool_result' && asked.has(b.tool_use_id)).map(b => textOf(b.content)));
+  if (!asked.size) problems.push('the session never asked the lookup agent');
+  else if (!replies.some(t => names(t, entry.page))) problems.push(`the lookup's answer didn't name ${entry.page}`);
   return { status: problems.length ? 'failed' : 'passed', usd, seconds, problems, stream: out };
 }
 
@@ -65,33 +97,63 @@ async function run(key) {
   const entry = entryFor(key);
   if (!entry || entry.status !== 'running') return;
   leaseCopy(toolsPath());
-  const run = options();
   const began = Date.now();
   let verdict;
   try {
     prepareScratch(entry);
-    const [program, args] = argv(entry, run);
+    const [program, args] = argv(entry);
     verdict = await new Promise(resolve => {
-      let out = '', err = '', timedOut = false;
-      const child = spawn(program, args, { cwd: entry.scratch, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-      const timer = setTimeout(() => { timedOut = true; child.kill(); }, run.timeoutSeconds * 1000);
+      let out = '', err = '', stopped = null, line = '', made = 0, ended = false;
+      const child = spawn(program, args, { cwd: entry.scratch, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const stop = why => {
+        if (stopped) return;
+        stopped = why;
+        child.kill();
+      };
+      const timer = setTimeout(() => stop(`the run was still going after ${TIMEOUT_SECONDS} s`), TIMEOUT_SECONDS * 1000);
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
-      child.stdout.on('data', d => { out += d; });
+      child.stdout.on('data', d => {
+        out += d;
+        const lines = (line + d).split('\n');
+        line = lines.pop();
+        for (const l of lines) {
+          try { made += calls(JSON.parse(l)).length; } catch {}
+        }
+        if (made > MAX_CALLS) stop(`the run made more than ${MAX_CALLS} tool calls`);
+      });
       child.stderr.on('data', d => { err += d; });
       const done = (code, spawnError) => {
+        if (ended) return;
+        ended = true;
         clearTimeout(timer);
         resolve(spawnError ? { status: 'inconclusive', usd: 0, seconds: 0, problems: [`claude didn't start: ${spawnError.message}`] }
-          : grade({ out, code, err, timedOut, entry, seconds: Math.round((Date.now() - began) / 100) / 10 }));
+          : grade({ out, code, err, stopped, entry, seconds: Math.round((Date.now() - began) / 100) / 10 }));
       };
       child.on('error', e => done(null, e));
       child.on('close', code => done(code));
+      child.on('exit', code => setTimeout(() => done(code), DRAIN_MS).unref());
     });
   } catch (e) {
     logError('canary', e);
-    verdict = { status: 'inconclusive', usd: 0, seconds: 0, problems: [`the canary failed: ${e.message}`] };
+    verdict = { status: 'inconclusive', seconds: 0, problems: [`the canary failed: ${e.message}`] };
   }
-  finish(key, verdict);
+  // Windows refuses the state file's rename while a reader holds it (seen in this file's tests: EPERM past writeText's own
+  // retries). This process has no hook's deadline, and a verdict lost here would be reported only as a run that never did.
+  for (let i = 0; ; i++) {
+    try {
+      finish(entry, verdict);
+      break;
+    } catch (e) {
+      if (i >= 20) {
+        logError('canary', e);
+        break;
+      }
+      await new Promise(r => setTimeout(r, 500));
+    }
+  }
+  // A process the killed run left holding its output open would keep this one alive.
+  process.exit(0);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === pathToFileURL(SELF).href && process.argv[2] === '--run') await run(process.argv[3]);

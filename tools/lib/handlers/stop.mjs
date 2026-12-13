@@ -36,7 +36,8 @@ function shellWritten(event, cwd, since) {
 export async function stop(event, agent) {
   try { await observe(event, agent); } catch (e) {
     if (e?.code === 'EDEADLINE' || e?.code === 'EBUDGET') throw e;
-    logError('canary', e);
+    // Another session is planning a run; a later turn asks again.
+    if (e?.code !== 'ELOCKED') logError('canary', e);
   }
   const sid = event.session;
   const since = sid ? turnStart(sid) : null;

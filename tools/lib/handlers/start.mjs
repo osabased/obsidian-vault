@@ -11,7 +11,7 @@ import { proposeNote, pickNote, uncoveredNote, pagesNote } from '../instructions
 import { routesFor, viewOf } from '../reach.mjs';
 import { heldOffers, allOffersAsync } from '../offers.mjs';
 import { sweep } from '../queue.mjs';
-import { failures, failureLine, told as canaryTold } from '../canary.mjs';
+import { failures, failureLine, shown as canaryShown } from '../canary.mjs';
 
 function errorsNote() {
   const errors = errorsSinceLint();
@@ -208,8 +208,8 @@ export async function start(event, agent) {
   const lead = [...errors, reminder, uncovered];
   const toldAt = lead.push(told) - 1;
   const toldOffAt = lead.push(toldOff) - 1;
-  // A headless session (a script's, the canary's own) neither hears the failure, which would use up its one telling, nor
-  // claims upkeep.
+  // A headless session (a script's, the canary's own) doesn't hear the canary's failures, nor claims upkeep, which only a
+  // session someone reads can act on.
   const unattended = event.unattended === true;
   const broken = again || unattended ? [] : guarded('canary', failures, []);
   const canaryAt = lead.push(broken.map(failureLine).join('\n')) - 1;
@@ -238,7 +238,7 @@ export async function start(event, agent) {
   // active.md for them. A block the output budget left out marks nothing, so the next prompt brings its rules.
   if (told && kept[toldAt]) guarded('default note', markTold);
   if (toldOff && kept[toldOffAt]) guarded('off note', () => markTold(TOLD_OFF()));
-  if (broken.length && kept[canaryAt]) guarded('canary told', () => canaryTold(broken.map(r => r.key)));
+  if (broken.length && kept[canaryAt]) guarded('canary shown', () => canaryShown(event.session, broken.map(r => r.key)));
   if (registered && kept[lead.length]) {
     markShown(event.session, always.keys);
     markAlways(event.session, alwaysIn(rules, reach.always));

@@ -1,6 +1,6 @@
 ---
 name: vault
-description: "Turn the vault's rules on or off, set its autonomy (what agents write on their own and what asks the user first, for every project or one domain), and show what the vault does in this session. Use when the user runs /vault, asks to turn rules on or off, asks you to stop, start or ask before writing to the vault, or asks what the vault has shown this session."
+description: "Set the vault's rules on or off and its autonomy (what agents write unasked, what asks the user first; all projects or one domain), or show what the vault has shown this session. Use on /vault, 'rules on/off', or 'stop, start or ask before writing to the vault'."
 argument-hint: "[status|rules on|rules off|auto|manual|ask [capability]|corrections|off] [domain]"
 ---
 

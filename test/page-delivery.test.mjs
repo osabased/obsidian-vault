@@ -242,7 +242,7 @@ test('with lookupSeed off, a call to the lookup agent is refused with the passag
   const out = lookup(v, '1. How does strict mode treat an implicit any?\n2. Which port does the server listen on?');
   assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny');
   const why = out.hookSpecificOutput.permissionDecisionReason;
-  assert.match(why, /^The vault answered this lookup from its pages/);
+  assert.match(why, /^Answered from the vault without starting the agent/);
   assert.match(why, /## How does strict mode treat an implicit any\?\n\n### zq types \(glim\/zq-types, concept page\)\n#### Strict mode\nStrict mode rejects/);
   assert.match(why, /## Which port does the server listen on\?\n\n### zq net [^\n]*\n#### Ports\nThe server listens on port 4000/);
   assert.match(lookup(v, 'strict mode implicit any', { type: 'vault-lookup', tool: 'Task' })?.hookSpecificOutput?.permissionDecisionReason ?? '', /Strict mode rejects/, 'the bare type and the older tool name count too');
@@ -281,7 +281,7 @@ test('a refused lookup stays within a third past its budget however many questio
   for (let i = 0; i < 8; i++) v.write(`wiki/glim/code/zq-part-${i}.md`, pushed({ body: [`## Widget ${i}`, `${`Widget ${i} rotates the frame clockwise. `.repeat(30)}`] }));
   const asks = Array.from({ length: 8 }, (_, i) => `${i + 1}. How does widget ${i} rotate the frame?`);
   const why = lookup(v, [...asks, '9. What colour should the banner be painted?'].join('\n'))?.hookSpecificOutput?.permissionDecisionReason ?? '';
-  assert.match(why, /^The vault answered this lookup/);
+  assert.match(why, /^Answered from the vault/);
   const head = why.split('\n\n')[0].length;
   assert.ok(why.length - head <= 4000 + 300, `${why.length} characters`);
   assert.match(why, /No passage here for: [^\n]*"What colour should the banner be painted\?"/);

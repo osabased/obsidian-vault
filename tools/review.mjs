@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  config, plural, toPosix, pathKey, guarded, errorsLog, localDay, today, usageRows, appendLog, proposalRows, isVaultOnly, sessionReach, cwdOf, queueRows, isMarkerName, domainsFor, isFileAt,
+  config, plural, toPosix, pathKey, guarded, errorsLog, localDay, today, usageRows, appendLog, proposalRows, isVaultOnly, sessionReach, cwdOf, queueRows, isMarkerName, domainsFor, isFileAt, toolCommand,
 } from './lib/vault.mjs';
 import {
   clip, normTopic, topicNotes, loadNotes, liveRules, evidenceSessions, validDay, byKey, cmp, sharedFiles, resolver, linkedKeys, evidenceSources, isSourcePage, joinList,
   rankPair, sourceItem, fitIn, readDerived, isDocSet, folderNames, unverifiedNow, packageId, comparedKeys, isTopicPage, linksUnder, byTopic, noteKeys,
-  namesPackage, checkedWithOnly, hasRequires, pastVersions, filled,
+  namesPackage, checkedWithOnly, hasRequires, pastVersions, filled, knownNow, markBy,
 } from './lib/rules.mjs';
 import { lint, tally } from './lib/lint.mjs';
 import { lintRan, lintDone, lintSince, upkeepDone, errorsSinceLint, tidy, trackedSessions, sessionDomains, sessionName, sessionHits, callerEntry } from './lib/sessions.mjs';
@@ -382,7 +382,8 @@ const unused = once(() => {
   const topicPages = byTopic(notes().filter(isTopicPage));
   const createdOf = n => (validDay(n.data.created) ? n.data.created : Number.isFinite(n.saved) ? today(new Date(n.saved)) : '');
   return {
-    pages: notes().filter(n => n.type === 'page').flatMap(n => {
+    // Upkeep leaves a page the model knows be, and one it applies at work unprompted is sent to no session on that model.
+    pages: notes().filter(n => n.type === 'page' && !knownNow(n) && !markBy(n, 'applied')).flatMap(n => {
       const created = createdOf(n);
       if (!created || created > since || noteKeys(n).some(k => hit.has(k))) return [];
       let action;
@@ -411,7 +412,7 @@ function unusedPages(max = 20) {
   const counts = [...kinds].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).map(([k, c]) => `${c} ${k}`).join(', ');
   const more = pages.length - max;
   return [`${plural(pages.length, 'page')}: ${counts}.`, ...pages.slice(0, max).map(p => p.line),
-    ...(more > 0 ? [`${more} more: node tools/review.mjs unused lists them all.`] : [])];
+    ...(more > 0 ? [`${more} more: ${toolCommand('review.mjs', 'unused')} lists them all.`] : [])];
 }
 
 // /lint's reading step takes these topics whole, since a contradiction or repeat new since the last run has a changed

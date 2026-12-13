@@ -1,7 +1,7 @@
 import {
   vaultPath, writeSettled, appendJsonl, appendLog, inboxFile, proposalRows, pickRows, statePath, withLock, today, localDay, toPosix, guarded,
   shortHash, isVaultOnly, rulesOn, RULES_OFF, sessionReach, cwdOf, inVaultFolder, newId, readPlain, restore, queueRows, config, rewriteText, moveFile,
-  recordWrites, writesAtOnce, capturesFrom, manualNote, changeRows, plainText, plainLayout,
+  recordWrites, writesAtOnce, capturesFrom, manualNote, changeRows, plainText, plainLayout, toolCommand,
 } from './vault.mjs';
 import { journal, undoneFrom, undoneAsLeft } from './changes.mjs';
 import {
@@ -102,7 +102,7 @@ function checkQuote(session, e, queued, newRule = false) {
     const { texts, why } = quoteTexts(e.source);
     if (why === 'image') refuse(`${e.source} is an image, and what it shows is your reading, so ${instead}.`);
     if (why) {
-      refuse(`${e.source} has no text propose.mjs can read: it isn't UTF-8 and has no derived text. Run node tools/extract.mjs ${e.source}, or save it as UTF-8, then propose again.`);
+      refuse(`${e.source} has no text propose.mjs can read: it isn't UTF-8 and has no derived text. Run ${toolCommand('extract.mjs', e.source)}, or save it as UTF-8, then propose again.`);
     }
     if (!saidIn(e.said, texts)) refuse(`the quote isn't in ${e.source}. Quote the file's own words.`);
     return;

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
-  config, domainsFor, vaultPath, appendJsonl, picksFile, pickRows, copyNew, today, toPosix, withLock, statePath, guarded,
+  config, domainsFor, vaultPath, appendJsonl, picksFile, pickRows, copyNew, today, toPosix, withLock, statePath, guarded, toolCommand,
 } from './lib/vault.mjs';
 import { KEBAB, settledRules, ruleLine, normTopic, joinList, byKey, byFit, cmp, domainOrder, deliverable, deliveryFor } from './lib/rules.mjs';
 import { build } from './lib/build.mjs';
@@ -144,7 +144,7 @@ function sheetOf(p) {
   if (!IMAGE.test(file)) {
     let derived;
     try { derived = derivedText(hashPath(file)); } catch (e) { refuse(`sheet can't be read just now (${e.code ?? e.message}). Close whatever holds it open and try again.`); }
-    if (!derived) refuse('sheet must be a .png, .jpg, .jpeg or .webp image, or a file with derived text. Save the file in raw/refs/ and run node tools/extract.mjs on it.');
+    if (!derived) refuse(`sheet must be a .png, .jpg, .jpeg or .webp image, or a file with derived text. Save the file in raw/refs/ and run ${toolCommand('extract.mjs', '<file>')}.`);
   }
   return file;
 }
