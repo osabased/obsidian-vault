@@ -44,21 +44,24 @@ process.argv = [process.execPath, file, ...args];
 
 // A process has run its exit listeners, the script's own among them, before spawnSync returns, so this posts once they
 // have all run.
+// What node prints for an error nothing caught.
+const report = e => `${inspect(e)}\n\nNode.js ${process.version}\n`;
 let posted = false;
 const emit = process.emit;
 process.emit = function (event, code) {
-  const result = emit.apply(this, arguments);
-  if (event !== 'exit' || posted) return result;
+  if (event !== 'exit' || posted) return emit.apply(this, arguments);
   posted = true;
+  let result;
+  // An exit listener that throws ends a process with code 1, or with the exit code already set.
+  try { result = emit.apply(this, arguments); } catch (e) { code ||= 1; stderr += report(e); }
   for (const db of opened) if (db.isOpen) db.close();
   port.postMessage({ code, stdout, stderr });
   Atomics.store(done, 0, 1);
   Atomics.notify(done, 0);
   return result;
 };
-// What node prints for an error nothing caught, and its exit code.
 const fail = e => {
-  stderr += `${inspect(e)}\n\nNode.js ${process.version}\n`;
+  stderr += report(e);
   process.exit(1);
 };
 process.on('uncaughtException', fail);

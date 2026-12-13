@@ -74,13 +74,22 @@ test("a script's own exit listeners have run when its worker call returns, as wh
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-exit-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const script = path.join(dir, 'tool.mjs');
-  fs.writeFileSync(script, "import fs from 'node:fs';\nprocess.on('exit', () => fs.writeFileSync(process.argv[2], 'ran'));\nif (process.argv[3]) process.exit(3);\n");
-  for (const [args, code] of [[[], 0], [['exit'], 3]]) {
+  fs.writeFileSync(script, [
+    "import fs from 'node:fs';",
+    "process.on('exit', () => fs.writeFileSync(process.argv[2], 'ran'));",
+    "if (process.argv[3] === 'exit') process.exit(3);",
+    "if (process.argv[3] === 'throw') process.on('exit', () => { throw new Error('a listener failed'); });",
+  ].join('\n'));
+  for (const [args, code] of [[[], 0], [['exit'], 3], [['throw'], 1]]) {
     const mark = path.join(dir, `mark-${code}`);
     const r = runInWorker(script, [mark, ...args], { env: cleanEnv(), cwd: dir });
     assert.equal(r.code, code, r.stderr);
     assert.ok(fs.existsSync(mark), `the exit listener hadn't run when the call ending in ${code} returned`);
+    if (code === 1) assert.match(r.stderr, /a listener failed/);
   }
+  const gone = runInWorker(script, [], { env: cleanEnv(), cwd: path.join(dir, 'gone') });
+  assert.equal(gone.code, null);
+  assert.equal(gone.error?.code, 'ENOENT', 'a missing cwd gives an error, as spawnSync does');
 });
 
 test("a finished vault's tools/ goes to the next vault, unless a test changed it", async t => {

@@ -284,11 +284,9 @@ function merged(objects) {
 }
 const isPlain = x => typeof x === 'object' && x !== null && !Array.isArray(x);
 
-// What a script reads on stdin for a test's input: the text given, or the object as JSON.
 export const stdinText = input => (input === undefined ? '' : typeof input === 'string' ? input : JSON.stringify(input));
 
-// Runs a script as a node process of its own would, in a worker thread of the test where inWorker allows. Returns
-// { code, stdout, stderr }, and error where spawnSync gives one.
+// In a worker thread of the test where inWorker allows, with spawnSync's result either way.
 function runScript(file, args, { input, env = {}, cwd = process.cwd(), timeout } = {}) {
   if (inWorker(file, env, timeout)) return runInWorker(file, args, { input: stdinText(input), env: cleanEnv(env), cwd });
   const r = spawnSync(process.execPath, [file, ...args], { cwd, input: stdinText(input), env: cleanEnv(env), encoding: 'utf8', timeout });

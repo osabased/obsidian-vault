@@ -181,8 +181,9 @@ async function withRetry(files, opts) {
 function report(results) {
   const failed = Object.entries(results).filter(([, r]) => !r.ok);
   for (const [t, r] of failed) process.stdout.write(`\n\n${t} failed:\n${r.log}`);
-  const flaky = Object.entries(results).filter(([, r]) => r.ok && r.retried).map(([t]) => t);
-  if (flaky.length) process.stdout.write(`\npassed only on a rerun on its own: ${flaky.join(', ')}`);
+  const flaky = Object.entries(results).filter(([, r]) => r.ok && r.retried);
+  for (const [t, r] of flaky) process.stdout.write(`\n\n${t} failed, then passed on its own:\n${r.log.split('\n--- on its own ---\n')[0]}`);
+  if (flaky.length) process.stdout.write(`\npassed only on a rerun on its own: ${flaky.map(([t]) => t).join(', ')}`);
   return failed;
 }
 
