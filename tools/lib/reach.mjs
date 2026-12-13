@@ -39,12 +39,13 @@ export const routesFor = (hits, cwd, agent) => routesOf(hits.map(h => h.domain),
 // A running session as a prompt in cwd sees it: its routes, and the notes, rules and pages delivery may give it. Session
 // start finds the routes itself, since it is what records them.
 // hidden leaves pages out of the view's pointers, as appliedFor does for a session's model.
-export async function sessionView(sid, cwd, agent, hidden) {
-  const hits = sessionHits(sid, cwd);
+export async function viewFor(hits, cwd, agent, { settle = true, hidden } = {}) {
   const reach = routesFor(hits, cwd, agent);
-  const notes = settledNotes(await loadNotesAsync(reach.readable));
-  return viewOf(reach, notes, deliveryFor(hits, null, cwd), hidden);
+  const loaded = await loadNotesAsync(reach.readable);
+  return viewOf(reach, settle ? settledNotes(loaded) : loaded, deliveryFor(hits, null, cwd), hidden);
 }
+
+export const sessionView = (sid, cwd, agent, hidden) => viewFor(sessionHits(sid, cwd), cwd, agent, { hidden });
 
 const reaching = (notes, reaches) => Object.fromEntries(Object.entries(notes).filter(([, n]) => reaches(n)));
 
