@@ -162,7 +162,7 @@ function memoryRanker({ domain, kind, topic, raw } = {}) {
   // but this version's isn't built, the sources are left out, and a caller who asked for them is told once.
   const sources = raw && !filtered;
   const leave = sources && indexOn();
-  if (leave) degraded('no index of this version is built yet, so a search of saved sources ranks the notes alone');
+  if (leave) degraded("the index didn't serve this search (this version's isn't built, or it failed or ran out of time), so a search of saved sources ranks the notes alone");
   const rank = corpus([...notes.map(noteDoc), ...(sources && !leave ? rawDocs() : [])]);
   return query => {
     const terms = [...new Set(words(query))];
