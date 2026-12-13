@@ -666,7 +666,8 @@ test("a watcher keeps running when a checkout makes current a copy whose watcher
     fs.writeFileSync(v.at('.live', 'current'), broken);
     await new Promise(r => setTimeout(r, 8000));
     assert.ok(!exited, 'the watcher exited with the copy it swapped in');
-    assert.ok(Date.now() - watcherRow(v).beat < 15e3, 'the watcher still beats');
+    const t = Date.now();
+    await until(() => watcherRow(v).beat > t, 'a beat from the watcher it went back to');
   } finally {
     v.run(`../.live/${old}/index-watch.mjs`, ['--stop'], ON);
     await watching;
