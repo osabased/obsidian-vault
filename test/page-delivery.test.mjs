@@ -299,6 +299,15 @@ test('the passages of a lookup show its best page in depth and at most two secti
   assert.match(why, /### zq spin [^\n]*\n#### Spin/);
 });
 
+test("the pages after a lookup's best page take at most 0.3 of a question's share, so what a short best page leaves goes unspent", t => {
+  const v = makeVault(t, { config: { delivery: { lookupExcerpts: 3000, lookupSeed: false } } });
+  v.write('wiki/glim/code/zq-rotate.md', pushed({ body: ['## Rotate', 'Widget rotation turns the frame clockwise.'] }));
+  for (let i = 0; i < 8; i++) v.write(`wiki/glim/code/zq-other-${i}.md`, pushed({ body: [`## Part ${i}a`, `A widget frame ${'holds a note. '.repeat(26)}`, `## Part ${i}b`, `A widget frame ${'holds a note. '.repeat(26)}`] }));
+  const why = passages(lookup(v, 'how does widget rotation turn the frame?'));
+  assert.match(why, /#### Rotate\nWidget rotation turns/);
+  assert.equal(why.match(/#### Part/g)?.length, 2, why);
+});
+
 const INDEXED = { VAULT_INDEX: '1' };
 const indexed = (v, prompt) => {
   v.run('index-watch.mjs', ['--build'], { env: INDEXED });
