@@ -12,7 +12,7 @@ const TOOLS = path.resolve(import.meta.dirname, '..', 'tools');
 // VAULT_TEST_SPAWN=1 and where a worker would differ from a process: a deadline to kill it at, a preload of the test's
 // own, and index-watch.mjs, which takes its role from isMainThread.
 const spawnAll = () => process.env.VAULT_TEST_SPAWN === '1';
-const inWorker = (script, env, timeout) => !spawnAll() && timeout === undefined && !Object.hasOwn(env, 'NODE_OPTIONS') && !/(^|\/)index-watch\.mjs$/.test(script);
+const inWorker = (file, env, timeout) => !spawnAll() && timeout === undefined && !Object.hasOwn(env, 'NODE_OPTIONS') && !/(^|[\\/])index-watch\.mjs$/.test(file);
 const FAKE_TREE = 'f'.repeat(40);
 
 // A note sits in its domain's folder for its topic, so a fixture note written anywhere else is a mistake in the test,
@@ -48,11 +48,13 @@ function stagedTools() {
     process.stderr.write(`a test wrote into a vault's tools/ without v.write, changing every vault's ${changed.join(', ')}\n`);
     process.exitCode = 1;
   });
-  const dirs = entries.filter(e => e.isDirectory()).map(rel);
-  const ino = files.map(f => fs.statSync(path.join(dir, f), { bigint: true }).ino);
-  staged = { dir, dirs, files, ino, names: [...dirs, ...files].sort().join('\n'), spare, kept: [], moved: 0 };
+  staged = { dir, dirs: entries.filter(e => e.isDirectory()).map(rel), files, spare, kept: [] };
   return staged;
 }
+
+// A folder's mtime moves when an entry in it is added, removed or renamed, at any clock's grain, once it is set to a time
+// long past. Renaming the folder leaves it as it is.
+const PINNED = new Date(Date.UTC(2000, 0, 1));
 
 function linkTools(to) {
   const { dir, dirs, files, kept } = stagedTools();
@@ -63,19 +65,17 @@ function linkTools(to) {
   fs.mkdirSync(to);
   for (const d of dirs) fs.mkdirSync(path.join(to, d));
   for (const f of files) fs.linkSync(path.join(dir, f), path.join(to, f));
+  for (const d of [...dirs, '']) fs.utimesSync(path.join(to, d), PINNED, PINNED);
 }
 
-// Keeps a finished vault's tools/ for the next vault when it holds the links linkTools made and nothing else. test/reads.mjs
-// leaves out what this reads by its name, and only its own direct calls.
+// Keeps a finished vault's tools/ for the next vault when it still holds just the links linkTools made. It checks the
+// folder once moved out of the vault, where test/reads.mjs ties no test to what it reads.
 function keepTools(from) {
-  const { files, ino, names, spare, kept } = staged;
-  try {
-    if (fs.readdirSync(from, { recursive: true }).sort().join('\n') !== names) return;
-    for (let i = 0; i < files.length; i++) if (fs.statSync(path.join(from, files[i]), { bigint: true }).ino !== ino[i]) return;
-    const to = path.join(spare, String(staged.moved++));
-    fs.renameSync(from, to);
-    kept.push(to);
-  } catch {}
+  const { dirs, spare, kept } = staged;
+  const to = path.join(spare, path.basename(path.dirname(from)));
+  try { fs.renameSync(from, to); } catch { return; }
+  if ([...dirs, ''].every(d => fs.statSync(path.join(to, d), { throwIfNoEntry: false })?.mtimeMs === PINNED.getTime())) kept.push(to);
+  else fs.rmSync(to, { recursive: true, force: true });
 }
 
 // The tools find the vault from their own location, so each test runs tools/ inside a vault of its own.
@@ -137,18 +137,7 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
     live: (rel = '') => `.live/${fs.readFileSync(at('.live', 'current'), 'utf8').trim()}${rel ? `/${rel}` : ''}`,
     // The command a refusal prints for an agent to run, with the script from this vault's tools/.
     command: (script, ...args) => ['node', `"${at('tools', script).replace(/\\/g, '/')}"`, ...args.map(a => (/\s/.test(a) ? `"${a}"` : a))].join(' '),
-    run(script, args = [], { input, env = {}, cwd = root, timeout } = {}) {
-      const text = input === undefined ? '' : typeof input === 'string' ? input : JSON.stringify(input);
-      if (inWorker(script, env, timeout)) return runInWorker(at('tools', ...script.split('/')), args, { input: text, env: cleanEnv(env), cwd });
-      const r = spawnSync(process.execPath, [at('tools', ...script.split('/')), ...args], {
-        cwd,
-        input: text,
-        env: cleanEnv(env),
-        encoding: 'utf8',
-        timeout,
-      });
-      return { code: r.status, stdout: r.stdout, stderr: r.stderr, ...(r.error && { error: r.error }) };
-    },
+    run: (script, args = [], { input, env = {}, cwd = root, timeout } = {}) => runScript(at('tools', ...script.split('/')), args, { input, env, cwd, timeout }),
     // Lets a test run several tools at once. A tool still running at the deadline is killed and resolves with no code.
     runAsync(script, args = [], { input, env = {}, cwd = root, timeout = 60e3 } = {}) {
       return new Promise((resolve, reject) => {
@@ -159,7 +148,7 @@ export function makeVault(t, { config = {}, domain = 'glim', topics = ['layout',
         child.stderr.setEncoding('utf8').on('data', d => { stderr += d; });
         child.on('error', reject);
         child.on('close', (code, signal) => resolve({ code, signal, stdout, stderr }));
-        child.stdin.end(input === undefined ? '' : typeof input === 'string' ? input : JSON.stringify(input));
+        child.stdin.end(stdinText(input));
       });
     },
     // A failed hook exits 1 with a line on stderr and the call goes ahead, so a hook that crashed would read as one that let
@@ -295,6 +284,17 @@ function merged(objects) {
 }
 const isPlain = x => typeof x === 'object' && x !== null && !Array.isArray(x);
 
+// What a script reads on stdin for a test's input: the text given, or the object as JSON.
+export const stdinText = input => (input === undefined ? '' : typeof input === 'string' ? input : JSON.stringify(input));
+
+// Runs a script as a node process of its own would, in a worker thread of the test where inWorker allows. Returns
+// { code, stdout, stderr }, and error where spawnSync gives one.
+function runScript(file, args, { input, env = {}, cwd = process.cwd(), timeout } = {}) {
+  if (inWorker(file, env, timeout)) return runInWorker(file, args, { input: stdinText(input), env: cleanEnv(env), cwd });
+  const r = spawnSync(process.execPath, [file, ...args], { cwd, input: stdinText(input), env: cleanEnv(env), encoding: 'utf8', timeout });
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr, ...(r.error && { error: r.error }) };
+}
+
 // The test run may itself be inside an agent's session, whose id would make propose.mjs and pick.mjs refuse the fixture's,
 // or inside the pre-commit hook, whose GIT_DIR and GIT_INDEX_FILE would point a test's git at the vault's own repository.
 export function cleanEnv(extra) {
@@ -352,8 +352,8 @@ export function recordedCall(v, sid, { tool = 'keep', offer = null, allow = true
   const call = `toolu_fixture${String(++calls).padStart(8, '0')}`;
   const args = [pathToFileURL(v.at('tools', 'lib', 'calls.mjs')).href, JSON.stringify({ call, session: sid, subagent, tool, offer, allow, input })];
   const script = path.join(import.meta.dirname, 'record-call.mjs');
-  const r = spawnAll() ? spawnSync(process.execPath, [script, ...args], { env: cleanEnv(), encoding: 'utf8' }) : runInWorker(script, args, { env: cleanEnv(), cwd: process.cwd() });
-  if ((r.code ?? r.status) !== 0) throw new Error(`recording call ${call} failed: ${r.stderr}`);
+  const r = runScript(script, args);
+  if (r.code !== 0) throw new Error(`recording call ${call} failed: ${r.stderr}`);
   return call;
 }
 

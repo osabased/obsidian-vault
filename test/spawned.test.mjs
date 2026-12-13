@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { makeVault, ruleNote, pageNote, sessionId, cleanEnv } from './fixture.mjs';
+import { makeVault, ruleNote, pageNote, sessionId, cleanEnv, stdinText } from './fixture.mjs';
 import { runInWorker } from './inproc.mjs';
 
 // The other tests run the hooks and tools in a worker thread of the test process (test/inproc.mjs), where Claude Code
@@ -39,8 +40,9 @@ function session(v, sid, run) {
 // What each call printed and the files the vault holds afterward, with the twin's own folders, the times and the random
 // ids named alike.
 function seen(v, results) {
-  const folders = [v.root, v.project].flatMap(d => [d, d.replaceAll('\\', '/'), d.replaceAll('\\', '\\\\')]);
-  const same = s => folders.reduce((x, d, i) => x.replaceAll(d, `<${i < 3 ? 'vault' : 'project'}>`), s)
+  const folders = [[v.root, '<vault>'], [v.project, '<project>']]
+    .flatMap(([d, name]) => [d, d.replaceAll('\\', '/'), d.replaceAll('\\', '\\\\')].map(form => [form, name]));
+  const same = s => folders.reduce((x, [form, name]) => x.replaceAll(form, name), s)
     .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>').replace(/\b\d{10,}\b/g, '<n>').replace(/\b([a-z]+)-[0-9a-f]{8}\b/g, '$1-<id>');
   const files = fs.readdirSync(v.root, { recursive: true, withFileTypes: true })
     .filter(e => e.isFile() && !/^(tools|\.live)([\\/]|$)/.test(path.relative(v.root, e.parentPath)))
@@ -53,11 +55,10 @@ test('a session runs the same in node processes of its own as in worker threads 
   // A hook that runs out of its time hands its build on to the next call, and under load one twin may where the other
   // doesn't, so neither runs short here.
   const env = cleanEnv({ VAULT_HOOK_TIMEOUT: '600' });
-  const text = input => (typeof input === 'string' ? input : JSON.stringify(input));
   const twin = run => {
     const v = makeVault(t);
     for (const [rel, note] of Object.entries(NOTES)) v.write(rel, note);
-    return seen(v, session(v, sid, (script, args, input, cwd) => run(v.at('tools', ...script.split('/')), args, text(input), cwd)));
+    return seen(v, session(v, sid, (script, args, input, cwd) => run(v.at('tools', ...script.split('/')), args, stdinText(input), cwd)));
   };
   const spawned = twin((file, args, input, cwd) => {
     const r = spawnSync(process.execPath, [file, ...args], { cwd, input, env, encoding: 'utf8' });
@@ -67,4 +68,32 @@ test('a session runs the same in node processes of its own as in worker threads 
   assert.deepEqual(spawned.results.slice(0, 7).map(r => r.code), [0, 0, 0, 0, 0, 0, 0], JSON.stringify(spawned.results.slice(0, 7)));
   assert.match(spawned.results[1].stdout, /zq-names/, 'the prompt hook reached the notes');
   assert.deepEqual(inWorker, spawned);
+});
+
+test("a script's own exit listeners have run when its worker call returns, as when its process has exited", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-exit-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = path.join(dir, 'tool.mjs');
+  fs.writeFileSync(script, "import fs from 'node:fs';\nprocess.on('exit', () => fs.writeFileSync(process.argv[2], 'ran'));\nif (process.argv[3]) process.exit(3);\n");
+  for (const [args, code] of [[[], 0], [['exit'], 3]]) {
+    const mark = path.join(dir, `mark-${code}`);
+    const r = runInWorker(script, [mark, ...args], { env: cleanEnv(), cwd: dir });
+    assert.equal(r.code, code, r.stderr);
+    assert.ok(fs.existsSync(mark), `the exit listener hadn't run when the call ending in ${code} returned`);
+  }
+});
+
+test("a finished vault's tools/ goes to the next vault, unless a test changed it", async t => {
+  const dirId = v => fs.statSync(v.at('tools'), { bigint: true }).ino;
+  const original = fs.readFileSync(path.join(import.meta.dirname, '..', 'tools', 'lib', 'vault.mjs'), 'utf8');
+  let first;
+  await t.test('an untouched vault', st => { first = dirId(makeVault(st)); });
+  await t.test('the next vault, which changes a file in a folder under tools/', st => {
+    const v = makeVault(st);
+    assert.equal(dirId(v), first, "the untouched vault's tools/ wasn't handed on");
+    v.write('tools/lib/vault.mjs', '// changed\n');
+  });
+  await t.test('the vault after it', st => {
+    assert.equal(fs.readFileSync(makeVault(st).at('tools', 'lib', 'vault.mjs'), 'utf8'), original);
+  });
 });

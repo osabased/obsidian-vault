@@ -28,15 +28,13 @@ if (dir) {
 
   // lint's code check (lintCode in tools/lib/lint.mjs) reads every file in tools/, which would tie every test that lints
   // a fixture vault to all of tools/; the pre-commit hook lints the checkout's own tools/ on every commit, so those reads
-  // are left out. So is all the fixture's keepTools does, which lists and checks a finished vault's tools/ to hand it to
-  // the next vault, a step no test's outcome depends on. The stack is read only for a path not yet recorded, and only as
-  // deep as the call's caller.
-  const leftOut = kind => {
+  // are left out. The stack is read only for a path not yet recorded, and only as deep as the read's caller.
+  const byLint = () => {
     const limit = Error.stackTraceLimit;
     Error.stackTraceLimit = 4;
     const stack = new Error().stack;
     Error.stackTraceLimit = limit;
-    return stack.includes('at keepTools ') || (kind === 'r' && stack.includes('at lintCode '));
+    return stack.includes('at lintCode ');
   };
   const pathOf = p => {
     if (typeof p === 'string') return path.resolve(p.startsWith('file:') ? fileURLToPath(p) : p);
@@ -46,7 +44,7 @@ if (dir) {
   };
   const note = (kind, p) => {
     const s = pathOf(p);
-    if (s === null || seen[kind].has(s) || leftOut(kind)) return;
+    if (s === null || seen[kind].has(s) || (kind === 'r' && byLint())) return;
     seen[kind].add(s);
     if (!pending.length) setImmediate(flush).unref?.();
     pending.push(`${kind}\t${s}\n`);
