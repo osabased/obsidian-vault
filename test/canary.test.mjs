@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { makeVault, pageNote, sessionId } from './fixture.mjs';
 
 // The environment variables of the run the fake logs: a token's or socket's value only as set.
@@ -13,6 +17,12 @@ import fs from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 const [scenarioFile, logFile] = process.argv.slice(2);
 const s = JSON.parse(fs.readFileSync(scenarioFile, 'utf8'));
+if (process.argv.includes('--version')) {
+  // By default it is the session's own version, as the session's binary would be.
+  const asked = JSON.parse(fs.readFileSync(s.state, 'utf8')).runs.findLast(r => r.status === 'running')?.version;
+  process.stdout.write((s.binVersion ?? asked) + ' (Claude Code)\\n');
+  process.exit(0);
+}
 const watch = ${JSON.stringify(WATCH)};
 fs.appendFileSync(logFile, JSON.stringify({ args: process.argv.slice(4), cwd: process.cwd(),
   env: Object.fromEntries(watch.map(k => [k, process.env[k] === undefined ? null : /MESSAGING_/.test(k) ? 'set' : process.env[k]])) }) + '\\n');
@@ -48,7 +58,7 @@ function setUp(t, { scenario = {} } = {}) {
   v.write('wiki/glim/code/zorp.md', pageNote({ kind: 'concept', keywords: ['zorp-lib'], summary: "'How zorp-lib works.'" }));
   const files = { fake: v.at('fake-claude.mjs'), scenario: v.at('scenario.json'), log: v.at('claude-runs.log') };
   fs.writeFileSync(files.fake, FAKE);
-  const set = s => fs.writeFileSync(files.scenario, JSON.stringify(s));
+  const set = s => fs.writeFileSync(files.scenario, JSON.stringify({ state: v.at('.state/canary.json'), ...s }));
   const passing = { version: '9.1.0', start: `Vault: ${v.root.replaceAll('\\', '/')} is the knowledge base.`, prompt: 'Vault pages on this request.\n- glim/zorp (concept page)', answer: 'glim/zorp (concept page)' };
   set({ ...passing, ...scenario });
   const config = JSON.parse(fs.readFileSync(v.at('vault.config.json'), 'utf8'));
@@ -246,7 +256,7 @@ for (const [what, scenario, problem] of FAILS) {
 }
 
 test('a run that never reached the model, was refused by the API, ran out of budget or used another version is inconclusive', async t => {
-  for (const scenario of [{ silent: true, exit: 1 }, { apiError: 'API Error: 529 Overloaded' }, { subtype: 'error_max_budget_usd' }, { version: '1.0.0' }]) {
+  for (const scenario of [{ silent: true, exit: 1 }, { apiError: 'API Error: 529 Overloaded' }, { subtype: 'error_max_budget_usd' }, { binVersion: '9.1.0', version: '1.0.0' }]) {
     const c = setUp(t, { scenario });
     c.stop('9.1.0');
     const [run] = await c.settled();
@@ -254,6 +264,27 @@ test('a run that never reached the model, was refused by the API, ran out of bud
     assert.ok(run.problems.length);
     assert.ok(!c.said(c.begin()).includes('delivery check failed'));
   }
+});
+
+test('with no Claude Code of the session\'s version to run, the run is inconclusive and costs nothing', async t => {
+  const c = setUp(t, { scenario: { binVersion: '9.0.0' } });
+  c.stop('9.1.0');
+  const [run] = await c.settled();
+  assert.equal(run.status, 'inconclusive', JSON.stringify(run));
+  assert.equal(run.usd, 0);
+  assert.match(run.problems[0], /no Claude Code 9\.1\.0 to run .*9\.0\.0.*nothing was spent/);
+  assert.equal(c.runs().length, 0, 'the desktop app runs its own copy, so the claude on PATH can be another version');
+});
+
+test('the session\'s own Claude Code is the nearest claude process above the hook', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'canary-bin-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const fake = path.join(dir, process.platform === 'win32' ? 'claude.exe' : 'claude');
+  try { fs.linkSync(process.execPath, fake); } catch { fs.copyFileSync(process.execPath, fake); }
+  const lookup = `const { sessionBinary } = await import(${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, '../tools/adapters/claude-code/canary.mjs')).href)}); process.stdout.write(String(sessionBinary(process.ppid)));`;
+  const outer = `const r = require('node:child_process').spawnSync(${JSON.stringify(process.execPath)}, ['--input-type=module', '-e', ${JSON.stringify(lookup)}], { encoding: 'utf8' }); process.stdout.write(r.stdout + r.stderr);`;
+  const found = spawnSync(fake, ['-e', outer], { encoding: 'utf8', timeout: 60000 }).stdout;
+  assert.equal(path.resolve(found), path.resolve(fake));
 });
 
 test('a passing run records its cost, and runs bounded and apart from the session that started it', async t => {

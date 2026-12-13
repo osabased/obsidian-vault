@@ -1,6 +1,7 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ROOT, toPosix, leaseCopy, toolsPath, logError } from '../../lib/vault.mjs';
 import { entryFor, finish, command, prepareScratch, RUN_USD, TIMEOUT_SECONDS } from '../../lib/canary.mjs';
@@ -18,17 +19,70 @@ const MAX_OUTPUT_TOKENS = '4096';
 const DRAIN_MS = 2000;
 
 export function launch(entry) {
-  // Started in the temp folder, as a process's folder on Windows can't be removed or renamed while it runs.
-  const child = spawn(process.execPath, [SELF, '--run', entry.key], { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true });
+  // Started in the temp folder, as a process's folder on Windows can't be removed or renamed while it runs. The hook's
+  // parent is passed on: it leads to the session's own Claude Code, which the claude on PATH may not be.
+  const child = spawn(process.execPath, [SELF, '--run', entry.key, String(process.ppid)], { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true });
   child.on('error', e => logError('canary', e));
   child.unref();
 }
 
 const prompt = entry => `Call the Agent tool once, in the foreground, with subagent_type "${LOOKUP}" and the question "What does the vault say about ${entry.keyword}?". Then reply with the page keys its answer names, nothing else.`;
 
-function argv(entry) {
+// A process's parent and executable, or null when it can't be read.
+function processInfo(pid) {
+  try {
+    if (process.platform === 'win32') {
+      const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        `$x = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($x) { "$($x.ParentProcessId)|$($x.ExecutablePath)" }`], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
+      const [parent, exe] = (r.stdout ?? '').trim().split('|');
+      return parent ? { parent: Number(parent), exe } : null;
+    }
+    if (process.platform === 'linux') {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      return { parent: Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]), exe: fs.readlinkSync(`/proc/${pid}/exe`) };
+    }
+    const m = (spawnSync('ps', ['-o', 'ppid=,comm=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000 }).stdout ?? '').trim().match(/^(\d+)\s+(.+)$/);
+    return m ? { parent: Number(m[1]), exe: m[2] } : null;
+  } catch {
+    return null;
+  }
+}
+
+// A native install runs ~/.local/share/claude/versions/<version> (the installer's layout, not seen on a machine here).
+const isClaude = exe => /^claude(?:\.exe)?$/i.test(path.basename(exe)) || /[\\/]claude[\\/]versions[\\/][^\\/]+$/i.test(exe);
+// The nearest Claude Code binary at or above pid, or null. It stops at the first, since further up may be the desktop app,
+// whose executable is also claude.exe and opens a window when run.
+export function sessionBinary(pid) {
+  for (let i = 0; i < 4 && pid > 1; i++) {
+    const p = processInfo(pid);
+    if (!p?.exe) return null;
+    if (isClaude(p.exe)) return p.exe;
+    pid = p.parent;
+  }
+  return null;
+}
+
+// The version `claude --version` prints ("2.1.345 (Claude Code)"), or null.
+function versionOf([program, ...lead]) {
+  const r = spawnSync(program, [...lead, '--version'], { encoding: 'utf8', windowsHide: true, timeout: 30000, env: childEnv() });
+  return (r.stdout ?? '').match(/^(\S+) \(Claude Code\)/m)?.[1] ?? null;
+}
+
+// The command to run: the configured one, else the session's own binary, CLAUDE_CODE_EXECPATH or the claude on PATH,
+// whichever first reports the session's version. A run on another version gives no verdict on this one, so none is paid for.
+function program(entry, pid) {
   const own = command();
-  const [program, ...lead] = own.length ? own : [process.env.CLAUDE_CODE_EXECPATH || 'claude'];
+  const tried = own.length ? [own] : [...new Set([sessionBinary(pid), process.env.CLAUDE_CODE_EXECPATH, 'claude'].filter(Boolean))].map(p => [p]);
+  const seen = [];
+  for (const cmd of tried) {
+    const version = versionOf(cmd);
+    if (version === entry.version) return { cmd };
+    seen.push(`${cmd[0]} is ${version ?? 'unreadable'}`);
+  }
+  return { why: `no Claude Code ${entry.version} to run (${seen.join('; ')}); nothing was spent` };
+}
+
+function argv(entry, [program, ...lead]) {
   // --setting-sources leaves the user's ~/.claude/CLAUDE.md loaded (bench/DESIGN.md), so it is excluded by path.
   const settings = JSON.stringify({
     pluginConfigs: { [PLUGIN]: { options: { vault: toPosix(ROOT) } } }, autoMemoryEnabled: false,
@@ -93,7 +147,7 @@ export function grade({ out, code, err = '', stopped = null, entry, seconds = 0 
   return { status: problems.length ? 'failed' : 'passed', usd, seconds, problems, stream: out };
 }
 
-async function run(key) {
+async function run(key, pid) {
   const entry = entryFor(key);
   if (!entry || entry.status !== 'running') return;
   leaseCopy(toolsPath());
@@ -101,10 +155,12 @@ async function run(key) {
   let verdict;
   try {
     prepareScratch(entry);
-    const [program, args] = argv(entry);
+    const found = program(entry, Number(pid));
+    if (found.why) throw Object.assign(new Error(found.why), { unspent: true });
+    const [cmd, args] = argv(entry, found.cmd);
     verdict = await new Promise(resolve => {
       let out = '', err = '', stopped = null, line = '', made = 0, ended = false;
-      const child = spawn(program, args, { cwd: entry.scratch, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const child = spawn(cmd, args, { cwd: entry.scratch, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       const stop = why => {
         if (stopped) return;
         stopped = why;
@@ -135,8 +191,11 @@ async function run(key) {
       child.on('exit', code => setTimeout(() => done(code), DRAIN_MS).unref());
     });
   } catch (e) {
-    logError('canary', e);
-    verdict = { status: 'inconclusive', seconds: 0, problems: [`the canary failed: ${e.message}`] };
+    if (e.unspent) verdict = { status: 'inconclusive', usd: 0, seconds: 0, problems: [e.message] };
+    else {
+      logError('canary', e);
+      verdict = { status: 'inconclusive', seconds: 0, problems: [`the canary failed: ${e.message}`] };
+    }
   }
   // Windows refuses the state file's rename while a reader holds it (seen in this file's tests: EPERM past writeText's own
   // retries). This process has no hook's deadline, and a verdict lost here would be reported only as a run that never did.
@@ -156,4 +215,4 @@ async function run(key) {
   process.exit(0);
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === pathToFileURL(SELF).href && process.argv[2] === '--run') await run(process.argv[3]);
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === pathToFileURL(SELF).href && process.argv[2] === '--run') await run(process.argv[3], process.argv[4]);
