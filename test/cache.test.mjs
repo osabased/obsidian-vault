@@ -40,25 +40,27 @@ test('6.6d: on a fresh clone with an empty .state/, every committed note applies
   assert.match(said, /glim\/layout \(topic page\)/);
 });
 
+// A 3-second window: under the load of parallel suites a hook can take over a second to start, so a 1-second window
+// had passed before the first prompt could see the note waiting.
 test('6.6d: a note dated in the future is delivered once its text has held for settleSeconds, and lint warns on it', async t => {
-  const v = makeVault(t, { presets: ['glim'], config: { delivery: { settleSeconds: 1 } } });
+  const v = makeVault(t, { presets: ['glim'], config: { delivery: { settleSeconds: 3 } } });
   const rel = 'wiki/glim/code/keyword-rule.md';
   v.write(rel, v.read(rel), { saved: new Date(Date.now() + 86400e3) });
   const sid = sessionId();
   v.startSession(sid);
   assert.equal(prompt(v, sid, 'the shimmer'), null, 'its text has only just been seen');
-  await sleep(1500);
+  await sleep(3200);
   assert.match(context(prompt(v, sid, 'the shimmer')), /glim\/keyword-rule: Do: Fade a shimmer in over two frames\./);
-  assert.equal((await lintFound(v, /in the future, so the hooks wait until its text has gone 1 second unchanged/)).length, 1);
+  assert.equal((await lintFound(v, /in the future, so the hooks wait until its text has gone 3 seconds unchanged/)).length, 1);
 });
 
 test('a note saved again with new text waits for settleSeconds, however old its last text was', async t => {
-  const v = makeVault(t, { config: { delivery: { settleSeconds: 1 } } });
+  const v = makeVault(t, { config: { delivery: { settleSeconds: 3 } } });
   v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Mind the zebra.' }));
   assert.match(context(prompt(v, sessionId(), 'the zebra')), /Mind the zebra\./);
   v.write('wiki/glim/code/word.md', ruleNote({ keywords: ['zebra'], doLine: 'Feed the zebra.' }), { settled: false });
   assert.equal(prompt(v, sessionId(), 'the zebra'), null);
-  await sleep(1500);
+  await sleep(3200);
   assert.match(context(prompt(v, sessionId(), 'the zebra')), /Feed the zebra\./);
 });
 
