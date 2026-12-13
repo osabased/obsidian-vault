@@ -1,12 +1,13 @@
 // The at-work test: whether the model applies a page, unprompted, while doing real work with no vault. A writer turns
-// each page into a work task and a check, the off arm does the task twice with file tools and no page, the given arm
+// each page into a work task and a check, the off arm does the task twice with file and web tools and no page, the given arm
 // once with the page in its prompt, and a grader scores what each wrote against the check. used.json lists the pages
-// the re-check found recalled that the off arm also applied on both runs, in the shape `recheck.mjs apply` reads.
+// the re-check found recalled that the off arm also applied on both runs at no more effort than the page saves, in the
+// shape `recheck.mjs apply` reads.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { readTurn } from './turn.mjs';
 import { parse } from '../tools/lib/frontmatter.mjs';
@@ -25,15 +26,25 @@ const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true })
 const hashOf = s => crypto.createHash('sha1').update(s).digest('hex');
 const money = n => `$${n.toFixed(2)}`;
 const PAGE_CHARS = 12000;
-// Each call's --max-budget-usd. A work call reads and writes files over several turns, so it gets the most.
+// Each call's --max-budget-usd, and the seconds it may run before it is killed and charged its whole cap. A work call
+// reads, searches and writes over several turns, so it gets the most.
 const CAPS = { writer: 0.2, work: 0.4, grade: 0.1 };
-const WORK_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
+const KILL_SECONDS = { writer: 180, work: 600, grade: 180 };
+// claude checks --max-budget-usd only between requests, and one turn of 62k output tokens went past it, so each request
+// is bounded too, through CLAUDE_CODE_MAX_OUTPUT_TOKENS (https://code.claude.com/docs/en/env-vars). $20 a million output
+// tokens is what the re-check's opus streams of 2026-12-13 work out to, and that 62k turn's $1.25 agrees.
+const OUTPUT_USD = 20e-6;
+// A page saves effort only if the off run, which applies it unaided, spends no more than this times the given run's tokens.
+const COSTLY = 1.5;
+const FILE_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
+const WEB_TOOLS = ['WebSearch', 'WebFetch'];
+const WORK_TOOLS = [...FILE_TOOLS, ...WEB_TOOLS];
 // The same isolation as isolate() in run.mjs, which can't be imported since it runs its command line on import; hooks
-// are off too, since this arm is the vault's absence.
+// are off too, since this arm is the vault's absence. The work runs have the web, as a session without the vault would.
 const isolate = () => ['--setting-sources', 'project,local', '--disable-slash-commands', '--settings', JSON.stringify({
   claudeMdExcludes: [path.join(os.homedir(), '.claude', 'CLAUDE.md').replaceAll('\\', '/')], autoMemoryEnabled: false, disableAllHooks: true,
 })];
-const SEALED = ['--strict-mcp-config', '--no-session-persistence', '--disallowedTools', 'Bash', 'WebSearch', 'WebFetch'];
+const SEALED = ['--strict-mcp-config', '--no-session-persistence'];
 const RUNS = ['given', 'off_r1', 'off_r2'];
 
 const WRITER_RULES = `You turn a reference page into a realistic work task. It tests whether an AI coding agent applies the page's knowledge on its own while working, when it is not shown the page.
@@ -94,14 +105,15 @@ function snapshot(dir, starter) {
   return out;
 }
 
-// The paths a run's tool calls named outside its folder: a run that read the vault or the home folder proves nothing.
+// The paths a run's file tools named outside its folder: a run that read the vault or the home folder proves nothing.
+// The web is allowed.
 function outsideReach(stream, dir) {
   const hits = [];
   for (const line of stream.split('\n')) {
     let e;
     try { e = JSON.parse(line); } catch { continue; }
     if (e?.type !== 'assistant' || !Array.isArray(e.message?.content)) continue;
-    for (const b of e.message.content.filter(x => x?.type === 'tool_use')) {
+    for (const b of e.message.content.filter(x => x?.type === 'tool_use' && FILE_TOOLS.includes(x.name))) {
       for (const p of [b.input?.file_path, b.input?.path, b.input?.notebook_path, b.input?.pattern].filter(x => typeof x === 'string')) {
         // A Git Bash path, /c/Users/..., is C:/Users/... to Windows.
         const at = process.platform === 'win32' ? p.replace(/^\/([a-z])(?=\/)/i, '$1:') : p;
@@ -112,9 +124,31 @@ function outsideReach(stream, dir) {
   return hits;
 }
 
+// What a work run spent: tokens over every model call of the run, as modelUsage sums them, and its tool and web calls.
+function effortOf(stream, r, seconds) {
+  const calls = new Map();
+  for (const line of stream.split('\n')) {
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (e?.type !== 'assistant' || !Array.isArray(e.message?.content)) continue;
+    for (const b of e.message.content.filter(x => x?.type === 'tool_use')) calls.set(b.id ?? `${calls.size}`, b.name);
+  }
+  const models = r.modelUsage && typeof r.modelUsage === 'object' ? Object.values(r.modelUsage) : [];
+  const u = r.usage ?? {};
+  const sum = (f, g) => (models.length ? models.reduce((s, m) => s + f(m), 0) : g);
+  const input = sum(m => (m.inputTokens ?? 0) + (m.cacheReadInputTokens ?? 0) + (m.cacheCreationInputTokens ?? 0),
+    (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0));
+  const output = sum(m => m.outputTokens ?? 0, u.output_tokens ?? 0);
+  return { input, output, tokens: input + output, tools: calls.size, web: [...calls.values()].filter(n => WEB_TOOLS.includes(n)).length, ms: r.duration_ms ?? null, seconds };
+}
+
+const killTree = child => (process.platform === 'win32'
+  ? spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
+  : child.kill('SIGKILL'));
+
 // One `claude -p` call in a fresh folder holding the starter files. VAULT_BENCH_CLAUDE names a node script that stands
 // in for claude, as in run.mjs.
-function claude(prompt, { model, args, cap, files = {} }) {
+function claude(prompt, { model, args, cap, kill, files = {} }) {
   const dir = workDir();
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
@@ -122,8 +156,12 @@ function claude(prompt, { model, args, cap, files = {} }) {
   }
   const argv = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--max-budget-usd', String(cap), ...isolate(), ...SEALED, ...args];
   const fake = process.env.VAULT_BENCH_CLAUDE;
+  const env = { ...process.env, CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.floor(cap / OUTPUT_USD)) };
+  const began = Date.now();
   return new Promise(resolve => {
-    const child = spawn(fake ? process.execPath : 'claude', fake ? [fake, ...argv] : argv, { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(fake ? process.execPath : 'claude', fake ? [fake, ...argv] : argv, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    let killed = false;
+    const timer = setTimeout(() => { killed = true; killTree(child); }, kill * 1000);
     let out = '', err = '';
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
@@ -131,11 +169,14 @@ function claude(prompt, { model, args, cap, files = {} }) {
     child.stderr.on('data', d => { err += d; });
     child.stdin.on('error', () => {});
     const done = r => {
+      clearTimeout(timer);
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
       resolve(r);
     };
     child.on('error', e => done({ error: e.message, cost: cap, stream: out }));
     child.on('close', code => {
+      // A killed call's cost is unknown, so it is charged its whole cap.
+      if (killed) return done({ error: `killed after ${kill} seconds`, cost: cap, stream: out });
       const r = readTurn(out);
       // With no result event the call's cost is unknown, so it is charged its whole cap.
       if (!r) return done({ error: `claude exited ${code}: ${(err || out).slice(-300)}`, cost: cap, stream: out });
@@ -143,7 +184,7 @@ function claude(prompt, { model, args, cap, files = {} }) {
       const outside = outsideReach(out, dir);
       const denied = Array.isArray(r.permission_denials) ? r.permission_denials.map(d => d.tool_name ?? JSON.stringify(d)) : [];
       const error = r.is_error || (r.subtype && r.subtype !== 'success') ? `claude reported ${r.subtype ?? 'an error'}` : null;
-      done({ text: r.text, cost: r.total_cost_usd ?? 0, files: written, outside, denied, error, stream: out });
+      done({ text: r.text, cost: r.total_cost_usd ?? 0, files: written, outside, denied, error, stream: out, effort: effortOf(out, r, (Date.now() - began) / 1000) });
     });
     child.stdin.end(prompt);
   });
@@ -177,7 +218,11 @@ function verdictOf(rec) {
   if (!row('given')?.grade) return 'unfinished';
   if (!passed('given')) return 'invalid';
   if (!row('off_r1')?.grade || !row('off_r2')?.grade) return 'unfinished';
-  return passed('off_r1') && passed('off_r2') ? 'applied' : 'not applied';
+  if (!passed('off_r1') || !passed('off_r2')) return 'not applied';
+  // A row with no effort can't show the page saved any, so it counts as costly and the page stays delivered.
+  const given = row('given').effort?.tokens;
+  const costly = ['off_r1', 'off_r2'].some(r => { const e = row(r).effort; return !e || !given || e.web > 0 || e.tokens > COSTLY * given; });
+  return costly ? 'applied-costly' : 'applied';
 }
 
 async function run(opt) {
@@ -230,7 +275,7 @@ async function run(opt) {
     if (!rec.task && !rec.state) {
       let note = '';
       for (let attempt = (rec.writer?.length ?? 0) + 1; attempt <= 2 && !rec.task; attempt++) {
-        const r = await call(`${key}:writer${attempt}`, `${WRITER_RULES}${note}\n\n=== PAGE ${key} ===\nSummary: ${page.summary}\n\n${page.body.slice(0, PAGE_CHARS)}`, { model: opt.writer ?? 'sonnet', args: bare, cap: CAPS.writer });
+        const r = await call(`${key}:writer${attempt}`, `${WRITER_RULES}${note}\n\n=== PAGE ${key} ===\nSummary: ${page.summary}\n\n${page.body.slice(0, PAGE_CHARS)}`, { model: opt.writer ?? 'sonnet', args: bare, cap: CAPS.writer, kill: KILL_SECONDS.writer });
         if (!r) break;
         const got = jsonOf(r.text);
         const why = r.error ?? writerCheck(got);
@@ -243,7 +288,7 @@ async function run(opt) {
     }
     if (!rec.task) continue;
 
-    const workArgs = ['--tools', WORK_TOOLS.join(','), '--allowedTools', ...WORK_TOOLS, '--permission-mode', 'acceptEdits'];
+    const workArgs = ['--tools', WORK_TOOLS.join(','), '--allowedTools', ...WORK_TOOLS, '--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash'];
     for (const runName of RUNS) {
       if (verdictOf(rec) !== 'unfinished') break;
       const row = rec.runs[runName];
@@ -251,10 +296,10 @@ async function run(opt) {
         const prompt = runName === 'given'
           ? `${GIVEN_INTRO}\n\n${page.body.slice(0, PAGE_CHARS)}\n\n---\n\n${rec.task.task}\n\n${WORK_SUFFIX}`
           : `${rec.task.task}\n\n${WORK_SUFFIX}`;
-        const r = await call(`${key}:${runName}`, prompt, { model, args: workArgs, cap: CAPS.work, files: rec.task.files });
+        const r = await call(`${key}:${runName}`, prompt, { model, args: workArgs, cap: CAPS.work, kill: KILL_SECONDS.work, files: rec.task.files });
         if (!r) break;
         if (r.error) break;
-        rec.runs[runName] = { reply: r.text, files: r.files, outside: r.outside, denied: r.denied };
+        rec.runs[runName] = { reply: r.text, files: r.files, outside: r.outside, denied: r.denied, effort: r.effort };
         fs.writeFileSync(path.join(dir, `${runName}.stream.jsonl`), r.stream);
         save();
         if (r.outside.length) break;
@@ -262,7 +307,7 @@ async function run(opt) {
       if (!rec.runs[runName].grade) {
         let note = '';
         for (let attempt = 1; attempt <= 2 && !rec.runs[runName].grade; attempt++) {
-          const r = await call(`${key}:grade-${runName}${attempt > 1 ? attempt : ''}`, `${gradePrompt(rec.task, rec.runs[runName])}${note}`, { model: opt.grader ?? 'sonnet', args: bare, cap: CAPS.grade });
+          const r = await call(`${key}:grade-${runName}${attempt > 1 ? attempt : ''}`, `${gradePrompt(rec.task, rec.runs[runName])}${note}`, { model: opt.grader ?? 'sonnet', args: bare, cap: CAPS.grade, kill: KILL_SECONDS.grade });
           if (!r) break;
           const got = jsonOf(r.text);
           if (!r.error && Array.isArray(got?.items) && got.items.length === rec.task.check.length && got.items.every(x => x === 0 || x === 1)) {
@@ -280,14 +325,14 @@ async function run(opt) {
   const pages = records.map(rec => ({
     key: rec.key, recalled: rec.recalled, verdict: verdictOf(rec), used: rec.recalled && verdictOf(rec) === 'applied',
     cost: Number(costOf(rec.key).toFixed(4)), claim: rec.task?.claim, task: rec.task?.task, check: rec.task?.check, terms: rec.task?.terms,
-    runs: Object.fromEntries(RUNS.filter(r => rec.runs[r]).map(r => [r, { items: rec.runs[r].grade?.items ?? null, notes: rec.runs[r].grade?.notes, outside: rec.runs[r].outside, denied: rec.runs[r].denied }])),
+    runs: Object.fromEntries(RUNS.filter(r => rec.runs[r]).map(r => [r, { items: rec.runs[r].grade?.items ?? null, notes: rec.runs[r].grade?.notes, effort: rec.runs[r].effort, outside: rec.runs[r].outside, denied: rec.runs[r].denied }])),
   }));
   const at = new Date().toISOString();
   writeJson(path.join(outDir, 'at-work.json'), { model, at, cap, spent: Number(total().toFixed(4)), spend, known: path.resolve(opt.known), pages });
   const used = records.filter(r => r.recalled && verdictOf(r) === 'applied');
   writeJson(path.join(outDir, 'used.json'), { model, at, from: path.resolve(opt.known), pages: used.map(r => ({ key: r.key, kind: r.kind, hash: r.hash, known: true })) });
   for (const p of pages) {
-    const runs = RUNS.map(r => `${r} ${p.runs[r]?.items ? (p.runs[r].items.every(x => x === 1) ? 'pass' : 'fail') : '-'}`).join(', ');
+    const runs = RUNS.map(r => `${r} ${p.runs[r]?.items ? (p.runs[r].items.every(x => x === 1) ? 'pass' : 'fail') : '-'}${p.runs[r]?.effort ? ` (${p.runs[r].effort.tokens} tokens, ${p.runs[r].effort.web} web)` : ''}`).join(', ');
     console.log(`${p.key} (${p.recalled ? 'recalled' : 'control'}): ${p.verdict}${p.used ? ', used' : ''}; ${runs}; ${money(p.cost)}`);
     if (p.task) console.log(`  task: ${p.task.replace(/\s+/g, ' ')}`);
   }

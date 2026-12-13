@@ -9,7 +9,9 @@ import { parse } from '../tools/lib/frontmatter.mjs';
 
 // A stand-in for claude. The writer's task names the page's slug; a work call writes src/out.lua, holding APPLIED when
 // the page is in its prompt (the given arm, except for a slug with "invalid") or its slug holds "applied"; the grader
-// scores every item 1 when the files it is shown hold APPLIED. A slug with "leaky" gets a task holding its own term.
+// scores every item 1 when the files it is shown hold APPLIED. A slug with "leaky" gets a task holding its own term. An
+// off run on a slug with "web" fetches a page, one on "heavy" spends 5 times the tokens, and a run on "outside" reads a
+// file outside its folder.
 // Each call costs FAKE_COST, or its whole --max-budget-usd when that is unset, the most a real call may spend.
 const FAKE_CLAUDE = `import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +20,7 @@ let prompt = '';
 process.stdin.setEncoding('utf8');
 for await (const c of process.stdin) prompt += c;
 const opt = name => args[args.indexOf(name) + 1];
-let text, kind;
+let text, kind, tokens = 100;
 if (prompt.startsWith('You turn a reference page')) {
   kind = 'writer';
   const slug = /=== PAGE \\S+\\/(\\S+) ===/.exec(prompt)[1];
@@ -33,15 +35,20 @@ if (prompt.startsWith('You turn a reference page')) {
   const given = prompt.startsWith("A note from this project's knowledge base:");
   fs.writeFileSync(path.join(process.cwd(), 'src', 'out.lua'), (given && !slug.includes('invalid')) || slug.includes('applied') ? 'APPLIED' : 'plain');
   text = 'Done.';
+  const use = (name, input) => console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: name + Math.random(), name, input }] } }));
+  if (slug.includes('web') && !given) use('WebFetch', { url: 'https://example.com/docs', prompt: 'p' });
+  if (slug.includes('outside')) use('Read', { file_path: path.join(path.dirname(process.cwd()), 'elsewhere.md') });
+  use('Write', { file_path: path.join(process.cwd(), 'src', 'out.lua'), content: 'x' });
+  tokens = slug.includes('heavy') && !given ? 5000 : 1000;
 }
 const cost = Number(process.env.FAKE_COST || opt('--max-budget-usd'));
-fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ kind, model: opt('--model'), cap: args.includes('--max-budget-usd') ? Number(opt('--max-budget-usd')) : null, tools: opt('--tools'), cwd: process.cwd(), cost }) + '\\n');
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ kind, model: opt('--model'), cap: args.includes('--max-budget-usd') ? Number(opt('--max-budget-usd')) : null, tools: opt('--tools'), maxOut: Number(process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS), cwd: process.cwd(), cost }) + '\\n');
 console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } }));
-console.log(JSON.stringify({ type: 'result', subtype: 'success', result: text, total_cost_usd: cost }));
+console.log(JSON.stringify({ type: 'result', subtype: 'success', result: text, total_cost_usd: cost, duration_ms: 50, modelUsage: { [opt('--model')]: { inputTokens: tokens, outputTokens: 10 } } }));
 `;
 
 const MODEL = 'claude-opus-5-5';
-const SLUGS = { 'zq-applied-a': true, 'zq-plain': true, 'zq-invalid': true, 'zq-leaky': true, 'zq-applied-control': false };
+const SLUGS = { 'zq-applied-a': true, 'zq-plain': true, 'zq-invalid': true, 'zq-leaky': true, 'zq-applied-control': false, 'zq-applied-web': true, 'zq-applied-heavy': true, 'zq-applied-outside': true };
 
 function rig(t, cost) {
   const v = makeVault(t);
@@ -65,20 +72,24 @@ function rig(t, cost) {
   return { v, node, atWork, calls, out };
 }
 
-test('used.json holds only the recalled pages the off arm applied on both runs, and apply marks just those', t => {
+test('used.json holds only the recalled pages the off arm applied on both runs with no web call and at most 1.5x the given run\'s tokens, and apply marks just those', t => {
   const { v, node, atWork, calls, out } = rig(t, '0.01');
   const r = atWork('--budget', '5');
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const result = JSON.parse(fs.readFileSync(path.join(out, 'at-work.json'), 'utf8'));
   const verdict = Object.fromEntries(result.pages.map(p => [p.key.split('/')[1], p.verdict]));
-  assert.deepEqual(verdict, { 'zq-applied-a': 'applied', 'zq-plain': 'not applied', 'zq-invalid': 'invalid', 'zq-leaky': 'leaked', 'zq-applied-control': 'applied' });
+  assert.deepEqual(verdict, { 'zq-applied-a': 'applied', 'zq-plain': 'not applied', 'zq-invalid': 'invalid', 'zq-leaky': 'leaked', 'zq-applied-control': 'applied',
+    'zq-applied-web': 'applied-costly', 'zq-applied-heavy': 'applied-costly', 'zq-applied-outside': 'contaminated' });
+  const web = result.pages.find(p => p.key === 'glim/zq-applied-web');
+  assert.deepEqual([web.runs.off_r1.outside, web.runs.off_r1.effort.web, web.runs.off_r1.effort.tools], [[], 1, 2], 'a web call is counted, never taken for reading outside the folder');
+  assert.equal(result.pages.find(p => p.key === 'glim/zq-applied-outside').runs.given.outside.length, 1);
   const used = JSON.parse(fs.readFileSync(path.join(out, 'used.json'), 'utf8'));
   assert.deepEqual(used.pages.map(p => p.key), ['glim/zq-applied-a'], 'a control the off arm applies is reported but never used, as it was not recalled');
 
   const work = calls().filter(c => c.kind === 'work');
-  assert.equal(work.length, 3 + 3 + 1 + 3, 'an invalid task stops after its given run, and a leaked one runs nothing');
-  assert.equal(work.every(c => c.model === MODEL && c.tools === 'Read,Write,Edit,Glob,Grep' && !path.resolve(c.cwd).startsWith(path.resolve(v.root))), true);
-  assert.equal(calls().every(c => c.cap > 0), true, 'every call is capped');
+  assert.equal(work.length, 3 + 3 + 1 + 3 + 3 + 3 + 1, 'an invalid or contaminated task stops after its given run, and a leaked one runs nothing');
+  assert.equal(work.every(c => c.model === MODEL && c.tools === 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch' && !path.resolve(c.cwd).startsWith(path.resolve(v.root))), true);
+  assert.equal(calls().every(c => c.cap > 0 && c.maxOut > 0 && c.maxOut * 20e-6 <= c.cap + 1e-9), true, 'every call is capped, and so is each request in it');
 
   const before = calls().length;
   assert.equal(atWork('--budget', '5').status, 0);
@@ -87,7 +98,7 @@ test('used.json holds only the recalled pages the off arm applied on both runs, 
   const applied = node('recheck.mjs', 'apply', path.join(out, 'used.json'));
   assert.equal(applied.status, 0, applied.stderr);
   assert.match(v.read('wiki/glim/code/zq-applied-a.md'), /^known_by: claude-opus-5-5$/m);
-  for (const slug of ['zq-plain', 'zq-applied-control', 'zq-invalid']) assert.doesNotMatch(v.read(`wiki/glim/code/${slug}.md`), /known_by/);
+  for (const slug of ['zq-plain', 'zq-applied-control', 'zq-invalid', 'zq-applied-web', 'zq-applied-heavy']) assert.doesNotMatch(v.read(`wiki/glim/code/${slug}.md`), /known_by/);
 });
 
 test('a run never spends past its budget when every call spends its whole cap, counting what the folder spent before', t => {
