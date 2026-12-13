@@ -1,0 +1,135 @@
+import os from 'node:os';
+import path from 'node:path';
+import { statePath, readJsonSafe, writeJson, writeText, withLock, configView, config, vaultPath, toPosix, inside, shortHash, today, isMarkerName, isMap } from './vault.mjs';
+import { loadNotes, settledNotes, livePages, clip } from './rules.mjs';
+
+// The canary checks that what the vault delivers still reaches a session after the agent's version or main model changes.
+// One run per (version, model) pair, ever: the pairs stay in .state/canary.json, so two agents alternating on one machine
+// don't rerun each other. The run itself is the adapter's; this file decides whether one is due and keeps its record.
+const FILE = () => statePath('canary.json');
+const LOCK = () => statePath('canary.lock');
+const KEEP = 100;
+
+export function options() {
+  const own = isMap(configView().merged.canary) ? configView().merged.canary : {};
+  const positive = (x, fallback) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : fallback);
+  return {
+    monthlyUsd: positive(own.monthlyUsd, 1),
+    runUsd: positive(own.runUsd, 0.3),
+    timeoutSeconds: positive(own.timeoutSeconds, 300),
+    command: Array.isArray(own.command) ? own.command.filter(s => typeof s === 'string' && s) : [],
+  };
+}
+
+const read = () => {
+  const s = readJsonSafe(FILE());
+  return { runs: Array.isArray(s?.runs) ? s.runs.filter(r => r && typeof r.key === 'string') : [] };
+};
+const save = s => writeJson(FILE(), { runs: s.runs.slice(-KEEP) });
+const keyOf = (version, model) => `${version}|${model || 'unknown'}`;
+
+// The run's project sits outside the vault folder, in the temp folder, one per vault.
+export const scratchDir = () => path.join(os.tmpdir(), `vault-canary-${shortHash(toPosix(vaultPath())).slice(0, 8)}`);
+
+// A running run counts at its cap until it reports what it cost.
+function spent(runs, runUsd) {
+  const month = today().slice(0, 7);
+  return runs.filter(r => String(r.day).startsWith(month)).reduce((sum, r) => sum + (r.status === 'running' ? runUsd : Number(r.usd) || 0), 0);
+}
+
+// A page of the first domain that has a marker file name and pages a prompt can reach by keyword. The keyword is the one
+// the fewest other pages share, so the prompt's page pointer and the lookup both have a reason to rank the page first.
+function target() {
+  const { domains } = config();
+  for (const [domain, d] of Object.entries(domains)) {
+    const marker = (Array.isArray(d.markers) ? d.markers : []).find(isMarkerName);
+    if (!marker) continue;
+    const pages = Object.entries(livePages(settledNotes(loadNotes([domain])))).filter(([, p]) => p.domain === domain && p.keywords?.length);
+    const count = new Map();
+    for (const [, p] of pages) for (const k of new Set(p.keywords.map(x => String(x).toLowerCase()))) count.set(k, (count.get(k) ?? 0) + 1);
+    const ranked = pages.flatMap(([key, p]) => p.keywords.map(k => ({ key, keyword: String(k), shared: count.get(String(k).toLowerCase()) })))
+      .sort((a, b) => a.shared - b.shared || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || (a.keyword < b.keyword ? -1 : 1));
+    if (ranked[0]) return { domain, marker, page: ranked[0].key, keyword: ranked[0].keyword };
+  }
+  return null;
+}
+
+// The request for a run when this (version, model) pair has none yet, recorded as running; null otherwise. Claimed under a
+// lock, since sessions end turns at once. Nothing is recorded where no run could happen, so a later session asks again.
+export function plan({ version, model, cwd }) {
+  if (typeof version !== 'string' || !version) return null;
+  const key = keyOf(version, model);
+  if (read().runs.some(r => r.key === key)) return null;
+  if (cwd && inside(scratchDir(), cwd) !== null) return null;
+  const { monthlyUsd, runUsd } = options();
+  const want = target();
+  if (!want) return null;
+  return withLock(LOCK(), () => {
+    const s = read();
+    if (s.runs.some(r => r.key === key) || spent(s.runs, runUsd) + runUsd > monthlyUsd) return null;
+    const entry = { key, version, model: model || 'unknown', at: new Date().toISOString(), day: today(), status: 'running', ...want, scratch: scratchDir() };
+    s.runs.push(entry);
+    save(s);
+    return entry;
+  });
+}
+
+// The scratch project: a folder whose marker file puts a session in the target's domain. Safe to call again.
+export function prepareScratch(entry) {
+  writeText(path.join(entry.scratch, entry.marker), entry.marker.endsWith('.json') ? '{}\n' : '');
+}
+
+// Called as a turn ends. An unattended session (a script's, or this canary's own) never asks, as it may run on any model.
+export async function observe(event, agent) {
+  if (event.unattended || !event.model || !agent.transcriptVersion || !agent.launchCanary) return;
+  const entry = plan({ version: agent.transcriptVersion(event.transcript), model: event.model, cwd: event.cwd });
+  if (entry) await agent.launchCanary(entry);
+}
+
+export const entryFor = key => read().runs.find(r => r.key === key) ?? null;
+
+// status: passed, failed (the delivery path broke; problems say where) or inconclusive (the run didn't reach a verdict, as
+// offline or out of budget).
+export function finish(key, { status, usd = 0, seconds = 0, problems = [] }) {
+  withLock(LOCK(), () => {
+    const s = read();
+    const r = s.runs.find(x => x.key === key);
+    if (!r) return;
+    Object.assign(r, { status, usd, seconds, problems: problems.map(p => clip(String(p), 300)), done: new Date().toISOString() });
+    save(s);
+  });
+}
+
+// A run whose process was killed, or whose machine slept, never reports; it counts as inconclusive once it's overdue.
+function reap(s, timeoutSeconds) {
+  const late = Date.now() - 2 * timeoutSeconds * 1000 - 60_000;
+  let any = false;
+  for (const r of s.runs) {
+    if (r.status !== 'running' || Date.parse(r.at) > late) continue;
+    Object.assign(r, { status: 'inconclusive', problems: ['the run never reported'], done: new Date().toISOString() });
+    any = true;
+  }
+  return any;
+}
+
+// The failed runs session start hasn't told of yet, as the line it gives.
+export function failures() {
+  const { timeoutSeconds } = options();
+  const s = read();
+  if (!s.runs.some(r => r.status === 'running' || (r.status === 'failed' && !r.told))) return [];
+  withLock(LOCK(), () => {
+    const fresh = read();
+    if (reap(fresh, timeoutSeconds)) save(fresh);
+  });
+  return read().runs.filter(r => r.status === 'failed' && !r.told);
+}
+
+export const failureLine = r => `Vault delivery check failed on version ${r.version} with ${r.model} (${String(r.at).slice(0, 10)}): ${r.problems.join('; ')}. Pages or hooks may not be reaching sessions; tell the user in your first reply.`;
+export function told(keys) {
+  if (!keys.length) return;
+  withLock(LOCK(), () => {
+    const s = read();
+    for (const r of s.runs) if (keys.includes(r.key)) r.told = true;
+    save(s);
+  });
+}

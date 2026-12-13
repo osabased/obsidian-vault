@@ -11,6 +11,7 @@ import { proposeNote, pickNote, uncoveredNote, pagesNote } from '../instructions
 import { routesFor, viewOf } from '../reach.mjs';
 import { heldOffers, allOffersAsync } from '../offers.mjs';
 import { sweep } from '../queue.mjs';
+import { failures, failureLine, told as canaryTold } from '../canary.mjs';
 
 function errorsNote() {
   const errors = errorsSinceLint();
@@ -207,12 +208,17 @@ export async function start(event, agent) {
   const lead = [...errors, reminder, uncovered];
   const toldAt = lead.push(told) - 1;
   const toldOffAt = lead.push(toldOff) - 1;
+  // A headless session (a script's, the canary's own) neither hears the failure, which would use up its one telling, nor
+  // claims upkeep.
+  const unattended = event.unattended === true;
+  const broken = again || unattended ? [] : guarded('canary', failures, []);
+  const canaryAt = lead.push(broken.map(failureLine).join('\n')) - 1;
   // Errors rank first, then the line for a folder no domain reaches, the always rules, the instructions for proposing
   // and recording, and the topics.
   // A build rewrites pages' TL;DRs, so the other notes' times read before it are read again, all at once, since one stat
   // at a time costs seconds at tens of thousands of notes.
   const timesNow = times && built ? await settle(noteTimesAsync(walked)) : times;
-  const lint = again ? null : guarded('lint reminder', () => lintNote(notes, !timesNow ? [] : take(timesNow), { doms, vaultFolder, registered }), null);
+  const lint = again || unattended ? null : guarded('lint reminder', () => lintNote(notes, !timesNow ? [] : take(timesNow), { doms, vaultFolder, registered }), null);
   const sources = again ? '' : guarded('source checks', () => sourcesNote(readable, ctx.derived));
   const sections = lintLine => [
     ...lead,
@@ -232,6 +238,7 @@ export async function start(event, agent) {
   // active.md for them. A block the output budget left out marks nothing, so the next prompt brings its rules.
   if (told && kept[toldAt]) guarded('default note', markTold);
   if (toldOff && kept[toldOffAt]) guarded('off note', () => markTold(TOLD_OFF()));
+  if (broken.length && kept[canaryAt]) guarded('canary told', () => canaryTold(broken.map(r => r.key)));
   if (registered && kept[lead.length]) {
     markShown(event.session, always.keys);
     markAlways(event.session, alwaysIn(rules, reach.always));

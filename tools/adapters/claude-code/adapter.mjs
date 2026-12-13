@@ -1,6 +1,8 @@
 import { lf, plainText } from '../../lib/vault.mjs';
 
-export { typedMessages, transcriptCheck, newestTranscript } from './transcript.mjs';
+export { typedMessages, transcriptCheck, newestTranscript, transcriptVersion } from './transcript.mjs';
+// Loaded when a run is due, so no other hook pays for spawning code.
+export const launchCanary = async entry => (await import('./canary.mjs')).launch(entry);
 
 export const name = 'claude-code';
 
@@ -100,9 +102,10 @@ const NOT_TYPED = /^(?:<task-notification>|Another Claude session sent a message
 export const typedPrompt = text => !NOT_TYPED.test(String(text ?? ''));
 
 export function events(hook, input) {
+  const unattended = process.env.CLAUDE_CODE_SESSION_ATTENDED === '0';
   const base = { session: input.session_id, agent: input.agent_id, cwd: input.cwd };
   switch (hook) {
-    case 'session-start': return [{ session: base.session, cwd: base.cwd, transcript: input.transcript_path, reason: input.source === 'startup' ? 'new' : input.source }];
+    case 'session-start': return [{ session: base.session, cwd: base.cwd, transcript: input.transcript_path, reason: input.source === 'startup' ? 'new' : input.source, unattended }];
     case 'prompt': return [{ ...base, transcript: input.transcript_path, text: input.prompt, typed: typedPrompt(input.prompt) }];
     case 'edit': return preTool(input, base);
     case 'vault-call': {
@@ -119,7 +122,7 @@ export function events(hook, input) {
       const file = input.tool_input?.file_path;
       return typeof file === 'string' && file ? [{ ...base, path: file }] : [];
     }
-    case 'stop': return [base];
+    case 'stop': return [{ ...base, model: input.model, transcript: input.transcript_path, unattended }];
     default: throw new Error(`no hook ${hook}`);
   }
 }

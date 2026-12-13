@@ -141,14 +141,14 @@ test('a hook past its deadline stops and logs why', t => {
   assert.match(v.read('.state/errors.log'), /edit: Error: stopped at its deadline, 0\.0002 s before the 0\.001 s hook timeout/);
 });
 
-test('lint refuses node:child_process anywhere but lib/git.mjs and an extractor', async t => {
+test('lint refuses node:child_process anywhere but lib/git.mjs, an extractor and an adapter\'s canary.mjs', async t => {
   const v = makeVault(t);
   const runner = "import { execFileSync } from 'node:child_process';\nexport const run = () => execFileSync('ls');\n";
-  for (const rel of ['tools/lib/runner.mjs', 'tools/ext/readers/runner.mjs', 'tools/ext/extractors/runner.mjs']) v.write(rel, runner);
+  for (const rel of ['tools/lib/runner.mjs', 'tools/ext/readers/runner.mjs', 'tools/ext/extractors/runner.mjs', 'tools/adapters/claude-code/canary.mjs', 'tools/adapters/claude-code/runner.mjs']) v.write(rel, runner);
   const { lint } = await v.import('lib/lint.mjs');
   const found = lint().filter(f => f.file.startsWith('tools/') && /child_process/.test(f.msg));
-  const msg = 'imports node:child_process; only lib/git.mjs and the extractors in ext/extractors/ run another program, and hooks call only changedFiles from lib/git.mjs';
-  assert.deepEqual(found.map(f => [f.file, f.msg]).sort(), [['tools/ext/readers/runner.mjs', msg], ['tools/lib/runner.mjs', msg]]);
+  const msg = 'imports node:child_process; only lib/git.mjs, the extractors in ext/extractors/ and an adapter\'s canary.mjs run another program, and hooks call only changedFiles from lib/git.mjs';
+  assert.deepEqual(found.map(f => [f.file, f.msg]).sort(), [['tools/adapters/claude-code/runner.mjs', msg], ['tools/ext/readers/runner.mjs', msg], ['tools/lib/runner.mjs', msg]]);
 });
 
 test('lint refuses a hook that imports anything but changedFiles from lib/git.mjs, and network modules in ext/', async t => {

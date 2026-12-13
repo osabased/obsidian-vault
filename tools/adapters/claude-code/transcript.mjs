@@ -50,3 +50,31 @@ export function newestTranscript(home) {
   } catch { return null; }
   return files.map(f => ({ f, at: fs.statSync(f).mtimeMs })).sort((a, b) => b.at - a.at)[0]?.f ?? null;
 }
+
+const TAIL = 256 * 1024;
+// Claude Code writes its version on the message lines of a transcript, none of the bookkeeping lines at its end, so the
+// last line that has one is the version of the session that wrote it.
+export function transcriptVersion(transcript) {
+  if (typeof transcript !== 'string' || !transcript) return null;
+  let fd;
+  try {
+    fd = fs.openSync(transcript, 'r');
+    const size = fs.fstatSync(fd).size;
+    const length = Math.min(size, TAIL);
+    const buf = Buffer.alloc(length);
+    fs.readSync(fd, buf, 0, length, size - length);
+    const lines = buf.toString('utf8').split('\n');
+    for (let i = lines.length - 1; i >= (size > length ? 1 : 0); i--) {
+      if (!lines[i].includes('"version"')) continue;
+      try {
+        const v = JSON.parse(lines[i]).version;
+        if (typeof v === 'string' && /^\d+\.\d+/.test(v)) return v;
+      } catch {}
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
