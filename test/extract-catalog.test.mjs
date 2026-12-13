@@ -127,6 +127,13 @@ test('rows that read as instructions to an agent, or hold a key, are refused bef
   assert.match(key.stdout, /^failed raw\/refs\/key\.rows: its text holds 1 key- or token-shaped value/);
   assert.deepEqual(derivedFiles(v), []);
   assert.equal(v.exists('catalog/ref.jsonl'), false);
+  // Each row is stamped with the file's own path, which reads as a token when the file is named like one.
+  const named = 'raw/refs/packs/QP2V40OS_Lightning.rows';
+  put(v, named, [texture('circle_01')]);
+  const own = extract(v, named);
+  assert.equal(own.code, 0, own.stdout);
+  const scan = v.run('scan.mjs', [named]);
+  assert.equal(scan.code, 0, scan.stdout);
 });
 
 // roblox.luau's lines for a place: an effect pack with a rig, a UI screen, a credit label naming its maker.

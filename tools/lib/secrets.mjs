@@ -1,4 +1,5 @@
 import { config, shortHash } from './vault.mjs';
+import { parse } from './frontmatter.mjs';
 
 // No vendor's key prefix: a name that says it holds a secret, or a run of characters only a machine would write.
 const PEM = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/;
@@ -101,19 +102,22 @@ export function secretsIn(text) {
 }
 
 // Derived text's frontmatter is the core's, written from the binary's path and the extractor's name, not the source's.
-function headLines(text) {
+// So is that path wherever the core stamps it, as on each catalog row, so a file named like a token, such as
+// QP2V40OS.rbxm, isn't reported for its name.
+function head(text) {
   const lines = String(text).split(/\r?\n/, 64);
-  if (lines[0] !== '---') return 0;
-  const end = lines.indexOf('---', 1);
-  return end === -1 ? 0 : end + 1;
+  const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+  if (end === -1) return { lines: 0, source: '' };
+  const { source } = parse(lines.slice(0, end + 1).join('\n')).data;
+  return { lines: end + 1, source: typeof source === 'string' ? source : '' };
 }
 
 // What a scan finds that privacy.allow in vault.local.json doesn't let through, past derived text's frontmatter.
 function unallowed(found, text, derived) {
   const allow = config().privacy?.allow;
   const allowed = new Set(Array.isArray(allow) ? allow : []);
-  const head = derived ? headLines(text) : 0;
-  return found.filter(s => s.line > head && !allowed.has(s.allow));
+  const { lines, source } = derived ? head(text) : { lines: 0, source: '' };
+  return found.filter(s => s.line > lines && !allowed.has(s.allow) && !source.includes(s.value));
 }
 export const unallowedSecrets = (text, { derived = false } = {}) => unallowed(secretsIn(text), text, derived);
 
