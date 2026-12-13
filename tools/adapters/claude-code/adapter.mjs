@@ -1,6 +1,7 @@
 import { lf, plainText } from '../../lib/vault.mjs';
 
 export { typedMessages, transcriptCheck, newestTranscript } from './transcript.mjs';
+import { sessionModel } from './transcript.mjs';
 
 export const name = 'claude-code';
 
@@ -99,12 +100,17 @@ function preTool(input, base) {
 const NOT_TYPED = /^(?:<task-notification>|Another Claude session sent a message:\r?\n<(?:cross-session-message|agent-message)[\s>])/;
 export const typedPrompt = text => !NOT_TYPED.test(String(text ?? ''));
 
+// The session's model id, or null when neither the payload nor the transcript names it. A function, as the transcript is
+// read only when a page needs it. The prompt and session-start payloads carried no model on claude 2.1.296 (2026-12-13),
+// so the payload's is taken only if a later version sends one.
+const modelOf = input => () => (typeof input.model === 'string' && input.model ? input.model : sessionModel(input.transcript_path, input.agent_id));
+
 export function events(hook, input) {
   const base = { session: input.session_id, agent: input.agent_id, cwd: input.cwd };
   switch (hook) {
     case 'session-start': return [{ session: base.session, cwd: base.cwd, transcript: input.transcript_path, reason: input.source === 'startup' ? 'new' : input.source }];
-    case 'prompt': return [{ ...base, transcript: input.transcript_path, text: input.prompt, typed: typedPrompt(input.prompt) }];
-    case 'edit': return preTool(input, base);
+    case 'prompt': return [{ ...base, transcript: input.transcript_path, text: input.prompt, typed: typedPrompt(input.prompt), model: modelOf(input) }];
+    case 'edit': return preTool(input, { ...base, model: modelOf(input) });
     case 'vault-call': {
       const tool = vaultTool(input.tool_name);
       return tool ? [{ session: base.session, subagent: base.agent ?? null, cwd: base.cwd, tool, call: input.tool_use_id, args: input.tool_input }] : [];

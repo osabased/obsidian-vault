@@ -1,6 +1,8 @@
 ---
 # Adapted from LihFolk Vault V2 agents/lihfolk-lookup.md, used with permission; changed: reads through the vault's search
 # tool instead of a shell, drops the vault-path, Python and Roblox API steps, and labels trust by the vault's own fields.
+# model: haiku stays: on the 10 tuning tasks (2026-12-04, bench/runs/graded-b3) a Sonnet lookup scored 30.1 of 32 over 2 runs, Haiku 30.5 over 3, off 18.4; Sonnet cost $1.30 a run against $0.75 and took 87 s against 76 s.
+# This frontmatter model doesn't pick the model alone: the main agent's `model: haiku` in its `Agent` call overrides it (all 30 bench sessions did).
 name: vault-lookup
 description: "Vault lookup: answers questions from the user's vault with facts, gotchas, note keys and trust labels. Send it every question of a task in one call."
 tools: mcp__plugin_obsidian-vault_vault__search

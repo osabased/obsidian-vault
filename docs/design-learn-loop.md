@@ -30,7 +30,7 @@ roblox-vfx and the game log it shares with roblox-ui and roblox-r6-animation (`o
 | Lessons from failures | Fix offer: a trap or a better step becomes a PR to the skill (game-log.md, "Fix offer"), for example `roblox-vfx/references/traps.md` | None |
 | Map | Step 1 finds the setup, the player and its start rule, the effects folder and the reference for every effect. Only the Reference lines are kept | The rest is found again every time |
 | Programmatic skills | Each effect is built by "a Lune script kept in your scratch folder" that reads the file back and asserts each emitter (`roblox-vfx/SKILL.md:23`). roblox-r6-animation has a hand-built `kit/` | The build script is thrown away. Nothing turns a layer built twice into a function |
-| The loop's trigger | Step 4, "Look, show, record", runs at the end of every effect | None: the skill's own last step is the trigger, so no Stop hook is needed. The vault's Stop hook fires on every turn and can't tell a task's last turn (`design-self-maintaining.md` §2, Stop) |
+| The loop's trigger | Step 4, "Look, show, record", runs at the end of every effect | None: the skill's own last step is the trigger, so no Stop hook is needed. The vault's Stop hook fires on every turn and can't tell a task's last turn |
 
 So the pilot builds the two gaps, the **map** and the **kit**, and measures them.
 

@@ -33,6 +33,7 @@ These keep the hooks safe to run in every session. Follow them when you change a
 - Comments only for a non-obvious why. No docstrings, banner comments or TODOs.
 - No test-only code. Tests change behavior through `vault.config.json`. Three environment knobs are the accepted exception, since none belongs in a user's config: `VAULT_SHARD_CHARS` (`lib/cache.mjs`), so a test can split a topic's cache without writing 32 million characters of notes, `VAULT_BUILD_BUDGET_MS` (`lib/handlers/start.mjs`), so a test can make session start's build run out of time, and `VAULT_TRACE` (`runHook` in `lib/vault.mjs`), which prints when each step of a hook finished, so a test or a person timing a hook sees which step spent the time.
 - While iterating, run `node test/affected.mjs`: it runs only the test files a change reaches (its header says how it decides), as pre-commit does. A core module such as `lib/vault.mjs` reaches nearly all of them. Run `node test/affected.mjs --all`, every test file, before a merge to main.
+- The rules code is frozen: `propose-rule.mjs` and the rest of rule proposal, retire, reword and move (list in `docs/decisions.md`, Upkeep). Keep its tests passing and build nothing new on it. The shared edit-refusal gate, which pages ride on (`reference/delivery.md:30`), is not frozen.
 - Try a change in a test vault from `test/fixture.mjs`, not in this one: `review.mjs status` records a `/lint` run and logs its tally, and `propose.mjs` and `pick.mjs` append to `raw/`, which can't be undone.
 
 ## What lint enforces

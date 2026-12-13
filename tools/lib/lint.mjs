@@ -10,7 +10,7 @@ import {
   vaultFile, loadNotes, noteErrors, ruleText, ruleTextParts, liveRules, knownDomain, alwaysSize, isUrl, validDay, validLabel, normTopic, topicError, topicNotes, rawFile, toKey, resolver, linksUnder, noteLinks, byTopic, isTopicPage, isSourcePage, PAGE_KINDS, joinList,
   hasSection, sectionLines, footnotes, youSaid, linkedKeys, clip, citedSources, evidenceQuotes, keyOf, noteFolder, notePlace, KEBAB, linkTo, maxChars, bundleOf, locate,
   filled, isMap, sourceItem, escapeRegExp, authoredByUser, rebase, diskRel, parseNote, isUserPage, parsedFile, notTextError, manifestNames, isRetired, packageId, editBody, relink, comparedKeys, PACKAGE_SHAPE, notesByKey,
-  proseBody, headingsOf, unfenced, knownByModel,
+  proseBody, headingsOf, unfenced, knownNow, staleMarks,
 } from './rules.mjs';
 import { HTML_EXTRACTOR } from './extract.mjs';
 import { withoutTldr, START as TLDR_START, END as TLDR_END } from './tldr.mjs';
@@ -121,7 +121,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
     else if (n.superseded_by && !keys.has(n.superseded_by)) add('error', n.rel, `superseded_by names ${n.superseded_by}, which has no note`);
     if (n.data.status !== undefined) add('warn', n.rel, 'status does nothing. To stop a rule, delete its note or set superseded_by');
     if (n.data.replaces !== undefined) add('warn', n.rel, 'replaces does nothing. Set superseded_by on the note it replaces instead');
-    if (n.type === 'rule' && n.data.known_by !== undefined) add('warn', n.rel, 'known_by is for pages: it marks a page the model answers right with no vault');
+    for (const mark of ['known', 'applied']) if (n.data[`${mark}_by`] !== undefined) add('warn', n.rel, `${mark}_by is for pages: a re-check sets it`);
     // A retired rule reaches no session, so only the checks above, on its record, still apply to it.
     if (isRetired(n)) continue;
 
@@ -300,7 +300,16 @@ function lintPackages(notes, resolve, add) {
     if (n.type !== 'page') continue;
     if (n.data.job !== undefined && n.kind !== 'entity') add('warn', n.rel, 'job is for entity pages, the task the library does');
     else if (n.data.job !== undefined && !filled(n.data.job)) add('warn', n.rel, 'job must be a short phrase, such as the task the library does');
-    if (n.data.known_by !== undefined && !filled(n.data.known_by)) add('warn', n.rel, 'known_by must be the id of a model, such as claude-opus-5-5');
+    for (const mark of ['known', 'applied']) {
+      const [by, hash] = [n.data[`${mark}_by`], n.data[`${mark}_hash`]];
+      if (by !== undefined && !filled(by)) add('warn', n.rel, `${mark}_by must be the id of a model, such as claude-opus-5-5`);
+      else if (by !== undefined && !filled(String(hash ?? ''))) add('warn', n.rel, `${mark}_by needs ${mark}_hash, the hash of the text checked, which bench/recheck.mjs apply writes; without it the mark does nothing`);
+      else if (by === undefined && hash !== undefined) add('warn', n.rel, `${mark}_hash does nothing without ${mark}_by`);
+    }
+    const recheck = { known: `node bench/recheck.mjs run --pages ${n.key}`, applied: 'the at-work check, bench/at-work.mjs' };
+    for (const mark of staleMarks(n)) {
+      if (filled(String(n.data[`${mark}_hash`] ?? ''))) add('warn', n.rel, `the page changed since ${String(n.data[`${mark}_by`]).trim()} was checked, so its ${mark}_by does nothing: re-check it with ${recheck[mark]}, or delete ${mark}_by and ${mark}_hash`);
+    }
     if (n.data.compares !== undefined && n.kind !== 'synthesis') add('warn', n.rel, 'compares is for synthesis pages, naming the entity pages they compare');
     else if (n.data.compares !== undefined) {
       const keys = comparedKeys(n, resolve);
@@ -559,7 +568,7 @@ const CITED_KINDS = ['concept', 'guide', 'synthesis'];
 // A page an agent can't read whole, a section a lookup can't show whole, and claims an agent can't trace. A page over the
 // size limit gets only that warning, since moving its data out changes the rest.
 function lintShape(n, shape, add) {
-  if (knownByModel(n)) return;
+  if (knownNow(n)) return;
   const size = n.body.length;
   if (size > shape.maxPageChars) {
     add('warn', n.rel, `the page is ${size} characters, over the ${shape.maxPageChars} characters an agent should read in one go (lint.maxPageChars). Split it into pages by subject, or move its data, such as long tables and lists of values, to a source under raw/refs/ and cite it`);

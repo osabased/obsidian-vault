@@ -8,7 +8,7 @@ import { cachedNotes, cleanFromGit, noteStats, cachedFiles, entryBody } from './
 import { SEMVER, SCHEMES, fitOf, checkedFit, movedOnFrom, projectVersions, rootOutside, osvPackage, compareFor, comparable, compareSemver } from './versions.mjs';
 import { checkDeadline } from './deadline.mjs';
 import { stripTldr } from './tldr.mjs';
-import { FENCES, heading, splitSections, leadPattern, linkSpans, digest, ruleLines, DIGESTED, sectionTargets } from './digest.mjs';
+import { FENCES, heading, splitSections, leadPattern, linkSpans, digest, ruleLines, DIGESTED, sectionTargets, markHash } from './digest.mjs';
 
 export { leadPattern };
 
@@ -523,7 +523,7 @@ export function liveRules(notes = loadNotes()) {
 
 // The one page a delivered rule points to for more: a page it is drawn from, linked either way, before its topic's page.
 function morePages(notes) {
-  const pages = notes.filter(n => n.type === 'page' && !n.superseded_by && !undelivered(n) && !knownByModel(n));
+  const pages = notes.filter(n => n.type === 'page' && !n.superseded_by && !undelivered(n));
   if (!pages.length) return () => null;
   const byKey = new Map(pages.map(p => [p.key, p]));
   const refs = refPages(notes, resolver(notes));
@@ -558,16 +558,40 @@ export function settledByTime() {
 
 export const settledRules = (notes = loadNotes()) => liveRules(settledNotes(notes));
 
-// A page the model sessions run on answered right on every probe of a re-check with no vault. It stays in the vault and
-// is read on purpose, but nothing sends a session to it, and upkeep leaves it be. A page known by another model is
-// delivered, until a re-check covers the model in use.
-export const knownByModel = n => n.type === 'page' && typeof n.data?.known_by === 'string' && n.data.known_by.trim() === config().recheck.model;
+// A check's mark on a page names the model it found knows the page (known_by) or applies it at work unprompted
+// (applied_by), beside the hash of the text it checked (known_hash, applied_hash). A mark counts only while the page's
+// text hashes the same, so an edit ends it. The hash is the cache's, so a hook reads no body for it.
+const markHashOf = n => digests.get(n)?.markHash ?? markHash(n.body);
+export function markBy(n, mark) {
+  const by = n.type === 'page' ? n.data?.[`${mark}_by`] : null;
+  return typeof by === 'string' && by.trim() && String(n.data[`${mark}_hash`]) === markHashOf(n) ? by.trim() : null;
+}
+// The marks on a page whose text changed since its check, which lint lists for a re-check.
+export const staleMarks = n => (n.type === 'page'
+  ? ['known', 'applied'].filter(m => typeof n.data?.[`${m}_by`] === 'string' && String(n.data[`${m}_hash`]) !== markHashOf(n)) : []);
 
-// The pages the hooks point sessions to, read from the notes as they are now.
-export function livePages(notes = loadNotes()) {
+// A page the model in recheck.model answers right with no vault. Upkeep leaves it be; delivery doesn't, since knowing a
+// fact isn't applying it at work.
+export const knownNow = n => markBy(n, 'known') === config().recheck.model;
+
+// What a session's unprompted delivery leaves out: the pages its model applies at work unprompted. model gives the
+// session's model id, or nothing when it isn't known, which leaves every page in; it is asked only once a page has an
+// applied mark, since the adapter may read a transcript for it.
+export function appliedFor(model) {
+  let id;
+  return n => {
+    const by = markBy(n, 'applied');
+    if (!by) return false;
+    id ??= (typeof model === 'function' ? model() : model) || '';
+    return by === id;
+  };
+}
+
+// The pages the hooks point sessions to, read from the notes as they are now, less those hidden leaves out.
+export function livePages(notes = loadNotes(), hidden = () => false) {
   const pages = {};
   for (const n of notes) {
-    if (n.type !== 'page' || n.superseded_by || !(n.keywords?.length || n.applies_to?.length) || undelivered(n) || knownByModel(n)) continue;
+    if (n.type !== 'page' || n.superseded_by || !(n.keywords?.length || n.applies_to?.length) || undelivered(n) || hidden(n)) continue;
     pages[n.key] = {
       rel: n.rel, domain: n.domain, kind: n.kind, summary: n.summary, keywords: n.keywords, applies_to: n.applies_to, triggers: n.triggers,
       requires: n.requires, contentHash: n.contentHash,
