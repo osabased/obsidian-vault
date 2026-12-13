@@ -700,7 +700,7 @@ test('an edit to the paragraphs before a per-request id is a change', async t =>
 });
 
 test("a second fetch that answers empty, with a challenge page, with the old page or with 304 doesn't hide a change", async t => {
-  const article = word => `<!doctype html>\n<html><body><article>${Array.from({ length: 20 }, (_, i) => `<p>Paragraph ${i} ${word} how a trim sheet maps many meshes onto one texture.</p>`).join('')}</article></body></html>\n`;
+  const article = word => `<!doctype html>\n<html><body><article>${Array.from({ length: 20 }, (_, i) => `<p>Paragraph ${i} ${i === 5 ? word : 'explains'} how a trim sheet maps many meshes onto one texture.</p>`).join('')}</article></body></html>\n`;
   const challenge = '<!doctype html>\n<html><body><p>Just a moment...</p></body></html>\n';
   const again = { empty: { body: '' }, wall: { body: challenge }, old: { body: article('explains') }, 304: { status: 304 } };
   const server = await serve(t, Object.fromEntries(Object.entries(again).map(([name, second]) => [`/${name}`, hit => ({ type: 'text/html', ...(hit === 1 ? { body: article('skips') } : second) })])));
@@ -740,18 +740,19 @@ test('a body is read as UTF-8 when it is UTF-8, else in the charset its Content-
   const server = await serve(t, {
     '/typed': { body: latin(typed), type: 'text/plain; charset=ISO-8859-1' },
     '/meta': { body: latin(meta), type: 'text/html' },
+    '/junk': { body: latin(meta), type: 'text/html; charset=binary' },
     '/mislabeled': { body: typed, type: 'text/plain; charset=ISO-8859-1' },
     '/quoted': { body: quoted, type: 'text/plain' },
     '/odd': { body: latin(typed), type: 'text/plain; charset=x-klingon' },
   });
   const repo = gitRepo(t, { 'docs/enc.md': quoted });
   const v = makeVault(t);
-  const texts = { typed, meta, mislabeled: typed, quoted, odd: typed };
+  const texts = { typed, meta, junk: meta, mislabeled: typed, quoted, odd: typed };
   for (const [name, text] of Object.entries(texts)) saved(v, `raw/refs/${name}.md`, { url: server.url(`/${name}`), fetched: '2026-10-01', sha256: sha256(text) }, text);
   saved(v, 'raw/refs/enc.md', { repo: repo.dir, path: 'docs/enc.md', commit: repo.commit, fetched: '2026-10-01' }, quoted);
   const now = repo.change({ 'docs/enc.md': `${quoted}More.\n` });
   const r = await refresh(v);
-  for (const name of ['typed', 'meta', 'mislabeled', 'quoted']) assert.ok(lines(r).includes(`unchanged ${server.url(`/${name}`)}`), r.stdout);
+  for (const name of ['typed', 'meta', 'junk', 'mislabeled', 'quoted']) assert.ok(lines(r).includes(`unchanged ${server.url(`/${name}`)}`), r.stdout);
   assert.ok(lines(r).includes(`failed ${server.url('/odd')}: body's charset x-klingon isn't one refresh reads`), r.stdout);
   assert.equal(v.read(`raw/refs/enc.${now.slice(0, 8)}.md`).split('\n---\n').slice(1).join('\n---\n'), `${quoted}More.\n`);
 });

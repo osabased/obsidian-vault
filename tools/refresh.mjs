@@ -20,7 +20,7 @@ class Failed extends Error {}
 // A body that is valid UTF-8 is read as UTF-8 whatever its label says: Latin-1 text is valid UTF-8 only where it
 // reads as mojibake such as Ã©, and a server may label UTF-8 as Latin-1. Any other body is read in the charset its
 // Content-Type names or, for HTML, a <meta> tag near its top names, which only ASCII spells, so the head is read as
-// Latin-1 to find it. Line ends come out as parse() reads a saved file's body, with no \r left before a \n, so the
+// Latin-1 to find it; the first of the two that names a charset TextDecoder knows wins. Line ends come out as parse() reads a saved file's body, with no \r left before a \n, so the
 // sha256 of the text is the one lint checks.
 function asText(bytes, type = null) {
   let text;
@@ -28,13 +28,17 @@ function asText(bytes, type = null) {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     const head = Buffer.from(bytes.subarray(0, 4096)).toString('latin1');
-    const label = charsetIn(type) ?? (opensWithTag(head) ? metaCharset(head) : null) ?? 'utf-8';
+    const named = [charsetIn(type), opensWithTag(head) ? metaCharset(head) : null].filter(Boolean);
+    const label = named.find(known) ?? named[0] ?? 'utf-8';
     let decoder;
     try { decoder = new TextDecoder(label, { fatal: true }); } catch { throw new Failed(`body's charset ${label} isn't one refresh reads`); }
     try { text = decoder.decode(bytes); } catch { throw new Failed(`body isn't ${decoder.encoding === 'utf-8' ? 'UTF-8' : decoder.encoding} text`); }
   }
   return text.replace(/\r+\n/g, '\n');
 }
+const known = label => {
+  try { return !!new TextDecoder(label); } catch { return false; }
+};
 const charsetIn = type => /;\s*charset\s*=\s*["']?([^"';\s]+)/i.exec(type ?? '')?.[1];
 const opensWithTag = text => /^\s*</.test(text);
 // A <meta charset> attribute, or a <meta http-equiv="Content-Type"> tag's content; not the word charset in another
@@ -211,7 +215,9 @@ function onlySiteWideChanges(pages) {
 // blocks such as "by" that line up between fetches by chance. A talk can also land in the same slot of two draws, at
 // the list's edge where no gap closes over it, so what the second fetch leaves is checked against a third. Five saved
 // copies of a gdcvault.com page against eight live fetches on 2026-12-13 read changed in 16 of 40 cases with two
-// fetches and 1 of 40 with three.
+// fetches and 1 of 40 with three. An edit to a block between two such places goes unseen, as does one on a noisy page
+// whose later fetch comes from a cache still holding the saved version; on a page that comes back exactly as saved, it
+// counts.
 const GAP = 1;
 
 // Where a later fetch's blocks disagree with the first's, on a line where block i sits at 2i+1 and the point before it
@@ -272,8 +278,9 @@ async function readsSameAgain(url, saved, first) {
   for (let fetches = 2; fetches <= 3; fetches++) {
     const again = await inTurn(url, () => fetchText(url, {})).catch(e => (e instanceof Failed ? null : Promise.reject(e)));
     if (again?.text === undefined || walled(wordCount(first, true), wordCount(again.text, true))) return false;
-    const seen = disagreements(a, pageBlocks(again.text));
-    if (!seen) return false;
+    const blocks = pageBlocks(again.text);
+    const seen = disagreements(a, blocks);
+    if (!seen || blocks.join('\n') === before.join('\n')) return false;
     marks.push(...seen);
     if (!marks.length) return false;
     if (onlyNoise(before, a, marks)) return true;
