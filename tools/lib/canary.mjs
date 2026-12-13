@@ -59,7 +59,9 @@ const settled = (runs, key) => {
 // A run that never reported stops counting as going once it's overdue, as reap() judges.
 const overdue = () => Date.now() - 2 * TIMEOUT_SECONDS * 1000 - 60_000;
 const running = runs => runs.some(r => r.usd === undefined && r.at > overdue());
-const skipped = (runs, key) => runs.some(r => r.key === key && r.status === 'skipped' && String(r.day).startsWith(month()));
+const pairOf = r => `${r.version}|${r.model}`;
+// A skip is named once a month for each version and model, not again for each copy of the tools.
+const skipped = (runs, r) => runs.some(x => pairOf(x) === pairOf(r) && x.status === 'skipped' && String(x.day).startsWith(month()));
 
 // The run's project sits outside the vault folder, in the temp folder, one per vault.
 export const scratchDir = () => path.join(os.tmpdir(), `vault-canary-${shortHash(toPosix(vaultPath())).slice(0, 8)}`);
@@ -86,7 +88,7 @@ function target() {
 function skip(key, fields, why) {
   locked(() => {
     const s = read();
-    if (skipped(s.runs, key)) return;
+    if (skipped(s.runs, fields)) return;
     s.runs.push({ key, ...fields, at: new Date().toISOString(), day: today(), status: 'skipped', usd: 0, problems: [why] });
     save(s);
   });
@@ -103,7 +105,7 @@ export function plan({ version, model, cwd }) {
   if (cwd && inside(scratchDir(), cwd) !== null) return null;
   const broke = runs => spent(runs) + RUN_USD > MONTHLY_USD;
   if (broke(book)) {
-    if (!skipped(read().runs, key)) skip(key, { version, model, tree }, `this month's $${MONTHLY_USD} for these checks is spent`);
+    if (!skipped(read().runs, { version, model })) skip(key, { version, model, tree }, `this month's $${MONTHLY_USD} for these checks is spent`);
     return null;
   }
   const want = target();
@@ -112,10 +114,10 @@ export function plan({ version, model, cwd }) {
     const now = ledger();
     if (settled(now, key) || running(now) || broke(now)) return null;
     const entry = { key, id: `${Date.now()}-${process.pid}`, version, model, tree, at: new Date().toISOString(), day: today(), status: 'running', ...want, scratch: scratchDir() };
-    appendJsonl(SPEND(), [{ id: entry.id, key, month: month(), at: Date.now(), cap: RUN_USD }]);
     const s = read();
     s.runs.push(entry);
     save(s);
+    appendJsonl(SPEND(), [{ id: entry.id, key, month: month(), at: Date.now(), cap: RUN_USD }]);
     return entry;
   });
 }
@@ -134,7 +136,7 @@ export async function observe(event, agent) {
   const version = facts.version ?? null;
   if (!model || !version) {
     const unknown = keyOf(version ?? 'unknown', model ?? 'unknown', toolsTree());
-    if (!read().runs.some(r => r.key === unknown)) skip(unknown, { version: version ?? 'unknown', model: model ?? 'unknown', tree: toolsTree() }, `the session's ${!version ? 'version' : 'model'} couldn't be read from its transcript`);
+    if (!read().runs.some(r => r.key.startsWith(unknown.slice(0, unknown.lastIndexOf('|') + 1)))) skip(unknown, { version: version ?? 'unknown', model: model ?? 'unknown', tree: toolsTree() }, `the session's ${!version ? 'version' : 'model'} couldn't be read from its transcript`);
     return;
   }
   const entry = plan({ version, model, cwd: event.cwd });
@@ -171,7 +173,7 @@ function reap(s) {
   return any;
 }
 
-const latest = runs => runs.filter((r, i) => !runs.slice(i + 1).some(x => x.key === r.key));
+const latest = (runs, by = r => r.key) => runs.filter((r, i) => !runs.slice(i + 1).some(x => by(x) === by(r)));
 
 // The last record of each triple that failed, couldn't run, or reached no verdict and won't be tried again, that no
 // session has heard yet.
@@ -183,7 +185,8 @@ export function failures() {
     if (reap(fresh)) save(fresh);
   });
   const book = ledger();
-  return latest(read().runs).filter(r => !r.told && r.status !== 'passed' && r.status !== 'running' && (r.status !== 'inconclusive' || settled(book, r.key)));
+  // A pass on a later copy of the tools answers a failure on an earlier one.
+  return latest(read().runs, pairOf).filter(r => !r.told && r.status !== 'passed' && r.status !== 'running' && (r.status !== 'inconclusive' || settled(book, r.key)));
 }
 
 export const failureLine = r => (r.status === 'failed'
@@ -192,7 +195,7 @@ export const failureLine = r => (r.status === 'failed'
 
 // The newest check that didn't pass, told or not, for the status tool.
 export function lastProblem() {
-  const r = latest(read().runs).findLast(x => x.status !== 'passed' && x.status !== 'running');
+  const r = latest(read().runs, pairOf).findLast(x => x.status !== 'passed' && x.status !== 'running');
   return r ? failureLine(r).replace(/; tell the user in your first reply\.$/, '.') : null;
 }
 

@@ -29,7 +29,7 @@ const prompt = entry => `Call the Agent tool once, in the foreground, with subag
 function argv(entry) {
   const own = command();
   const [program, ...lead] = own.length ? own : [process.env.CLAUDE_CODE_EXECPATH || 'claude'];
-  // --setting-sources leaves the user's ~/.claude/CLAUDE.md loaded, as bench/run.mjs found, so it is excluded by path.
+  // --setting-sources leaves the user's ~/.claude/CLAUDE.md loaded (bench/DESIGN.md), so it is excluded by path.
   const settings = JSON.stringify({
     pluginConfigs: { [PLUGIN]: { options: { vault: toPosix(ROOT) } } }, autoMemoryEnabled: false,
     claudeMdExcludes: [toPosix(path.join(os.homedir(), '.claude', 'CLAUDE.md'))],
@@ -65,8 +65,8 @@ export function grade({ out, code, err = '', stopped = null, entry, seconds = 0 
   const result = events.findLast(e => e.type === 'result');
   const init = events.find(e => e.type === 'system' && e.subtype === 'init');
   const reached = Boolean(init) || events.some(e => e.type === 'assistant');
-  const cost = Number(result?.total_cost_usd);
-  const usd = result && Number.isFinite(cost) && cost >= 0 ? cost : reached ? RUN_USD : 0;
+  const cost = result?.total_cost_usd;
+  const usd = typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : reached ? RUN_USD : 0;
   const unsure = why => ({ status: 'inconclusive', usd, seconds, problems: [why], stream: out });
   if (stopped) return unsure(stopped);
   if (!result) return unsure(`claude exited ${code} with no result: ${(err || out).slice(-200).replace(/\s+/g, ' ')}`);

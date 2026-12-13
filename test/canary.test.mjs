@@ -39,7 +39,7 @@ if (s.hang) setInterval(() => {}, 1000);
 else {
   if (s.ask) out({ type: 'user', parent_tool_use_id: 'toolu_0', message: { content: [{ type: 'text', text: s.ask }] } });
   out({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_0', content: s.answer ?? '' }] } });
-  out({ type: 'result', subtype: s.subtype ?? 'success', is_error: false, ...(s.noCost ? {} : { total_cost_usd: s.usd ?? 0.1 }), result: s.reply ?? '' });
+  out({ type: 'result', subtype: s.subtype ?? 'success', is_error: false, ...(s.noCost ? {} : { total_cost_usd: s.nullCost ? null : s.usd ?? 0.1 }), result: s.reply ?? '' });
 }
 `;
 
@@ -148,7 +148,7 @@ test('no run starts for an unattended session, a scratch project, or while anoth
 
 test('the month\'s money caps the runs, counting each at its cap until it reports a cost, and the pair left unchecked is named', async t => {
   // $1 a month, $0.40 a run: runs that report $0.30 leave room for three, and runs that report no cost for two.
-  for (const [scenario, allowed] of [[{ usd: 0.3 }, 3], [{ noCost: true }, 2]]) {
+  for (const [scenario, allowed] of [[{ usd: 0.3 }, 3], [{ noCost: true }, 2], [{ nullCost: true }, 2]]) {
     const c = setUp(t, { scenario });
     for (const version of ['9.1.0', '9.2.0', '9.3.0', '9.4.0']) {
       c.stop(version);
@@ -196,6 +196,9 @@ test('a pair is checked again once the vault\'s tools change', async t => {
   c.v.write('tools/.tree', 'bbbbbbbb\n');
   c.stop('9.1.0');
   assert.deepEqual((await c.settled()).map(r => r.status), ['failed', 'passed']);
+  const sid = sessionId();
+  assert.ok(!c.said(c.begin({ sid })).includes('delivery check'), 'the pass answers the failure');
+  assert.ok(!c.v.run('status.mjs', [sid]).stdout.includes('delivery check'));
 });
 
 const FAILS = [
