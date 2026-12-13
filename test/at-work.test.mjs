@@ -11,7 +11,7 @@ import { parse } from '../tools/lib/frontmatter.mjs';
 // the page is in its prompt (the given arm, except for a slug with "invalid") or its slug holds "applied"; the grader
 // scores every item 1 when the files it is shown hold APPLIED. A slug with "leaky" gets a task holding its own term. An
 // off run on a slug with "web" fetches a page, one on "heavy" spends 5 times the tokens, and a run on "outside" reads a
-// file outside its folder.
+// file outside its folder. From call FAKE_LIMIT_AT on, every call gets the account's limit notice at no cost.
 // Each call costs FAKE_COST, or its whole --max-budget-usd when that is unset, the most a real call may spend.
 const FAKE_CLAUDE = `import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +21,14 @@ process.stdin.setEncoding('utf8');
 for await (const c of process.stdin) prompt += c;
 const opt = name => args[args.indexOf(name) + 1];
 let text, kind, tokens = 100;
+const count = fs.existsSync(process.env.FAKE_LOG) ? fs.readFileSync(process.env.FAKE_LOG, 'utf8').split('\\n').filter(Boolean).length : 0;
+if (Number(process.env.FAKE_LIMIT_AT) && count + 1 >= Number(process.env.FAKE_LIMIT_AT)) {
+  fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ kind: 'limit' }) + '\\n');
+  const notice = "You've hit your monthly spend limit · raise it at https://claude.ai/settings/usage";
+  console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: notice }] } }));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', result: notice, total_cost_usd: 0 }));
+  process.exit(0);
+}
 if (prompt.startsWith('You turn a reference page')) {
   kind = 'writer';
   const slug = /=== PAGE \\S+\\/(\\S+) ===/.exec(prompt)[1];
@@ -69,7 +77,7 @@ function rig(t, cost) {
   const node = (script, ...args) => spawnSync(process.execPath, [v.at('bench', script), ...args], { env, encoding: 'utf8', cwd: v.root });
   const atWork = (...args) => node('at-work.mjs', 'run', '--vault', v.root, '--known', known, '--out', out, '--pages', Object.keys(SLUGS).map(s => `glim/${s}`).join(','), ...args);
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
-  return { v, node, atWork, calls, out };
+  return { v, env, node, atWork, calls, out };
 }
 
 test('used.json holds only the recalled pages the off arm applied on both runs with no web call and at most 1.5x the given run\'s tokens, and apply marks just those', t => {
@@ -114,4 +122,27 @@ test('a run never spends past its budget when every call spends its whole cap, c
   const before = calls().length;
   assert.equal(atWork('--budget', '1').status, 1);
   assert.equal(calls().length, before, 'a rerun at the same budget starts no call, since the earlier spend counts');
+});
+
+test('a call the account refuses stops the run and saves nothing of it, and a rerun makes that call and retries attempts an older run saved from a refusal', t => {
+  const { env, atWork, calls, out } = rig(t, '0.01');
+  env.FAKE_LIMIT_AT = '8';
+  const r = atWork('--budget', '5');
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /stopped: the account's usage limit refused glim\/zq-plain:writer1 .*rerun when it resets/);
+  assert.deepEqual(calls().map(c => c.kind).slice(-2), ['grader', 'limit'], 'no call starts after the refusal');
+  const record = slug => JSON.parse(fs.readFileSync(path.join(out, 'pages', `glim__${slug}`, 'record.json'), 'utf8'));
+  assert.equal(record('zq-plain').writer, undefined, 'the refused writer call is no attempt');
+
+  const stale = path.join(out, 'pages', 'glim__zq-invalid', 'record.json');
+  fs.mkdirSync(path.dirname(stale), { recursive: true });
+  fs.writeFileSync(stale, JSON.stringify({ key: 'glim/zq-invalid', recalled: true, runs: {}, state: 'unwritten',
+    writer: [1, 2].map(attempt => ({ attempt, refused: 'no "task" string', reply: "You've hit your monthly spend limit · raise it at https://claude.ai/settings/usage" })) }));
+  env.FAKE_LIMIT_AT = '';
+  const again = atWork('--budget', '5');
+  assert.equal(again.status, 0, again.stderr + again.stdout);
+  assert.equal(record('zq-plain').writer.length, 1);
+  assert.equal(record('zq-invalid').writer.length, 1, 'the saved limit notices are dropped and the writer asked again');
+  const verdict = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(out, 'at-work.json'), 'utf8')).pages.map(p => [p.key.split('/')[1], p.verdict]));
+  assert.deepEqual([verdict['zq-applied-a'], verdict['zq-plain'], verdict['zq-invalid']], ['applied', 'not applied', 'invalid']);
 });

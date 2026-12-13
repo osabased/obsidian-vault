@@ -142,6 +142,13 @@ function effortOf(stream, r, seconds) {
   return { input, output, tokens: input + output, tools: calls.size, web: [...calls.values()].filter(n => WEB_TOOLS.includes(n)).length, ms: r.duration_ms ?? null, seconds };
 }
 
+// A call the account refused (a usage or spend limit) comes back as a success that cost nothing and used no tokens, with
+// a short notice such as "You've hit your monthly spend limit" for its reply. That wording is Claude Code's and may
+// change, so it is matched loosely, and the zero cost with no tokens is the main sign.
+const LIMIT = /\b(usage|spend|spending|rate)\s+limit\b|\blimit\b[\s\S]*\bresets?\b/i;
+const limitNotice = text => typeof text === 'string' && text.length < 400 && LIMIT.test(text);
+const refusedByAccount = r => ((r.total_cost_usd ?? 0) === 0 && !r.tokens) || limitNotice(r.text);
+
 const killTree = child => (process.platform === 'win32'
   ? spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
   : child.kill('SIGKILL'));
@@ -180,6 +187,7 @@ function claude(prompt, { model, args, cap, kill, files = {} }) {
       const r = readTurn(out);
       // With no result event the call's cost is unknown, so it is charged its whole cap.
       if (!r) return done({ error: `claude exited ${code}: ${(err || out).slice(-300)}`, cost: cap, stream: out });
+      if (refusedByAccount(r)) return done({ refused: String(r.text ?? '').trim().slice(0, 200), cost: r.total_cost_usd ?? 0, stream: out });
       const written = snapshot(dir, files);
       const outside = outsideReach(out, dir);
       const denied = Array.isArray(r.permission_denials) ? r.permission_denials.map(d => d.tool_name ?? JSON.stringify(d)) : [];
@@ -244,12 +252,19 @@ async function run(opt) {
   let stopped = false;
   // Calls run one at a time, so the spend so far is all that's spent or in flight.
   const call = async (name, prompt, o) => {
+    if (stopped) return null;
     if (total() + o.cap > cap + 1e-9) {
       if (!stopped) console.log(`budget ${money(cap)}: ${money(total())} spent, so ${name} (capped at ${money(o.cap)}) and what follows were not started`);
       stopped = true;
       return null;
     }
     const r = await claude(prompt, o);
+    // A refused call ran nothing, so nothing of it is saved, and every call after it would meet the same refusal.
+    if (Object.hasOwn(r, 'refused')) {
+      console.log(`stopped: the account's usage limit refused ${name} ("${r.refused}"); rerun when it resets`);
+      stopped = true;
+      return null;
+    }
     spend[name] = Number(((spend[name] ?? 0) + r.cost).toFixed(6));
     writeJson(spendFile, spend);
     if (r.error) console.error(`${name}: ${r.error}`);
@@ -265,6 +280,12 @@ async function run(opt) {
     const recFile = path.join(dir, 'record.json');
     const rec = readJson(recFile, { key, recalled: entry?.known === true, runs: {} });
     const save = () => writeJson(recFile, rec);
+    // A run before refusals were caught saved the limit notice as a writer attempt or a run's reply; those calls never ran.
+    if (rec.writer?.some(w => limitNotice(w.reply))) {
+      rec.writer = rec.writer.filter(w => !limitNotice(w.reply));
+      if (!rec.task && ['unwritten', 'leaked'].includes(rec.state)) delete rec.state;
+    }
+    for (const r of RUNS) if (limitNotice(rec.runs?.[r]?.reply)) delete rec.runs[r];
     records.push(rec);
     if (!page) { rec.state = 'missing'; save(); continue; }
     rec.kind = page.kind;
@@ -337,7 +358,7 @@ async function run(opt) {
     if (p.task) console.log(`  task: ${p.task.replace(/\s+/g, ' ')}`);
   }
   console.log(`${used.length} of ${records.length} pages in used.json; spent ${money(total())} of ${money(cap)}.`);
-  if (pages.some(p => p.verdict === 'unfinished') || records.length < keys.length) process.exitCode = 1;
+  if (stopped || pages.some(p => p.verdict === 'unfinished') || records.length < keys.length) process.exitCode = 1;
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
