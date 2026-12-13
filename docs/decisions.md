@@ -17,7 +17,7 @@ The design docs these came from were removed on 2026-12-13. Read them in git at 
 
 ## Consent
 
-- **Autonomous by default** (the user, 2026-12-03). Any capability can be set to ask first (`askFirst`), and `manual` turns capture off so the vault grows only through `/ingest`. The default ships to every plugin user. This replaced per-rule and per-page approval (2026-11-03), which refused about 1 change in 6; in auto mode those changes land and the user undoes them from the digest. The tension to keep: the user dislikes approving each rule ("Having to approve each rule is exhausting", 2026-10-24) yet chose per-item approval twice, so batch approvals rather than drop consent.
+- **Autonomous by default** (the user, 2026-12-03). Any capability can be set to ask first (`askFirst`), and `manual` turns capture off so the vault grows only through `/ingest`. The default ships to every plugin user. This replaced per-rule and per-page approval (2026-11-03), which refused about 1 change in 6; in auto mode those changes land and the user undoes them from the digest. Where something must still ask (an `askFirst` capability, a domain, a setting), batch the asks: the user called approving each rule "exhausting" (2026-10-24), yet chose per-item approval twice before choosing autonomy.
 - **Rules are opt-in** (`rules: false` shipped). Not chosen: rules on by default.
 - **A rule is only for a silent or costly mistake** an agent would make at a set moment unless told (2026-11-25, after agents proposed rules where a page did better). It stands on the user's words, a pick, a failure or a dated source; everything else goes on a page.
 - **Quotes are the user's own.** `propose` refuses a quote the user never typed. Typed text comes from the transcript, which marks each turn's origin. Not chosen: a hook-written prompt log, which would count `/loop`, scheduled tasks and subagent reports as the user's words.
@@ -31,7 +31,7 @@ The design docs these came from were removed on 2026-12-13. Read them in git at 
 - **A failed hook is loud and doesn't block**: exit 1 with one line, so the user sees a hook error and work goes on. Not chosen: `onFailure: "block"`, which stops every edit while the vault is broken.
 - **Everything due on an edit arrives in its one refusal**, page pointers included, because `additionalContext` on an allowed edit reaches the agent only after the code is written.
 - **Shell writes are caught at Stop**, once per turn, in git projects. Parsing shell commands, or `FileChanged`, would be a workaround. Shell tools are out of the PreToolUse matcher, which only started a hook that returned at once.
-- **`mcp_tool` hooks aren't used**: a tool error or a dead server lets the edit through, and `onFailure: "block"` has no effect on them.
+- **`mcp_tool` hooks aren't used**: a tool error or a dead server lets the edit through, and `onFailure: "block"` has no effect on them. Revisit if Claude Code documents them failing closed.
 - **`.claude/rules` isn't the main delivery**: its rules can't deny, deliver once per session, point to pages or wait for a note to settle.
 - **Agents without hooks get compiled rule files** from `tools/compile.mjs`, which the user runs. Codex is the second adapter (not Cursor).
 - **Retiring a rule keeps the note** with a `retired` field, so its links hold.
@@ -41,7 +41,7 @@ The design docs these came from were removed on 2026-12-13. Read them in git at 
 - **No automatic commits, and no code/data split** (2026-11-05). The vault is personal; a note reaches sessions as soon as it is written; an automatic commit in a checkout that sessions share can take in another session's unfinished work. The user commits.
 - **Upkeep runs in a background subagent** of a session the user started, when `/lint` is overdue. Not chosen: a scheduled task.
 - **No backup of any kind** (the user, 2026-12-13: "none"), after hearing what can't be rebuilt: the picks, their own refs in `raw/refs/` and the wiki. Raise it again only if they ask.
-- **The rules code is frozen** (2026-12-13). Rules are off and the vault holds none, so no session meets the code. Keep it passing its tests and build nothing new on it; delete none of it. Ask the user whether the freeze holds if they turn rules on.
+- **The rules code is frozen** (2026-12-13). Rules are off and the vault holds none, so no rule is delivered or proposed, though the hooks still load that code. The freeze covers rule delivery and the refusal gate, proposing, rewording, moving and retiring rules, version flags and compiled rule files (`propose-rule.mjs`, `versions.mjs`, `compile.mjs` and the rule paths of `rules.mjs`, `lint.mjs` and the hooks). Keep it passing its tests and build nothing new on it; delete none of it. Ask the user whether the freeze holds if they turn rules on. Its settled mechanics and their reasons are in `2f3fab6:docs/design-self-maintaining.md` §11.
 - **Built design docs are replaced by this file** (2026-12-13). Docs that describe built code go stale against it and taxed every change to the tools. `docs/` keeps `status.md`, this file, and design docs only while they are live or waiting.
 - **The index watcher stays as it is** (2026-12-13), with no further work on it.
 - **Measure on real work** (2026-12-13). Since 2026-12-09, 61 of 63 usage rows came from vault-folder sessions, and every lift number is from the bench vault. A free scan of real project transcripts, run in `/lint` and as one command: each user correction the vault held but didn't deliver becomes a test case; one it didn't hold becomes a page offer to the review queue, under the autonomy setting.
@@ -67,4 +67,7 @@ None of these is decided or built before its trigger.
 | Seen-values tables | Each property's documented default and the range each study measured; contradictions shown, not averaged | A concept page cites 3+ studies that give values |
 | Promote at 3 | Upkeep drafts a guide or a concept claim when 3+ studies show one pattern | Upkeep runs over 3+ studies on one topic |
 | Symptom list | `<symptom> → <cause> → <fix>` lines, generated into one list that search weighs | 20+ such lines in the pages |
+| Scale items | The items marked **scale** in `2f3fab6:docs/design-all-rounder.md` §6, such as a thin command hook that queries a long-lived vault process | A latency test in `test/perf/` goes red with the note cache |
+| Task runs | Build tasks scored on their outcome, plugin on and off, to test whether a rule stopped a mistake at edit time | Rules turned on in a domain with 10+ rules |
+| `score --via lookup` | Score the lookup agent at cheap-model cost | None set |
 | Build verdicts | A worked build cites the pages it used; a rejected build's lesson goes into the guide's Common mistakes | The first worked build filed back |

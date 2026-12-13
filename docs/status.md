@@ -1,6 +1,6 @@
 # Where the vault's work stands
 
-Last checked 2026-12-13, at `2f3fab6`. This file holds what a session needs that is in no other file in git: which docs are still live, the rules for measuring, and the decisions waiting for the user. The decisions already made, and why, are in `docs/decisions.md`. Git, the tests and the live design docs are the source of truth for the rest. When you move one of the items below, change this file in the same change.
+Last checked 2026-12-10, at `680cd1a`; the Design docs and the user's waiting items on 2026-12-13, at `2f3fab6`. This file holds what a session needs that is in no other file in git: which docs are still live, the rules for measuring, and the decisions waiting for the user. The decisions already made, and why, are in `docs/decisions.md`. Git, the tests and the live design docs are the source of truth for the rest. When you move one of the items below, change this file in the same change.
 
 ## Branches
 
