@@ -51,7 +51,7 @@ export function newestTranscript(home) {
   return files.map(f => ({ f, at: fs.statSync(f).mtimeMs })).sort((a, b) => b.at - a.at)[0]?.f ?? null;
 }
 
-const TAIL = 256 * 1024;
+const TAIL = 64 * 1024;
 // Claude Code writes its version on the message lines of a transcript, none of the bookkeeping lines at its end, so the
 // last line that has one is the version of the session that wrote it.
 export function transcriptVersion(transcript) {

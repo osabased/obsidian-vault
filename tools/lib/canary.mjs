@@ -4,18 +4,19 @@ import { statePath, readJsonSafe, writeJson, writeText, withLock, configView, co
 import { loadNotes, settledNotes, livePages, clip } from './rules.mjs';
 
 // The canary checks that what the vault delivers still reaches a session after the agent's version or main model changes.
-// One run per (version, model) pair, ever: the pairs stay in .state/canary.json, so two agents alternating on one machine
-// don't rerun each other. The run itself is the adapter's; this file decides whether one is due and keeps its record.
+// One verdict per (version, model) pair, ever: the pairs stay in .state/canary.json, so two agents alternating on one machine
+// don't rerun each other. A run that reached no verdict (offline, out of budget) is tried once more, then left. The run itself is the adapter's; this file decides whether one is due and keeps its record.
 const FILE = () => statePath('canary.json');
 const LOCK = () => statePath('canary.lock');
 const KEEP = 100;
+const SEEN = 50;
 
 export function options() {
   const own = isMap(configView().merged.canary) ? configView().merged.canary : {};
   const positive = (x, fallback) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : fallback);
   return {
     monthlyUsd: positive(own.monthlyUsd, 1),
-    runUsd: positive(own.runUsd, 0.3),
+    runUsd: positive(own.runUsd, 0.4),
     timeoutSeconds: positive(own.timeoutSeconds, 300),
     command: Array.isArray(own.command) ? own.command.filter(s => typeof s === 'string' && s) : [],
   };
@@ -23,10 +24,15 @@ export function options() {
 
 const read = () => {
   const s = readJsonSafe(FILE());
-  return { runs: Array.isArray(s?.runs) ? s.runs.filter(r => r && typeof r.key === 'string') : [] };
+  return { runs: Array.isArray(s?.runs) ? s.runs.filter(r => r && typeof r.key === 'string') : [], seen: Array.isArray(s?.seen) ? s.seen.filter(x => typeof x === 'string') : [] };
 };
-const save = s => writeJson(FILE(), { runs: s.runs.slice(-KEEP) });
+const save = s => writeJson(FILE(), { runs: s.runs.slice(-KEEP), seen: s.seen.slice(-SEEN) });
 const keyOf = (version, model) => `${version}|${model || 'unknown'}`;
+const TRIES = 2;
+const settledKey = (runs, key) => {
+  const mine = runs.filter(r => r.key === key);
+  return mine.some(r => r.status !== 'inconclusive') || mine.length >= TRIES;
+};
 
 // The run's project sits outside the vault folder, in the temp folder, one per vault.
 export const scratchDir = () => path.join(os.tmpdir(), `vault-canary-${shortHash(toPosix(vaultPath())).slice(0, 8)}`);
@@ -59,14 +65,14 @@ function target() {
 export function plan({ version, model, cwd }) {
   if (typeof version !== 'string' || !version) return null;
   const key = keyOf(version, model);
-  if (read().runs.some(r => r.key === key)) return null;
+  if (settledKey(read().runs, key)) return null;
   if (cwd && inside(scratchDir(), cwd) !== null) return null;
   const { monthlyUsd, runUsd } = options();
   const want = target();
   if (!want) return null;
   return withLock(LOCK(), () => {
     const s = read();
-    if (s.runs.some(r => r.key === key) || spent(s.runs, runUsd) + runUsd > monthlyUsd) return null;
+    if (settledKey(s.runs, key) || spent(s.runs, runUsd) + runUsd > monthlyUsd) return null;
     const entry = { key, version, model: model || 'unknown', at: new Date().toISOString(), day: today(), status: 'running', ...want, scratch: scratchDir() };
     s.runs.push(entry);
     save(s);
@@ -80,20 +86,30 @@ export function prepareScratch(entry) {
 }
 
 // Called as a turn ends. An unattended session (a script's, or this canary's own) never asks, as it may run on any model.
+// A session is read once for each model it runs on, so the turns after the first cost one read of the state file.
 export async function observe(event, agent) {
   if (event.unattended || !event.model || !agent.transcriptVersion || !agent.launchCanary) return;
-  const entry = plan({ version: agent.transcriptVersion(event.transcript), model: event.model, cwd: event.cwd });
+  const seen = `${event.session}|${event.model}`;
+  if (read().seen.includes(seen)) return;
+  const version = agent.transcriptVersion(event.transcript);
+  if (!version) return;
+  const entry = plan({ version, model: event.model, cwd: event.cwd });
+  withLock(LOCK(), () => {
+    const s = read();
+    s.seen.push(seen);
+    save(s);
+  });
   if (entry) await agent.launchCanary(entry);
 }
 
-export const entryFor = key => read().runs.find(r => r.key === key) ?? null;
+export const entryFor = key => read().runs.findLast(r => r.key === key) ?? null;
 
 // status: passed, failed (the delivery path broke; problems say where) or inconclusive (the run didn't reach a verdict, as
 // offline or out of budget).
 export function finish(key, { status, usd = 0, seconds = 0, problems = [] }) {
   withLock(LOCK(), () => {
     const s = read();
-    const r = s.runs.find(x => x.key === key);
+    const r = s.runs.findLast(x => x.key === key);
     if (!r) return;
     Object.assign(r, { status, usd, seconds, problems: problems.map(p => clip(String(p), 300)), done: new Date().toISOString() });
     save(s);

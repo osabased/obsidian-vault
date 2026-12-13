@@ -140,5 +140,27 @@ test('a run that is passing records its cost and time', async t => {
   assert.equal(run.status, 'passed', JSON.stringify(run));
   assert.equal(run.usd, 0.07);
   assert.deepEqual(run.problems, []);
-  assert.match(c.runs()[0].args.join(' '), /--max-budget-usd 0\.3 .*--output-format stream-json/);
+  assert.match(c.runs()[0].args.join(' '), /--max-budget-usd 0\.4 .*--output-format stream-json/);
+});
+
+test('a pair with no verdict is tried once more, and then left', async t => {
+  const c = setUp(t, { scenario: { silent: true, exit: 1 } });
+  for (let i = 0; i < 3; i++) {
+    c.stop('9.1.0');
+    if (i < 2) await c.settled();
+  }
+  assert.equal(c.state().length, 2);
+  assert.ok(c.state().every(r => r.status === 'inconclusive'));
+  assert.equal(c.runs().length, 2);
+});
+
+test('a session is read once for each model it runs on', async t => {
+  const c = setUp(t);
+  const sid = sessionId();
+  c.stop('9.1.0', 'claude-test-1', { sid });
+  await c.settled();
+  c.stop('9.5.0', 'claude-test-1', { sid });
+  assert.equal(c.state().length, 1, 'the later turns of a session don\'t read its transcript again');
+  c.stop('9.5.0', 'claude-test-2', { sid });
+  assert.equal((await c.settled()).length, 2);
 });
