@@ -654,6 +654,25 @@ test("a watcher whose copy of tools/ a commit replaced hands over to the current
   }
 });
 
+test("a watcher keeps running when a checkout makes current a copy whose watcher can't run on a worker", async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  const before = v.makeLive({ tree: 'b'.repeat(40) });
+  fs.writeFileSync(v.at('.live', before, 'index-watch.mjs'), "import { isMainThread } from 'node:worker_threads';\nif (!isMainThread) process.exit(0);\n");
+  const old = v.makeLive({ tree: 'a'.repeat(40) });
+  let exited = false;
+  const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 60e3 }).finally(() => { exited = true; });
+  try {
+    for (const end = Date.now() + 30e3; !watcherRow(v)?.beat && Date.now() < end;) await new Promise(r => setTimeout(r, 200));
+    fs.writeFileSync(v.at('.live', 'current'), before);
+    await new Promise(r => setTimeout(r, 8000));
+    assert.ok(!exited, 'the watcher exited');
+  } finally {
+    v.run(`../.live/${old}/index-watch.mjs`, ['--stop'], ON);
+    await watching;
+  }
+});
+
 // The watcher's row in its index, as a hook reads it to tell whether a watcher keeps the index current.
 function watcherRow(v) {
   const dir = v.at('.state', 'index');
@@ -847,13 +866,12 @@ test('a build deletes index files of other versions a day old, and a search trim
   assert.ok(!fs.existsSync(old), 'the old version is deleted');
 });
 
-test('with no index of this version built, a search of saved sources ranks the notes alone, says so once, and builds nothing', t => {
+test('with no index of this version built, a search of saved sources ranks them from their files, and builds nothing', t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/motion.md', page({ kind: 'concept', keywords: ['zqwarp'], summary: "'Motion.'" }));
   v.write('raw/refs/zq-guide.md', ['---', 'url: https://example.com/z', 'fetched: 2026-01-01', '---', '', 'Zqwarp curves.'].join('\n'));
   const out = v.run('search.mjs', ['zqwarp', '--raw'], ON).stdout;
   assert.match(out, /motion/);
-  assert.doesNotMatch(out, /zq-guide/);
-  assert.match(fs.readFileSync(v.at('.state', 'errors.log'), 'utf8'), /a search of saved sources ranks the notes alone/);
+  assert.match(out, /zq-guide/);
   assert.deepEqual(fs.existsSync(v.at('.state', 'index')) ? indexFiles(v) : [], []);
 });

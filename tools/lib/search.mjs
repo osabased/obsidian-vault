@@ -4,7 +4,7 @@ import { parse } from './frontmatter.mjs';
 import { quoteTexts, sourceTexts, IMAGES, isHtml, htmlBody } from './quotes.mjs';
 import { cachedHashes, fileText } from './sources.mjs';
 import { shownBody } from './tldr.mjs';
-import { indexRanker, degraded, indexOn } from './index.mjs';
+import { indexRanker } from './index.mjs';
 import { logError } from './vault.mjs';
 
 export const KINDS = ['rule', 'taste', 'practice', 'knowledge', 'page', ...PAGE_KINDS];
@@ -158,12 +158,7 @@ function memoryRanker({ domain, kind, topic, raw } = {}) {
   const filtered = domain !== undefined || kind !== undefined || topic !== undefined;
   const notes = loadNotes().filter(n => !isRetired(n) && (domain === undefined || n.domain === domain.toLowerCase())
     && (topic === undefined || n.topic === normTopic(topic)) && (kind === undefined || fits(n, kind)));
-  // Reading every saved source took 10.5 s on 2,918 of them (2026-12-12), past a hook's budget, so where an index is on
-  // but this version's isn't built, the sources are left out, and a caller who asked for them is told once.
-  const sources = raw && !filtered;
-  const leave = sources && indexOn();
-  if (leave) degraded("the index didn't serve this search (this version's isn't built, or it failed or ran out of time), so a search of saved sources ranks the notes alone");
-  const rank = corpus([...notes.map(noteDoc), ...(sources && !leave ? rawDocs() : [])]);
+  const rank = corpus([...notes.map(noteDoc), ...(raw && !filtered ? rawDocs() : [])]);
   return query => {
     const terms = [...new Set(words(query))];
     const hits = terms.length ? rank(terms) : [];

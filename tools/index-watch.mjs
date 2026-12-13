@@ -9,12 +9,13 @@
 // The watcher itself runs on a worker thread too. A commit that changes tools/ makes a new copy in .live/, whose hooks
 // run at once while this process keeps the code it started with, so the main thread swaps the watcher for the current
 // copy's: its index, if its code stamps it differently, and the generated files, which a replaced copy leaves alone.
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Worker, isMainThread, workerData } from 'node:worker_threads';
-import { logError, skipIfLocked, toolsPath, vaultPath } from './lib/vault.mjs';
+import { logError, skipIfLocked, toolsPath, vaultPath, statePath } from './lib/vault.mjs';
 import { superseded } from './lib/current.mjs';
-import { pathToFileURL } from 'node:url';
-import path from 'node:path';
 import { watchIndex, buildIndex, stopIndex } from './lib/index.mjs';
 import { build } from './lib/build.mjs';
 import { loadNotes, readDerived } from './lib/rules.mjs';
@@ -54,6 +55,12 @@ const later = () => {
 };
 
 const BEAT_MS = 5000;
+const holdsBuildLock = () => {
+  try { return fs.readFileSync(statePath('build.lock'), 'utf8').startsWith(`${process.pid}:`); } catch { return false; }
+};
+const runsOnWorker = dir => {
+  try { return fs.readFileSync(path.join(dir, 'index-watch.mjs'), 'utf8').includes("workerData?.role"); } catch { return false; }
+};
 // Runs the watcher of the copy of tools/ at dir on a worker, and each beat swaps it for the current copy's once a commit
 // has replaced dir. The process ends with the watcher it runs.
 function supervise(dir, argv) {
@@ -66,17 +73,23 @@ function supervise(dir, argv) {
     worker.on('exit', code => { if (worker === mine) process.exit(code); });
   };
   start(dir);
-  // The old watcher ends before the new one starts, so the two never beat the same row.
+  // The old watcher ends before the new one starts, so the two never beat the same row. A copy whose index-watch.mjs
+  // can't run the watcher on a worker, as one from before this file did, which a checkout back to it makes current, is
+  // left to the next session. A swap waits out a build of the generated files this process holds the lock of: ended
+  // mid-build, it would leave the lock to a live pid, which the new watcher's builds skip.
   let swapping = false;
   setInterval(async () => {
     const current = !swapping && superseded(dir, vaultPath());
-    if (!current) return;
+    if (!current || !runsOnWorker(current) || holdsBuildLock()) return;
     swapping = true;
-    const old = worker;
-    worker = null;
-    await old.terminate();
-    start(current);
-    swapping = false;
+    try {
+      const old = worker;
+      worker = null;
+      await old.terminate();
+      start(current);
+    } finally {
+      swapping = false;
+    }
   }, BEAT_MS);
 }
 

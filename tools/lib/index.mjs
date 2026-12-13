@@ -16,8 +16,7 @@ import { checkBudget, withBudget, remaining } from './deadline.mjs';
 // ranker's exactly; a note outside FTS5's pool could still rank above one inside it, and none did there.
 //
 // On unless VAULT_INDEX=0, and needs a Node whose SQLite has FTS5; until a watcher has built this version's index, searches rank
-// in memory, notes only (see memoryRanker()). Notes an index doesn't hold as they are on
-// disk rank from their files (see overlay()). A failure while ranking falls back to the in-memory ranker; one while
+// in memory (see memoryRanker() in search.mjs). Notes an index doesn't hold as they are on disk rank from their files (see overlay()). A failure while ranking falls back to the in-memory ranker; one while
 // reading a hit's body, after the ranker has returned, does not.
 //
 // With no live watcher, a search first stats every note to catch the index up, which at 25,000 notes on Windows costs
@@ -367,8 +366,7 @@ function ready() {
 
 // A search that serves less than the notes as they are says so in errors.log, which /lint shows, once per process.
 const told = new Set();
-export const indexOn = () => Boolean(sqlite);
-export function degraded(why) {
+function degraded(why) {
   if (told.has(why)) return;
   told.add(why);
   logError('search index', why);
