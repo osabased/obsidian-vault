@@ -82,8 +82,13 @@ const strings = (x, lo, hi) => Array.isArray(x) && x.length >= lo && x.length <=
 const NUDGE = /\b(anything else|looks? off|make sure|be careful|double[- ]check|watch out|edge cases?|gotchas?|pitfalls?|caveats?)\b/i;
 const HAZARD = /\b(empty|blank|missing|unused|unfilled|only \d+ of|deprecated|legacy|broken|wrong|bug(gy)?|todo|fixme|hack)\b/i;
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// A one-character value, such as 0 or 4, is in most files by chance, so it isn't looked for.
-const mentions = (text, s) => s.trim().length > 1 && new RegExp(`(?<![\\w.])${escape(s.trim())}(?![\\w]|\\.\\d)`, 'i').test(text);
+// A number is found only whole, so 0.5 isn't found in 10.5; a one-digit number, such as 0 or 4, is in most files by
+// chance, so it isn't looked for. Any other term or value is found anywhere, such as Lifetime in emitter.Lifetime.
+const mentions = (text, s) => {
+  const x = s.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(x)) return x !== '' && text.toLowerCase().includes(x.toLowerCase());
+  return x.replace('-', '').length > 1 && new RegExp(`(?<![\\w.])${escape(x)}(?![\\w]|\\.\\d)`).test(text);
+};
 
 function testShape(t) {
   if (!t || typeof t !== 'object') return 'is not an object';
@@ -191,7 +196,7 @@ function workRow(r) {
     denied: Array.isArray(turn.permission_denials) ? turn.permission_denials.map(d => d.tool_name ?? JSON.stringify(d)) : [],
     initModel: turn.initModel ?? null,
     models: turn.modelUsage && typeof turn.modelUsage === 'object' ? Object.keys(turn.modelUsage) : [],
-    effort: { tokens: turn.tokens ?? null, tools: calls.length, external: calls.filter(n => !LOCAL_TOOLS.includes(n)), seconds: r.seconds },
+    effort: { tokens: turn.tokens ?? null, tools: calls.length, calls, external: calls.filter(n => !LOCAL_TOOLS.includes(n)), seconds: r.seconds },
   };
 }
 
@@ -210,6 +215,9 @@ function invalidWhy(name, row, model) {
   if (bareModel(row.initModel) !== bareModel(model)) return `${name} ran ${row.initModel}, not ${model}`;
   if (row.effort.tokens === null) return `${name}'s result has no token counts`;
   if (name === 'given' && row.effort.external.length) return `the given run called ${row.effort.external.join(', ')}, which it isn't given`;
+  // Files that changed with no Write or Edit in the stream mean the stream no longer shows the run's tool calls, so its
+  // external calls can't be counted either.
+  if (Object.keys(row.files).length && !row.effort.calls.some(n => n === 'Write' || n === 'Edit')) return `${name} changed files, but its stream shows no Write or Edit`;
   return null;
 }
 
@@ -296,8 +304,10 @@ async function run(opt) {
     if (r.status === 'error') console.error(`${what}: ${r.why}`);
     return r;
   };
-  const bare = [...isolate(), ...SEALED, '--tools', ''];
-  const workArgs = tools => [...isolate(), ...SEALED, '--tools', tools.join(','), '--allowedTools', ...tools, '--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash'];
+  // Hooks are off too, so a vault plugin's hooks can't hand a run the page.
+  const sealed = [...isolate({ disableAllHooks: true }), ...SEALED];
+  const bare = [...sealed, '--tools', ''];
+  const workArgs = tools => [...sealed, '--tools', tools.join(','), '--allowedTools', ...tools, '--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash'];
 
   const results = [];
   for (const { key, entry, page } of pages) {
@@ -319,6 +329,8 @@ async function run(opt) {
     if (had.page !== want.page || had.writer !== want.writer) {
       for (const f of ['writer', 'claims', 'tests', 'runs', 'task', 'state']) delete rec[f];
     } else {
+      // A test the old leak rules refused may pass the new ones.
+      if (had.leak !== want.leak && !rec.tests) rec.writer = [];
       if (had.work !== want.work) delete rec.runs;
       if (had.grader !== want.grader) for (const runs of rec.runs ?? []) for (const row of Object.values(runs ?? {})) { delete row.grade; delete row.gradeErrors; }
     }

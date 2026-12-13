@@ -132,6 +132,7 @@ export function claude(prompt, { model, args = [], bound: b, purse, ledger, what
       const r = readTurn(out);
       if (!r) return end(worst, { status: 'error', why: `claude exited ${code}: ${(err || out).slice(-300)}` });
       const priced = typeof r.total_cost_usd === 'number' && Number.isFinite(r.total_cost_usd);
+      if (!priced && r.tokens === null) return end(worst, { status: 'error', turn: r, text: r.text, why: 'claude\'s result names no cost and no token counts' });
       const cost = priced ? r.total_cost_usd : worst;
       // At an account's usage limit claude -p reports success at no cost and no tokens, with the limit notice as its
       // reply (2026-12-13); saved as an answer it would be reused on every rerun.

@@ -31,7 +31,7 @@ const maxOut = Number(E.CLAUDE_CODE_MAX_OUTPUT_TOKENS);
 const model = E.FAKE_RAN_MODEL || opt('--model');
 const emit = o => console.log(JSON.stringify(o));
 const logged = () => (fs.existsSync(E.FAKE_LOG) ? fs.readFileSync(E.FAKE_LOG, 'utf8').split('\n').filter(Boolean).length : 0);
-const log = o => fs.appendFileSync(E.FAKE_LOG, JSON.stringify({ model: opt('--model'), cap, maxOut, tools: opt('--tools'), cwd: process.cwd(), ...o }) + '\n');
+const log = o => fs.appendFileSync(E.FAKE_LOG, JSON.stringify({ model: opt('--model'), cap, maxOut, tools: opt('--tools'), settings: JSON.parse(opt('--settings')), cwd: process.cwd(), ...o }) + '\n');
 if (Number(E.FAKE_LIMIT_AT) && logged() + 1 >= Number(E.FAKE_LIMIT_AT)) {
   log({ kind: 'limit', cost: 0 });
   const notice = "You've hit your monthly spend limit · raise it at https://claude.ai/settings/usage";
@@ -47,7 +47,8 @@ if (prompt.startsWith('You turn a reference page')) {
   kind = 'writer';
   slug = /=== PAGE \S+\/(\S+) ===/.exec(prompt)[1];
   const n = slug.includes('many') ? 5 : slug.includes('two') ? 2 : 1;
-  const one = k => ({ claim: 'c' + k, task: 'Build the widget for ' + slug + ' part ' + k + (slug.includes('leaky') ? ' with ZQTERM.' : '.'), files: { 'src/main.lua': 'return {}' }, check: ['writes it'], terms: ['ZQTERM', 'ZQOTHER'], values: ['ZQVALUE'] });
+  const main = slug.includes('leakyfile') ? 'local x = {}\nx.ZQTERM = 1' : slug.includes('leakyvalue') ? 'emitter.Lifetime = NumberRange.new(0.5, 0.5)' : slug.includes('numbers') ? 'emitter.Lifetime = NumberRange.new(10.5, 10.5)' : 'return {}';
+  const one = k => ({ claim: 'c' + k, task: 'Build the widget for ' + slug + ' part ' + k + (slug.includes('leakytask') ? ' with ZQTERM.' : '.'), files: { 'src/main.lua': main }, check: ['writes it'], terms: ['ZQTERM', 'ZQOTHER'], values: [/leakyvalue|numbers/.test(slug) ? '0.5' : 'ZQVALUE'] });
   const pilot = slug.startsWith('zq-pilot-') && JSON.parse(E.FAKE_PILOT)[slug.slice('zq-pilot-'.length)];
   const tests = pilot ? [{ ...pilot, values: ['ZQVALUE'] }] : Array.from({ length: n }, (_, i) => one(i + 1));
   text = JSON.stringify({ ...tests[0], claims: n, tests: n > 4 ? [] : tests });
@@ -64,9 +65,9 @@ if (prompt.startsWith('You turn a reference page')) {
   const out = path.join(process.cwd(), 'src', 'out.lua');
   if (E.FAKE_HANG && given) {
     // A first request near the cap, then a second that has streamed 6,000 output tokens when the run stalls.
-    emit({ type: 'assistant', message: { id: 'm1', usage: { output_tokens: 19000 }, content: [{ type: 'text', text: 'a' }] } });
+    emit({ type: 'assistant', message: { id: 'm1', usage: { output_tokens: 34000 }, content: [{ type: 'text', text: 'a' }] } });
     emit({ type: 'assistant', message: { id: 'm2', usage: { output_tokens: 6000 }, content: [{ type: 'text', text: 'b' }] } });
-    log({ kind, slug, arm, cost: 0.625 });
+    log({ kind, slug, arm, cost: 0.8 });
     setInterval(() => {}, 1e6);
     await new Promise(() => {});
   }
@@ -75,7 +76,7 @@ if (prompt.startsWith('You turn a reference page')) {
     await new Promise(r => setTimeout(r, Number(E.FAKE_SLEEP)));
     process.exit(0);
   }
-  const use = (name, input, type = 'tool_use') => emit({ type: 'assistant', message: { content: [{ type, id: name + Math.random(), name, input }] } });
+  const use = (name, input, type = 'tool_use') => !E.FAKE_NO_TOOLS && emit({ type: 'assistant', message: { content: [{ type, id: name + Math.random(), name, input }] } });
   const denied = slug.includes('denied') && !given;
   if (denied) extra.permission_denials = [{ tool_name: 'Write', tool_use_id: 'w1', tool_input: { file_path: out } }];
   else fs.writeFileSync(out, (given && !slug.includes('invalid')) || (!given && /applied|pilot/.test(slug) && !slug.includes('miss' + part)) ? 'APPLIED' : 'plain');
@@ -161,6 +162,7 @@ test('verdicts: only a recalled page whose off runs applied it unaided, locally 
   assert.ok(work.filter(c => c.arm === 'given').every(c => c.tools === 'Read,Write,Edit,Glob,Grep'), 'the given arm has the page and no web');
   assert.ok(work.filter(c => c.arm === 'off').every(c => c.tools === 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch'));
   assert.ok(r.calls().every(c => c.cap > 0 && c.maxOut > 0 && c.maxOut * 25e-6 <= c.cap + 1e-9), 'every call is capped, and so is each request in it');
+  assert.ok(r.calls().every(c => c.settings.disableAllHooks === true), 'no hook can hand a run the page');
 
   const before = r.calls().length;
   assert.equal(r.atWork('--budget', '20').status, 0);
@@ -253,6 +255,16 @@ test('leaks: a tightened leak check reaches the tests stored before it', t => {
   tight.atWork('--budget', '5');
   assert.equal(tight.verdicts()['zq-applied-a'], 'leaked', 'the stored test fails the new check and the writer, asked again, writes the same');
   assert.deepEqual(tight.usedKeys(), []);
+  fs.writeFileSync(copy, text);
+  tight.atWork('--budget', '5');
+  assert.equal(tight.verdicts()['zq-applied-a'], 'applied', 'a page leaked under rules since loosened is written again');
+});
+
+test('leaks: a term in the files after a dot, a listed number in the files and a term in the task are refused; a number inside another is not', t => {
+  const r = rig(t, { 'zq-applied-leakyfile': true, 'zq-applied-leakyvalue': true, 'zq-applied-leakytask': true, 'zq-applied-numbers': true });
+  r.atWork('--budget', '20');
+  assert.deepEqual(r.verdicts(), { 'zq-applied-leakyfile': 'leaked', 'zq-applied-leakyvalue': 'leaked', 'zq-applied-leakytask': 'leaked', 'zq-applied-numbers': 'applied' });
+  assert.match(r.result('zq-applied-leakyvalue').why, /contain "0\.5"/);
 });
 
 test('spend: a note about rate limits in a reply is a paid result, not the account refusing', t => {
@@ -322,7 +334,7 @@ test('spend: a call killed by its timer is charged what its stream shows, and ki
   const run = hang.atWork('--budget', '5');
   assert.match(run.stderr, /glim\/zq-applied-a:1:given: claude ran past 3s and was killed/);
   const charged = hang.spentBy()['glim/zq-applied-a:1:given'];
-  assert.ok(charged >= 0.625 - 1e-9, `charged ${charged}; the stream showed 25,000 output tokens`);
+  assert.ok(charged >= 1 - 1e-9, `charged ${charged}; the stream showed 40,000 output tokens, past the call's $0.80 reserve`);
   assert.equal(hang.verdicts()['zq-applied-a'], 'errored', 'killed twice, the run is recorded errored');
 });
 
@@ -340,10 +352,14 @@ test('a call the account refuses stops the run and saves nothing of it, and a re
 });
 
 test('format: a run another model answered, a stream that names no model and a result with no token counts are invalid, never applied', t => {
-  for (const [env, why] of [[{ FAKE_RAN_MODEL: 'claude-haiku-5-5' }, /given ran claude-haiku-5-5, not claude-opus-5-5/], [{ FAKE_NO_INIT: '1' }, /given's stream names no model/], [{ FAKE_NO_USAGE: '1' }, /given's result has no token counts/]]) {
+  for (const [env, why, verdict = 'invalid'] of [
+    [{ FAKE_RAN_MODEL: 'claude-haiku-5-5' }, /given ran claude-haiku-5-5, not claude-opus-5-5/], [{ FAKE_NO_INIT: '1' }, /given's stream names no model/],
+    [{ FAKE_NO_USAGE: '1' }, /given's result has no token counts/], [{ FAKE_NO_TOOLS: '1' }, /given changed files, but its stream shows no Write or Edit/],
+    [{ FAKE_NO_USAGE: '1', FAKE_NO_COST: '1' }, /given: claude's result names no cost and no token counts/, 'errored'],
+  ]) {
     const r = rig(t, { 'zq-applied-a': true }, { env });
     r.atWork('--budget', '5');
-    assert.equal(r.verdicts()['zq-applied-a'], 'invalid', JSON.stringify(env));
+    assert.equal(r.verdicts()['zq-applied-a'], verdict, JSON.stringify(env));
     assert.match(r.result('zq-applied-a').why, why);
     assert.deepEqual(r.usedKeys(), []);
   }
