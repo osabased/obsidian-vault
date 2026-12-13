@@ -10,7 +10,7 @@ const AGENTS = [
 
 const vault = t => makeVault(t, { presets: ['glim'], config: { agents: ['claude-code', 'codex'] } });
 const record = (v, call) => JSON.parse(v.read(`.state/calls/${call}.json`));
-const ASKED = "The user was already asked to keep offer `o-1a2b3c4d` and denied it, or hasn't answered yet. A Deny ends a proposal: don't offer it again unless the user asks.";
+const ASKED = "The user was already asked to keep offer `o-1a2b3c4d` and denied it, or hasn't answered yet. A Deny ends a proposal: offer it again only when the user asks.";
 const SPENT = "Offer `o-1a2b3c4d` already had its one keep call, which the user allowed. If that call didn't write, propose it again for a new offer.";
 async function registered(v, sid, agent) {
   const { touchSession } = await v.import('lib/sessions.mjs');

@@ -190,7 +190,8 @@ test('from a vault-folder session, queue.md is refused as a generated file, as a
   const v = vault(t, { 'queue.md': 'generated\n', 'active.md': 'generated\n' });
   const write = rel => editVault(v, SID, rel, 'Write', { content: 'by hand\n' });
   assert.equal(denied(write('active.md')), 'active.md is generated from the notes. Edit the notes instead, then run `node tools/build.mjs`.');
-  assert.equal(denied(write('queue.md')), 'queue.md is generated from the entries in raw/queue/. Use tools/queue.mjs instead.');
+  assert.ok(v.exists('tools/queue.mjs'));
+  assert.equal(denied(write('queue.md')), `queue.md is generated from the entries in raw/queue/. Use \`node "${v.root.replace(/\\/g, '/')}/tools/queue.mjs"\` instead.`);
 });
 
 test('from a vault-folder session, a new rule file, or a page turned into a rule, is refused and pointed to propose', t => {

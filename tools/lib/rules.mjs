@@ -817,10 +817,7 @@ export function indexNote(topics, lookup = null) {
   if (!topics.length) return '';
   const read = `read \`${toPosix(vaultPath('index.md'))}\` and the pages it lists, or call the vault's \`search\` tool`;
   const check = lookup ? `ask the \`${lookup}\` agent ${FOREGROUND}, ${WHY_CHECK} Read a page yourself only to edit it; without that agent, ${read}.` : `${read}, ${WHY_CHECK}`;
-  return [
-    `Vault: \`${toPosix(vaultPath())}\` is the user's knowledge base, on ${joinList(topics, 'and')}. Before you answer or write code on one of these topics, ${check}`,
-    `File a useful answer that draws on the vault back as a page, as \`${toPosix(vaultPath('reference', 'notes.md'))}\` says under Pages.`,
-  ].join(' ');
+  return `Vault: \`${toPosix(vaultPath())}\` is the user's knowledge base, on ${joinList(topics, 'and')}. Before you answer or write code on one of these topics, ${check}`;
 }
 
 // Session start's line reaches the agent once, and benchmark sessions told only there still answered single-prompt tasks

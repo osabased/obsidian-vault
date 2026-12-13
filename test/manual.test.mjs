@@ -92,12 +92,12 @@ test('a domain set to manual stops page writes in it alone; global and auto doma
   const text = context(v);
   assert.match(text, /For glim, capture is manual, so propose no rules and write no pages there/);
   assert.doesNotMatch(text, /from this session/);
-  assert.match(text, /Write the rest worth keeping/);
+  assert.match(text, /Write what is worth keeping/);
 });
 
 test('with rules off and only global manual, the start note says to write no pages in global', t => {
   const v = vaultWith(t, { rules: false, autonomy: MANUAL }, { domains: { glim: { autonomy: { capture: 'auto', askFirst: [] } } } });
-  assert.match(context(v), /Write the rest worth keeping.*Capture is manual for global, so write no pages there\./);
+  assert.match(context(v), /Write what is worth keeping.*Capture is manual for global, so write no pages there\./);
 });
 
 test('under top-level capture manual a project session starts no domain', t => {
@@ -172,11 +172,11 @@ test('under capture manual session start asks for no captures and says the vault
   for (const rules of [true, false]) {
     const v = vaultWith(t, { rules, autonomy: MANUAL });
     const inDomain = context(v);
-    assert.doesNotMatch(inDomain, /propose a rule|hold a knowledge rule|Write the rest worth keeping/, `rules ${rules}`);
+    assert.doesNotMatch(inDomain, /propose a rule|hold a knowledge rule|Write what is worth keeping/, `rules ${rules}`);
     assert.match(inDomain, /capture is manual.*\/ingest/, `rules ${rules}`);
     assert.match(inDomain, /`pick` tool/, 'picks are still asked for');
     const elsewhere = context(v, folder(t));
-    assert.doesNotMatch(elsewhere, /[Pp]ropose .*`global`|Write the rest worth keeping|suggest a domain/, `rules ${rules}`);
+    assert.doesNotMatch(elsewhere, /[Pp]ropose .*`global`|Write what is worth keeping|suggest a domain/, `rules ${rules}`);
     assert.match(elsewhere, /capture is manual.*\/ingest/, `rules ${rules}`);
   }
 });

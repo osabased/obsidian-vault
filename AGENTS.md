@@ -14,21 +14,21 @@ A knowledge base an agent keeps and looks up: what sources say, what the user me
 - `.claude/skills/`: the skills; edit them there. `node tools/lint.mjs --fix` writes their copies in `.agents/skills/`.
 
 Read first:
-- `reference/notes.md` when writing or editing a note, page or row by hand, explaining a field, or saving, citing or refreshing a source;
+- `reference/notes.md`, `## Pages` or the section for the kind of note, when writing or editing a note, page or row by hand, explaining a field, or saving, citing or refreshing a source;
 - `reference/delivery.md` when explaining why a rule or page did or didn't reach a session, or what a vault tool checks or refuses;
 - `reference/advanced.md` for the git hooks and why a commit was refused, domains, the status line, the plugin, Codex, compiling rules into a project's `AGENTS.md`, and the limits of consent.
 
 ## What belongs here
 
-- **Rules** are one-line Do/Not lines the hooks deliver at the moment they matter, and are opt-in: while `rules` isn't `true` in the config, none is delivered or proposed, and what a session learns goes on pages. The user turns them on with `/vault rules on`. A rule is only for a silent or costly mistake an agent would make at a set moment unless told. It stands on the user's words (basis `stated` or `pick`), a failure or a dated source; your own reading or generalization goes on a page. A rule says only what the project's own agent instructions don't already say.
+- **Rules** are one-line Do/Not lines the hooks deliver at the moment they matter, and are opt-in: while `rules` isn't `true` in the config, none is delivered or proposed, and what a session learns goes on pages. The user turns them on with `/vault rules on`. The start note's rule line says what a rule is for and what it stands on; your own reading or generalization goes on a page. A rule says only what the project's own agent instructions don't already say.
 - **Pages** are knowledge, and most of what a session learns: concepts, APIs, comparisons, what sources say (on the source's page), and the background a rule's one line leaves out. A session ends its final reply with one line naming the vault pages it wrote or changed.
 - **Procedures** an agent runs on a trigger belong in skills; the steps for building something in a domain go on a guide page. **Project facts**, such as how one project is built, belong in that project's CLAUDE.md, docs or auto memory.
 
 ## Operations
 
-The vault's tools (`propose`, `keep`, `autonomy`, `domain`, `pick`, `log`, `undo`, `search`, `status`) list their fields in their schemas. The start hook tells each session its mode and what to do.
+The vault's tools list their fields in their schemas. The start hook tells each session its mode and what to do.
 
-- **Propose**: when the user corrects you, or a failure or a dated source shows a fact your training gets wrong, propose a rule through `propose` (with rules on) or write a page. A rule changes only through `propose` with its `key` and `change: 'reword'`, `'retire'` or `'move'`. Where `propose` writes, end your reply with the lines it returns. Where it returns an offer, the user agrees through `keep`, at the tool prompt or by typing the offer's code; nothing else counts as their agreement. When it refuses a repeat, propose again with `repeats` set to the rule it repeats, or as it is if it says something new.
+- **Propose**: when the user corrects you, or a failure or a dated source shows a fact your training gets wrong, propose a rule through `propose` (with rules on) or write a page. A rule changes only through `propose` with its `key` and `change`. Where `propose` writes, end your reply with the lines it returns. Where it returns an offer, the user agrees through `keep`, at the tool prompt or by typing the offer's code; nothing else counts as their agreement. When it refuses a repeat, propose again with `repeats` set to the rule it repeats, or as it is if it says something new.
 - **Autonomy**: what agents write at once and what they offer is the `autonomy` setting: capture `auto` or `manual` (under manual, sessions outside this folder capture nothing, even what the user asks for; picks are still recorded), and the `askFirst` capabilities. To change it, follow the `vault` skill, which calls the `autonomy` tool; the user agrees at its prompt or by its code.
 - **Pages**: write them directly, but for one the user closed (`open: false`), or, from a project session, one in a domain whose askFirst names `pages`, which changes through `propose` with `page` and its whole new `text`.
 - **Record a pick**: record each pick and comment with `pick`, and call it with `show` before building or reviewing a piece that has picks. A pick holds for its project alone.
@@ -47,8 +47,5 @@ The vault's tools (`propose`, `keep`, `autonomy`, `domain`, `pick`, `log`, `undo
 
 ## Never
 
-- Change a file that already exists in `raw/`. Put new material in a new file under `raw/refs/`.
 - Change the user's words: the quotes under `## Evidence` and `## You said`, and a page with `author: user` outside its `## Agent notes`. Add a line instead.
-- Write outside the vault. The one exception is `node tools/compile.mjs`, which the user runs; it writes only a project's `AGENTS.md`, inside its marked section.
-
-The hooks refuse the first, edits to a user's page the second forbids, and edits to generated files, `derived/`, `.state/`, `.sources/` and `.live/`, to a rule's frontmatter or its Do, Not or Because, and to `vault.local.json`'s `rules`, `autonomy` or `proposals`. They guard against mistakes, not deliberate workarounds.
+- Keep writes inside the vault. The one exception is `node tools/compile.mjs`, which the user runs; it writes only a project's `AGENTS.md`, inside its marked section.

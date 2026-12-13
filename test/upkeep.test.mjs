@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { makeVault, ruleNote, pageNote, sessionId, userTurn, assistantTurn, rowsIn } from './fixture.mjs';
 
 // Upkeep: what a background subagent runs once a day when /lint is overdue, the contradictions it records in changes.md
@@ -162,7 +164,9 @@ test("a subagent's page edit is refused where askFirst names upkeep, and the ses
   const content = '---\ntype: page\nkind: topic\ndomain: glim\nsummary: Zq.\n---\n\n# Zq\n\nZq parses screens.\n';
   const sub = v.edit(sid, 'Write', { file_path: file, content }, { agent: 'agent-1' });
   assert.equal(sub?.hookSpecificOutput?.permissionDecision, 'deny', JSON.stringify(sub));
-  assert.match(sub.hookSpecificOutput.permissionDecisionReason, /queue\.mjs draft/);
+  const command = /`node "([^"]+queue\.mjs)" draft` and `\{"page": "<its path>", "text": "<its whole new text>"\}` on stdin/.exec(sub.hookSpecificOutput.permissionDecisionReason);
+  assert.ok(command, sub.hookSpecificOutput.permissionDecisionReason);
+  assert.ok(path.isAbsolute(command[1]) && fs.existsSync(command[1]), `${command[1]} is no script a subagent in another folder can run`);
   const own = v.edit(sid, 'Write', { file_path: file, content });
   assert.notEqual(own?.hookSpecificOutput?.permissionDecision, 'deny', JSON.stringify(own));
 });

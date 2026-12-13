@@ -83,7 +83,7 @@ const notesOf = (out, re) => (out?.hookSpecificOutput?.additionalContext ?? '').
 
 test('a domain session\'s propose and pick notes stay within budget, name the vault\'s tools and keep what nothing else tells the agent', t => {
   const text = notesOf(makeVault(t).startSession(sessionId()), /`propose` tool|`pick` tool/);
-  assert.ok(text.length <= 1800, `the propose and pick notes are ${text.length} characters:\n${text}`);
+  assert.ok(text.length <= 1900, `the propose and pick notes are ${text.length} characters:\n${text}`);
   // The vault skill finds the tool that sets the mode by the name this note gives it.
   assert.match(text, /through the vault's `propose` tool/);
   assert.match(text, /through the vault's `autonomy` tool/);
@@ -111,7 +111,7 @@ test('a session no domain reaches gets its note within budget, naming the tools 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-uncovered-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const text = notesOf(makeVault(t).startSession(sessionId(), { cwd: dir }), /no domain/);
-  assert.ok(text.length <= 1100, `the no-domain note is ${text.length} characters:\n${text}`);
+  assert.ok(text.length <= 1300, `the no-domain note is ${text.length} characters:\n${text}`);
   assert.match(text, /through the vault's `autonomy` tool/);
   assert.match(text, /vault's `domain` tool/);
   assert.doesNotMatch(text, /\.mjs|node "|\bpipe|heredoc|shell/i);
@@ -141,17 +141,17 @@ function toolsListed(root, clientInfo) {
   });
 }
 
-test('the vault\'s tools/list for Claude Code stays within 12,600 characters', async t => {
+test('the vault\'s tools/list for Claude Code stays within 13,200 characters', async t => {
   const v = makeVault(t);
   v.makeLive();
   const tools = await toolsListed(v.root, { name: 'claude-code', version: '2.1.309' });
   assert.deepEqual(tools.map(x => x.name).sort(), ['autonomy', 'domain', 'keep', 'log', 'pick', 'propose', 'search', 'status', 'undo']);
   const sizes = tools.map(x => [x.name, JSON.stringify(x).length]).sort((a, b) => b[1] - a[1]);
   const total = sizes.reduce((sum, [, n]) => sum + n, 0);
-  assert.ok(total <= 12600, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
+  assert.ok(total <= 13200, `tools/list is ${total} characters; by tool: ${sizes.map(s => s.join(' ')).join(', ')}`);
 });
 
-test("with a parts catalog, search offers catalog and group, and the vault's tools/list stays within 12,900 characters", async t => {
+test("with a parts catalog, search offers catalog and group, and the vault's tools/list stays within 13,500 characters", async t => {
   const v = makeVault(t);
   v.write('catalog/ref.jsonl', `${JSON.stringify({ id: 'a#1', source_file: 'a.rbxm', part_class: 'Beam', name: 'Beam', props: {} })}\n`);
   v.makeLive();
@@ -159,5 +159,66 @@ test("with a parts catalog, search offers catalog and group, and the vault's too
   const search = tools.find(x => x.name === 'search');
   assert.ok(search.inputSchema.properties.catalog && search.inputSchema.properties.group);
   const total = tools.reduce((sum, x) => sum + JSON.stringify(x).length, 0);
-  assert.ok(total <= 12900, `tools/list is ${total} characters`);
+  assert.ok(total <= 13500, `tools/list is ${total} characters`);
+});
+
+const startContext = out => out?.hookSpecificOutput?.additionalContext ?? '';
+const subagentContext = (v, sid) => startContext(v.hook('subagent-start', { session_id: sid, cwd: v.project, hook_event_name: 'SubagentStart', agent_type: 'general-purpose', agent_id: 'agent-1' }));
+
+test('the topics note asks for no page filing: a subagent leaves pages to its session, and capture manual writes none', t => {
+  const v = makeVault(t, { presets: ['glim'] });
+  const sid = sessionId();
+  v.startSession(sid);
+  const sub = subagentContext(v, sid);
+  assert.match(sub, /is the user's knowledge base/);
+  assert.doesNotMatch(sub, /as a page|File a useful answer/);
+  const manual = startContext(makeVault(t, { presets: ['glim'], config: { proposals: 'off' } }).startSession(sessionId()));
+  assert.match(manual, /is the user's knowledge base/);
+  assert.match(manual, /write no vault pages/);
+  assert.doesNotMatch(manual, /as a page|File a useful answer/);
+});
+
+test('the start note says to write pages once, naming the format page by its absolute path', t => {
+  for (const rules of [false, true]) {
+    const text = startContext(makeVault(t, { presets: ['glim'], config: { rules } }).startSession(sessionId()));
+    assert.equal(text.match(/naming the pages you wrote or changed/g)?.length, 1, `rules ${rules}`);
+    assert.match(text, /as a page \(format: `[A-Za-z]?:?[^`]*\/reference\/notes\.md`, Pages\)/, `rules ${rules}`);
+    assert.doesNotMatch(text, /File a useful answer|Write the rest worth keeping/, `rules ${rules}`);
+  }
+});
+
+test('a session in no domain is told the vault path of global and of the format page, so the page it writes is accepted', t => {
+  const v = makeVault(t);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-uncovered-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const root = v.root.replace(/\\/g, '/');
+  for (const rules of [false, true]) {
+    v.write('vault.config.json', `${JSON.stringify({ ...JSON.parse(v.read('vault.config.json')), rules })}\n`);
+    const text = notesOf(v.startSession(sessionId(), { cwd: dir }), /no domain/);
+    assert.ok(text.includes(`under \`${root}/wiki/global/\``), `rules ${rules}: ${text}`);
+    assert.ok(text.includes(`\`${root}/reference/notes.md\``), `rules ${rules}: ${text}`);
+    assert.doesNotMatch(text, /a file here|rules are off in this vault/, `rules ${rules}`);
+  }
+});
+
+test("propose's schema says in basis what each field that points to it holds, and leaves the topic list to the start note", t => {
+  const v = makeVault(t);
+  const { properties } = JSON.parse(v.run('propose.mjs', ['--schema']).stdout).inputSchema;
+  const pointing = Object.entries(properties).filter(([, p]) => p.description === 'see basis').map(([name]) => name);
+  assert.deepEqual(pointing, ['quote', 'page', 'pick', 'reading', 'error', 'fix', 'file', 'source', 'source_date']);
+  const { description } = properties.basis;
+  assert.doesNotMatch(description, /:$/);
+  for (const name of pointing) assert.ok(description.includes(name), `basis says nothing of ${name}`);
+  for (const b of properties.basis.enum) assert.ok(description.includes(b), `basis says nothing of ${b}`);
+  assert.doesNotMatch(properties.topic.description, /\b\w+: \w+, /);
+});
+
+// Upkeep runs in a subagent whose shell starts in a project, so a bare `node tools/...` there names no script.
+test("the lint skill's Upkeep section runs every script from the vault folder, which it defines", () => {
+  const text = fs.readFileSync(path.join(ROOT, '.claude', 'skills', 'lint', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const upkeep = text.slice(text.indexOf('\n## Upkeep'));
+  assert.ok(upkeep.length > 100);
+  assert.doesNotMatch(upkeep, /node tools\//);
+  assert.match(upkeep, /`<vault>` is the vault folder/);
+  for (const m of upkeep.matchAll(/node <vault>\/tools\/([\w-]+\.mjs)/g)) assert.ok(fs.existsSync(path.join(ROOT, 'tools', m[1])), m[1]);
 });

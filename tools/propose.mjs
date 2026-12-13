@@ -14,6 +14,19 @@ const topicLines = () => [...domainTopics()].flatMap(([d, topics]) => (topics.le
 const S = 'string';
 const row = (label, help, indent) => ({ label, help, ...(indent && { indent }) });
 
+// The schema keeps only named fields, so the rows below reach --help alone. Nine fields say "see basis", so basis carries their
+// content in short.
+const BASES = [
+  row('stated', ["the user's words state the rule. quote: their words, as they typed them in this session.", "page: instead of a session, the vault path of a page of the user's own, one with author: user, like wiki/<domain>/<topic>/<slug>.md; quote is their words on that page, and propose.mjs refuses one it doesn't hold. The page's frontmatter and its ## Agent notes aren't the user's words."], 2),
+  row('inferred', ['rewords only, taste and practice: you generalized a correction. quote: the words you generalized, as the user typed them.', 'A quote may leave words out with …; propose.mjs refuses one the user never typed in this session.'], 2),
+  row('pick', ['taste and practice only, when the user asks: their recorded answer backs a rule in any domain.', 'pick: the id of a row in raw/picks/ (q-), and asked.', "The row's own words are cited; a row backs one rule. A provisional, replaced or confirmed pick backs none."], 2),
+  row('reading', ['rewords only, taste and practice: your own reading of what you saw, labelled as yours. reading: what you saw, in one line.'], 2),
+  row('failure', ['knowledge only: something worked only after a failure.', 'error: one line of the error as it was printed.', 'fix: what fixed it, in one line.', 'file: the file you fixed, from the project root.'], 2),
+  row('source', ['knowledge only: a dated source shows it.', 'source: its URL, or a file under raw/refs/.', 'source_date: when the source was published or last updated, as YYYY-MM-DD.', "quote: the source's words; propose.mjs refuses one a text file under raw/refs/ doesn't hold."], 2),
+];
+
+const BASIS = "what backs the rule, written into the note as given. stated: the user's words; give quote, or, instead of a session, page (the vault path of the user's own page, author: user) and quote from it. inferred (rewords only): quote the words you generalized. pick (taste and practice, when the user asks): pick, the id of a raw/picks/ row (q-), and asked. reading (rewords only): reading, what you saw in one line. failure (knowledge only): error as printed, fix, file you fixed. source (knowledge only): source (URL or raw/refs/ file), source_date (YYYY-MM-DD) and quote, the source's words.";
+
 const fields = () => [
   { name: 'domain', type: S, help: ["this session's domain (in the vault folder, any domain that isn't vaultOnly), or global for every project;", 'a session in a folder no domain reaches proposes to global only'] },
   { name: 'slug', type: S, help: ['lowercase-kebab-case'] },
@@ -21,14 +34,9 @@ const fields = () => [
   { name: 'do', type: S, label: 'do, not', help: [`one line each. Do, Not and Because, with their labels, come to at most ${maxChars('practice')} characters;`, `a knowledge rule's, with its as_of date, at most ${maxChars('knowledge')}`] },
   { name: 'not', type: S },
   { name: 'because', type: S, help: ["the user's reason, or for knowledge the cause; empty rather than invented"] },
-  { name: 'topic', type: S, help: ["a short topic; reuse one the domain's rules or pages have, or one of its listed topics:", ...topicLines()] },
-  { name: 'basis', type: S, enum: ['stated', 'inferred', 'pick', 'reading', 'failure', 'source'], help: ['and what to cite for it, written into the note as given:'] },
-  row('stated', ["the user's words state the rule. quote: their words, as they typed them in this session", 'page: instead of a session, the vault path of a page of the user\'s own, one with author: user,', 'like wiki/<domain>/<topic>/<slug>.md. quote: their words on that page; propose.mjs refuses one it', "doesn't hold. The page's frontmatter and its ## Agent notes aren't the user's words."], 2),
-  row('inferred', ['rewords only, taste and practice: you generalized a correction. quote: the words you generalized, as the user typed them', 'A quote may leave words out with …; propose.mjs refuses one the user never typed in this session.'], 2),
-  row('pick', ["taste and practice only, when the user asks: their recorded answer backs a rule in any domain.", 'pick: the id of a row in raw/picks/ (q-), and asked.', "The row's own words are cited; a row backs one rule. A provisional, replaced or confirmed pick backs none."], 2),
-  row('reading', ['rewords only, taste and practice: your own reading of what you saw, labelled as yours. reading: what you saw, in one line'], 2),
-  row('failure', ['knowledge only: something worked only after a failure.', 'error: one line of the error as it was printed', 'fix: what fixed it, in one line', 'file: the file you fixed, from the project root'], 2),
-  row('source', ['knowledge only: a dated source shows it.', 'source: its URL, or a file under raw/refs/', 'source_date: when the source was published or last updated, as YYYY-MM-DD', "quote: the source's words; propose.mjs refuses one a text file under raw/refs/ doesn't hold"], 2),
+  { name: 'topic', type: S, help: ["a short topic; reuse one the domain's rules or pages have, or one of its listed topics:", ...topicLines()], describe: "a short topic; reuse one the domain's rules or pages have, or one the start note lists" },
+  { name: 'basis', type: S, enum: ['stated', 'inferred', 'pick', 'reading', 'failure', 'source'], help: ['and what to cite for it, written into the note as given:'], describe: BASIS },
+  ...BASES,
   ...['quote', 'page', 'pick', 'reading', 'error', 'fix', 'file', 'source', 'source_date'].map(name => ({ name, type: S, describe: 'see basis' })),
   { name: 'keywords', type: 'string[]', help: ['words a request about it would use'] },
   { name: 'applies_to', type: 'string[]', help: ['globs from the project root; give them to a rule about code or files'] },
