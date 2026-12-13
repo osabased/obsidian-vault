@@ -5,12 +5,13 @@ import { statePath, readJsonSafe, readJsonl, appendJsonl, writeJson, writeText, 
 import { loadNotes, settledNotes, livePages, clip } from './rules.mjs';
 
 // The canary checks that what the vault delivers still reaches a session after the agent's version or main model changes.
-// One verdict per (version, model, tools) triple: a fix to the vault's tools makes a new copy in .live/, which checks the
-// pair again. A run that reached no verdict and cost nothing (offline, refused by the API) is tried once more, then left.
+// A pair that passed is done. One that failed or couldn't run is checked again under a new copy of the tools in .live/,
+// so a fix gets verified. A run that reached no verdict and cost nothing (offline, refused by the API) is tried once more
+// under the same copy, then left.
 // The run itself is the adapter's; this file decides whether one is due, books what it may cost, and keeps its record.
 const FILE = () => statePath('canary.json');
-// What each run may have cost, one line when it starts and one when it ends, apart from canary.json, so a state file cut
-// short or deleted never forgets the month's spend or pays for a pair again.
+// What each run may have cost, and its verdict, one line when it starts and one when it ends, apart from canary.json, so a
+// state file cut short or deleted never forgets the month's spend or pays for a pair again.
 const SPEND = () => statePath('canary-spend.jsonl');
 const LOCK = () => statePath('canary.lock');
 const locked = fn => withLock(LOCK(), fn, { waitMs: 5000 });
@@ -51,8 +52,11 @@ function ledger() {
   return [...runs.values()].map(r => ({ ...r, cost: typeof r.usd === 'number' && Number.isFinite(r.usd) ? r.usd : RUN_USD }));
 }
 const spent = runs => runs.filter(r => r.month === month()).reduce((sum, r) => sum + r.cost, 0);
-// A run that may have cost something settles its triple; one known to have cost nothing is tried TRIES times.
+// A pass settles its version and model under every copy of the tools. Otherwise a run that may have cost something
+// settles its triple, and one known to have cost nothing is tried TRIES times.
+const pairKey = key => key.slice(0, key.lastIndexOf('|'));
 const settled = (runs, key) => {
+  if (runs.some(r => r.status === 'passed' && typeof r.key === 'string' && pairKey(r.key) === pairKey(key))) return true;
   const mine = runs.filter(r => r.key === key);
   return mine.some(r => r.cost > 0) || mine.length >= TRIES;
 };
@@ -150,7 +154,7 @@ export const entryFor = key => read().runs.findLast(r => r.key === key) ?? null;
 export function finish(entry, { status, usd = RUN_USD, seconds = 0, problems = [], stream = null }) {
   // What the run printed, for the one who has to see why it failed.
   if (typeof stream === 'string') writeText(statePath('canary-last.jsonl'), stream.slice(0, 4 << 20));
-  appendJsonl(SPEND(), [{ id: entry.id, usd }]);
+  appendJsonl(SPEND(), [{ id: entry.id, usd, status }]);
   locked(() => {
     const s = read();
     const r = s.runs.findLast(x => x.id === entry.id);

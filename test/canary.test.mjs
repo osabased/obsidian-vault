@@ -201,6 +201,17 @@ test('a pair is checked again once the vault\'s tools change', async t => {
   assert.ok(!c.v.run('status.mjs', [sid]).stdout.includes('delivery check'));
 });
 
+test('a pair that passed is not checked again when the vault\'s tools change', async t => {
+  const c = setUp(t);
+  c.v.write('tools/.tree', 'aaaaaaaa\n');
+  c.stop('9.1.0');
+  assert.equal((await c.settled())[0].status, 'passed');
+  c.v.write('tools/.tree', 'bbbbbbbb\n');
+  c.stop('9.1.0');
+  assert.equal(c.state().length, 1);
+  assert.equal(c.runs().length, 1);
+});
+
 const FAILS = [
   ['gave the session no context', { start: null }, /session-start hook gave the session no context/],
   ['names another vault', { start: 'Vault: C:/elsewhere' }, /doesn't name this vault/],
