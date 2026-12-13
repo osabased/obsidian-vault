@@ -28,7 +28,7 @@ test('release removes only the lock its own call took', async t => {
   assert.equal(fs.existsSync(file), false, 'its own lock is removed');
 });
 
-test('a lock held by a live process is kept for staleMs, then taken as a recycled pid, and one left by a dead process is taken at once', async t => {
+test('a waiter gives up on a lock a live process holds, takes it at 10 minutes as a recycled pid, and takes a dead process\'s at once', async t => {
   const v = makeVault(t);
   const { withLock } = await v.import('lib/vault.mjs');
   const file = v.at('.state', 'y.lock');
@@ -36,18 +36,30 @@ test('a lock held by a live process is kept for staleMs, then taken as a recycle
   const mine = `${process.pid}:held`;
   fs.writeFileSync(file, mine);
   const aged = s => { const at = new Date(Date.now() - s * 1e3); fs.utimesSync(file, at, at); };
-  aged(10);
-  assert.throws(() => withLock(file, () => {}, { waitMs: 200 }), /held by another process/);
-  assert.equal(fs.readFileSync(file, 'utf8'), mine, 'the live holder keeps its lock');
+  for (const s of [10, 45, 9 * 60]) {
+    aged(s);
+    assert.throws(() => withLock(file, () => {}, { waitMs: 200 }), /held by another process/);
+    assert.equal(fs.readFileSync(file, 'utf8'), mine, `the live holder keeps its lock at ${s} s`);
+  }
 
-  // Windows reuses pids, so a dead owner can look alive; its lock has to go before a waiter gives up at 60 s.
-  aged(45);
+  // Windows reuses pids, so a dead owner can look alive; a lock past any real hold is taken as such.
+  aged(11 * 60);
   assert.equal(withLock(file, () => 'ran', { waitMs: 2000 }), 'ran');
   fs.writeFileSync(file, mine);
 
   const dead = spawnSync(process.execPath, ['-e', ''], {}).pid;
   fs.writeFileSync(file, `${dead}:gone`);
   assert.equal(withLock(file, () => 'ran', { waitMs: 2000 }), 'ran');
+});
+
+test('a batch appended after a row cut short starts on a line of its own, so only the cut row is lost', async t => {
+  const v = makeVault(t);
+  const { appendJsonl, readJsonl } = await v.import('lib/vault.mjs');
+  const file = v.at('raw', 'rows.jsonl');
+  appendJsonl(file, [{ n: 'a' }]);
+  fs.appendFileSync(file, '{"n":"b');
+  appendJsonl(file, [{ n: 'c' }, { n: 'd' }]);
+  assert.deepEqual(readJsonl(file).map(r => r.n), ['a', 'c', 'd']);
 });
 
 const oldSession = (v, id, markers) => {

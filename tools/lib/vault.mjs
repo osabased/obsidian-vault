@@ -504,11 +504,26 @@ export function rewriteText(file, text, from = file) {
   fs.utimesSync(file, atime, new Date(mtime.getTime() + 1000));
 }
 
-// One append per batch, so a reader never sees half of a run's rows.
+// One append per batch, so a reader never sees half of a run's rows. The batch starts on a line of its own, so a row an
+// earlier write left cut short loses only itself.
 export function appendJsonl(file, rows) {
   if (!rows.length) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, rows.map(r => `${JSON.stringify(r)}\n`).join(''));
+  fs.appendFileSync(file, `${endsOpen(file) ? '\n' : ''}${rows.map(r => `${JSON.stringify(r)}\n`).join('')}`);
+}
+
+// Whether the file's last byte is other than a newline, read alone since rows files grow large; a missing or empty file
+// isn't open.
+function endsOpen(file) {
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch { return false; }
+  try {
+    const { size } = fs.fstatSync(fd);
+    if (!size) return false;
+    const last = Buffer.alloc(1);
+    fs.readSync(fd, last, 0, 1, size - 1);
+    return last[0] !== 0x0a;
+  } finally { fs.closeSync(fd); }
 }
 
 // Never over a file already there, so a sheet copied the same day under the same name gets the next number.
@@ -763,13 +778,15 @@ const alive = pid => {
 };
 
 const LOCK_UNOWNED_MS = 10_000;
-
-// A dead owner's lock is stale at once. A live owner keeps it until staleMs, which guards against a recycled pid, as
-// Windows hands out; it has to pass well before a waiter gives up, and well after the longest real hold. A file with no token yet is being written, or was cut short.
-function stale(token, ageMs, staleMs) {
+// A holder never refreshes its lock, so the lock's age can't tell a slow holder from a gone one, and a waiter that took a
+// live holder's lock would write beside it. So a dead owner's lock is stale at once, and a live owner's is kept: the
+// waiter gives up instead. Windows hands a dead owner's pid to new processes, so a lock this old is taken as held by such
+// a recycled pid; it is far past the longest real hold. A file with no token yet is being written, or was cut short.
+const LOCK_RECYCLED_MS = 10 * 60e3;
+function stale(token, ageMs) {
   const pid = Number(/^(\d+)/.exec(token)?.[1]);
   if (!pid) return ageMs > LOCK_UNOWNED_MS;
-  return alive(pid) ? ageMs > staleMs : true;
+  return alive(pid) ? ageMs > LOCK_RECYCLED_MS : true;
 }
 
 const readToken = file => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
@@ -795,7 +812,7 @@ function steal(file, seen, token) {
   fs.rmSync(aside, { force: true });
 }
 
-function tryLock(file, token, staleMs) {
+function tryLock(file, token) {
   try {
     fs.writeFileSync(file, token, { flag: 'wx' });
     return true;
@@ -804,12 +821,10 @@ function tryLock(file, token, staleMs) {
     if (e.code !== 'EEXIST' && !(process.platform === 'win32' && e.code === 'EPERM')) throw e;
   }
   const seen = readToken(file);
-  if (seen !== null && stale(seen, Date.now() - mtime(file), staleMs)) steal(file, seen, token);
+  if (seen !== null && stale(seen, Date.now() - mtime(file))) steal(file, seen, token);
   return false;
 }
 
-// A propose holds the lock for about 6 s at 3,000 notes, and three at once run one after another, so a waiter gives up
-// only after a minute, and a live holder's lock goes stale at half that.
 export const newId = prefix => `${prefix}-${crypto.randomBytes(4).toString('hex')}`;
 
 // For work a later run redoes, such as a build or a sweep: another process holding its lock is not an error.
@@ -817,11 +832,13 @@ export function skipIfLocked(fn) {
   try { return fn(); } catch (e) { if (e?.code !== 'ELOCKED') throw e; }
 }
 
-export function withLock(file, fn, { waitMs = 60_000, staleMs = 30_000 } = {}) {
+// A propose holds the lock for about 6 s at 3,000 notes, and three at once run one after another, so a waiter gives up
+// only after a minute.
+export function withLock(file, fn, { waitMs = 60_000 } = {}) {
   const token = `${process.pid}:${crypto.randomBytes(6).toString('hex')}`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const giveUp = Date.now() + waitMs;
-  while (!tryLock(file, token, staleMs)) {
+  while (!tryLock(file, token)) {
     if (Date.now() >= giveUp) throw Object.assign(new Error(`${path.basename(file)} is held by another process`), { code: 'ELOCKED' });
     sleep(50);
   }
