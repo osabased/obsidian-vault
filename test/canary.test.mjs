@@ -276,15 +276,38 @@ test('with no Claude Code of the session\'s version to run, the run is inconclus
   assert.equal(c.runs().length, 0, 'the desktop app runs its own copy, so the claude on PATH can be another version');
 });
 
-test('the session\'s own Claude Code is the nearest claude process above the hook', async t => {
+test('a run that fails before it starts is booked at nothing', async t => {
+  const c = setUp(t);
+  const cfg = JSON.parse(c.v.read('vault.config.json'));
+  c.v.write('vault.config.json', JSON.stringify({ ...cfg, canary: { ...cfg.canary, command: ['claude\0'] } }));
+  c.stop('9.1.0');
+  const [run] = await c.settled();
+  assert.equal(run.status, 'inconclusive', JSON.stringify(run));
+  assert.equal(run.usd, 0, 'two such failures would use up the month');
+});
+
+test('the session\'s own Claude Code is the nearest claude process above the hook, past processes that aren\'t claude', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'canary-bin-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
-  const fake = path.join(dir, process.platform === 'win32' ? 'claude.exe' : 'claude');
-  try { fs.linkSync(process.execPath, fake); } catch { fs.copyFileSync(process.execPath, fake); }
+  const exe = process.platform === 'win32' ? '.exe' : '';
+  // The desktop app is Claude.exe, so case decides; a folder with characters outside the console's code page must survive.
+  const binary = name => {
+    const at = path.join(dir, name);
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    try { fs.linkSync(process.execPath, at); } catch { fs.copyFileSync(process.execPath, at); }
+    return at;
+  };
+  const app = binary(`app/Claude${exe}`), session = binary(`José 日本/claude${exe}`), outer = binary(`outer/claude${exe}`);
+  const node = JSON.stringify(process.execPath);
   const lookup = `const { sessionBinary } = await import(${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, '../tools/adapters/claude-code/canary.mjs')).href)}); process.stdout.write(String(sessionBinary(process.ppid)));`;
-  const outer = `const r = require('node:child_process').spawnSync(${JSON.stringify(process.execPath)}, ['--input-type=module', '-e', ${JSON.stringify(lookup)}], { encoding: 'utf8' }); process.stdout.write(r.stdout + r.stderr);`;
-  const found = spawnSync(fake, ['-e', outer], { encoding: 'utf8', timeout: 60000 }).stdout;
-  assert.equal(path.resolve(found), path.resolve(fake));
+  // Each level runs the next and passes its output up: outer claude, the session's claude, node (not claude), the lookup.
+  const run = (program, code) => `const r = require('node:child_process').spawnSync(${JSON.stringify(program)}, ${code}, { encoding: 'utf8' }); process.stdout.write(r.stdout + r.stderr);`;
+  const inNode = run(process.execPath, JSON.stringify(['--input-type=module', '-e', lookup]));
+  const inSession = run(process.execPath, JSON.stringify(['-e', inNode]));
+  const inOuter = run(session, JSON.stringify(['-e', inSession]));
+  assert.equal(path.resolve(spawnSync(outer, ['-e', inOuter], { encoding: 'utf8', timeout: 90000 }).stdout), path.resolve(session));
+  const fromApp = `const r = require('node:child_process').spawnSync(${node}, ['--input-type=module', '-e', ${JSON.stringify(lookup)}], { encoding: 'utf8' }); process.stdout.write(r.stdout + r.stderr);`;
+  assert.notEqual(path.resolve(spawnSync(app, ['-e', fromApp], { encoding: 'utf8', timeout: 60000 }).stdout), path.resolve(app), 'the desktop app is never run with --version');
 });
 
 test('a passing run records its cost, and runs bounded and apart from the session that started it', async t => {

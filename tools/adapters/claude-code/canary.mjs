@@ -32,8 +32,9 @@ const prompt = entry => `Call the Agent tool once, in the foreground, with subag
 function processInfo(pid) {
   try {
     if (process.platform === 'win32') {
+      // PowerShell writes in the console's code page unless told otherwise, which mangles a path with characters outside it.
       const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        `$x = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($x) { "$($x.ParentProcessId)|$($x.ExecutablePath)" }`], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
+        `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $x = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($x) { "$($x.ParentProcessId)|$($x.ExecutablePath)" }`], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
       const [parent, exe] = (r.stdout ?? '').trim().split('|');
       return parent ? { parent: Number(parent), exe } : null;
     }
@@ -49,7 +50,8 @@ function processInfo(pid) {
 }
 
 // A native install runs ~/.local/share/claude/versions/<version> (the installer's layout, not seen on a machine here).
-const isClaude = exe => /^claude(?:\.exe)?$/i.test(path.basename(exe)) || /[\\/]claude[\\/]versions[\\/][^\\/]+$/i.test(exe);
+// Case-sensitive: the desktop app's own executable is Claude.exe, or Claude.app/Contents/MacOS/Claude.
+const isClaude = exe => /^claude(?:\.exe)?$/.test(path.basename(exe)) || /[\\/]claude[\\/]versions[\\/][^\\/]+$/.test(exe);
 // The nearest Claude Code binary at or above pid, or null. It stops at the first, since further up may be the desktop app,
 // whose executable is also claude.exe and opens a window when run.
 export function sessionBinary(pid) {
@@ -152,14 +154,15 @@ async function run(key, pid) {
   if (!entry || entry.status !== 'running') return;
   leaseCopy(toolsPath());
   const began = Date.now();
-  let verdict;
+  let verdict, spawned = false;
   try {
     prepareScratch(entry);
     const found = program(entry, Number(pid));
-    if (found.why) throw Object.assign(new Error(found.why), { unspent: true });
+    if (found.why) throw new Error(found.why);
     const [cmd, args] = argv(entry, found.cmd);
     verdict = await new Promise(resolve => {
       let out = '', err = '', stopped = null, line = '', made = 0, ended = false;
+      spawned = true;
       const child = spawn(cmd, args, { cwd: entry.scratch, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       const stop = why => {
         if (stopped) return;
@@ -191,11 +194,10 @@ async function run(key, pid) {
       child.on('exit', code => setTimeout(() => done(code), DRAIN_MS).unref());
     });
   } catch (e) {
-    if (e.unspent) verdict = { status: 'inconclusive', usd: 0, seconds: 0, problems: [e.message] };
-    else {
-      logError('canary', e);
-      verdict = { status: 'inconclusive', seconds: 0, problems: [`the canary failed: ${e.message}`] };
-    }
+    const missing = !spawned && e.message.startsWith('no Claude Code ');
+    if (!missing) logError('canary', e);
+    // Before the run starts nothing has been spent, so nothing is booked.
+    verdict = { status: 'inconclusive', ...(spawned ? {} : { usd: 0 }), seconds: 0, problems: [missing ? e.message : `the canary failed: ${e.message}`] };
   }
   // Windows refuses the state file's rename while a reader holds it (seen in this file's tests: EPERM past writeText's own
   // retries). This process has no hook's deadline, and a verdict lost here would be reported only as a run that never did.
