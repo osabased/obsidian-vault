@@ -20,7 +20,7 @@ Read first:
 
 ## What belongs here
 
-- **Rules** are one-line Do/Not lines the hooks deliver at the moment they matter, and are opt-in: while `rules` isn't `true` in the config, none is delivered or proposed, and what a session learns goes on pages. The user turns them on with `/vault rules on`. The start note's rule line says what a rule is for and what it stands on; your own reading or generalization goes on a page. A rule says only what the project's own agent instructions don't already say.
+- **Rules** are one-line Do/Not lines the hooks deliver at the moment they matter, and are opt-in: while `rules` isn't `true` in the config, none is delivered or proposed, and what a session learns goes on pages. The user turns them on with `/vault rules on`. A rule is only for a silent or costly mistake an agent would make at a set moment unless told. It stands on the user's words (basis `stated` or `pick`), a failure or a dated source; your own reading or generalization goes on a page. A rule says only what the project's own agent instructions don't already say.
 - **Pages** are knowledge, and most of what a session learns: concepts, APIs, comparisons, what sources say (on the source's page), and the background a rule's one line leaves out. A session ends its final reply with one line naming the vault pages it wrote or changed.
 - **Procedures** an agent runs on a trigger belong in skills; the steps for building something in a domain go on a guide page. **Project facts**, such as how one project is built, belong in that project's CLAUDE.md, docs or auto memory.
 
@@ -48,4 +48,4 @@ The vault's tools list their fields in their schemas. The start hook tells each 
 ## Never
 
 - Change the user's words: the quotes under `## Evidence` and `## You said`, and a page with `author: user` outside its `## Agent notes`. Add a line instead.
-- Keep writes inside the vault. The one exception is `node tools/compile.mjs`, which the user runs; it writes only a project's `AGENTS.md`, inside its marked section.
+- Write outside the vault. The one exception is `node tools/compile.mjs`, which the user runs; it writes only a project's `AGENTS.md`, inside its marked section.
