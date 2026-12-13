@@ -132,8 +132,9 @@ export function prepareScratch(entry) {
 }
 
 // Called as a turn ends. An unattended session (a script's, or this canary's own) never asks, as it may run on any model.
+// Off unless the config sets canary.on: a run spends the account of whoever installed the plugin.
 export async function observe(event, agent) {
-  if (event.unattended || !agent.sessionFacts || !agent.launchCanary) return;
+  if (event.unattended || configView().merged.canary?.on !== true || !agent.sessionFacts || !agent.launchCanary) return;
   if (event.session) heard(event.session);
   const facts = agent.sessionFacts(event.transcript) ?? {};
   const model = facts.model ?? (typeof event.model === 'string' && event.model ? event.model : null);

@@ -52,7 +52,7 @@ function setUp(t, { scenario = {} } = {}) {
   const passing = { version: '9.1.0', start: `Vault: ${v.root.replaceAll('\\', '/')} is the knowledge base.`, prompt: 'Vault pages on this request.\n- glim/zorp (concept page)', answer: 'glim/zorp (concept page)' };
   set({ ...passing, ...scenario });
   const config = JSON.parse(fs.readFileSync(v.at('vault.config.json'), 'utf8'));
-  fs.writeFileSync(v.at('vault.config.json'), JSON.stringify({ ...config, canary: { command: [process.execPath, files.fake, files.scenario, files.log] } }));
+  fs.writeFileSync(v.at('vault.config.json'), JSON.stringify({ ...config, canary: { on: true, command: [process.execPath, files.fake, files.scenario, files.log] } }));
   const state = () => {
     try { return JSON.parse(v.read('.state/canary.json')).runs; } catch { return []; }
   };
@@ -133,8 +133,14 @@ test('the version and model come from the transcript, and a session start says o
   assert.equal((await c.settled()).at(-1).model, 'claude-test-1');
 });
 
-test('no run starts for an unattended session, a scratch project, or while another run is going', async t => {
+test('no run starts where the config doesn\'t turn the canary on, for an unattended session, a scratch project, or while another run is going', async t => {
   const c = setUp(t, { scenario: { delayMs: 1500 } });
+  const on = c.v.read('vault.config.json');
+  const cfg = JSON.parse(on);
+  c.v.write('vault.config.json', JSON.stringify({ ...cfg, canary: { ...cfg.canary, on: false } }));
+  c.stop('9.3.0', 'claude-test-1');
+  assert.equal(c.state().length, 0, 'a run spends the account of whoever installed the plugin, so it waits for canary.on');
+  c.v.write('vault.config.json', on);
   c.stop('9.1.0', 'claude-test-1', { env: { CLAUDE_CODE_SESSION_ATTENDED: '0' } });
   const scratch = (await c.v.import('lib/canary.mjs')).scratchDir();
   fs.mkdirSync(scratch, { recursive: true });

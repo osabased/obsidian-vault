@@ -47,7 +47,7 @@ The design docs these came from were removed on 2026-12-13. Read them in git at 
 - **Built design docs are replaced by this file** (2026-12-13). Docs describing built code went stale and taxed every tool change. `docs/` keeps `status.md`, this file, and design docs only while they are live or waiting.
 - **The index watcher stays as it is** (2026-12-13), with no further work on it.
 - **Measure on real work** (2026-12-13). Since 2026-12-09, 61 of 63 usage rows came from vault-folder sessions, and every lift number is from the bench vault. A scan of real project transcripts sorts each user correction: one the vault held but didn't deliver is a test case, one it didn't hold a page offer. It stays a recipe in `.claude/evals/real-misses/`, untracked, since it holds transcript excerpts.
-- **A canary** (2026-12-13): one background `claude -p` run when the Claude Code version or the main model changes, at most $1 a month; a failure shows at the next session start. See `reference/delivery.md`.
+- **A canary** (2026-12-13): one background `claude -p` run per new Claude Code version or main model, at most $1 a month, opt-in (`canary.on`) as it bills the installer; a failure shows at the next session start.
 - **Not doing:** session-end capture (it wrote agent briefs, not the user's words, `03ce4d9`); confidence scores that decay; word segmentation for languages written without spaces; auto-ingest of a new source; web search on the vault's own.
 
 ## Bench
