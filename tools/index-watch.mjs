@@ -6,10 +6,15 @@
 // build outlasts session start's share of its hook, and a start that stopped one leaves it to here for up to an hour.
 // The build runs on a worker thread: on the watcher's own it would stop the heartbeat for as long as it ran, and a hook
 // that finds no heartbeat stats every note itself.
+// The watcher itself runs on a worker thread too. A commit that changes tools/ makes a new copy in .live/, whose hooks
+// run at once while this process keeps the code it started with, so the main thread swaps the watcher for the current
+// copy's: its index, if its code stamps it differently, and the generated files, which a replaced copy leaves alone.
 import { parseArgs } from 'node:util';
-import { Worker, isMainThread } from 'node:worker_threads';
+import { Worker, isMainThread, workerData } from 'node:worker_threads';
 import { logError, skipIfLocked, toolsPath, vaultPath } from './lib/vault.mjs';
 import { superseded } from './lib/current.mjs';
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
 import { watchIndex, buildIndex, stopIndex } from './lib/index.mjs';
 import { build } from './lib/build.mjs';
 import { loadNotes, readDerived } from './lib/rules.mjs';
@@ -36,7 +41,7 @@ let again = false;
 function buildInWorker() {
   if (building) { again = true; return; }
   building = true;
-  const worker = new Worker(new URL(import.meta.url));
+  const worker = new Worker(new URL(import.meta.url), { workerData: { role: 'build' } });
   worker.on('error', e => logError('background build', e));
   worker.on('exit', () => {
     building = false;
@@ -48,10 +53,41 @@ const later = () => {
   timer = setTimeout(buildInWorker, QUIET_MS);
 };
 
-if (!isMainThread) buildIfChanged();
+const BEAT_MS = 5000;
+// Runs the watcher of the copy of tools/ at dir on a worker, and each beat swaps it for the current copy's once a commit
+// has replaced dir. The process ends with the watcher it runs.
+function supervise(dir, argv) {
+  let worker = null;
+  const start = from => {
+    dir = from;
+    worker = new Worker(pathToFileURL(path.join(dir, 'index-watch.mjs')), { argv, workerData: { role: 'watch' } });
+    const mine = worker;
+    worker.on('error', e => logError('index watcher', e));
+    worker.on('exit', code => { if (worker === mine) process.exit(code); });
+  };
+  start(dir);
+  // The old watcher ends before the new one starts, so the two never beat the same row.
+  let swapping = false;
+  setInterval(async () => {
+    const current = !swapping && superseded(dir, vaultPath());
+    if (!current) return;
+    swapping = true;
+    const old = worker;
+    worker = null;
+    await old.terminate();
+    start(current);
+    swapping = false;
+  }, BEAT_MS);
+}
+
+const role = isMainThread ? 'main' : workerData?.role ?? 'build';
+if (role === 'build') buildIfChanged();
 else {
   const { values } = parseArgs({ options: { parent: { type: 'string' }, build: { type: 'boolean' }, stop: { type: 'boolean' } } });
-  const run = values.stop ? async () => stopIndex() : values.build ? buildIndex : () => watchIndex({ parent: values.parent ? Number(values.parent) : null, onChange: later });
+  const watch = role === 'watch'
+    ? () => watchIndex({ parent: values.parent ? Number(values.parent) : null, onChange: later })
+    : async () => supervise(toolsPath(), process.argv.slice(2));
+  const run = values.stop ? async () => stopIndex() : values.build ? buildIndex : watch;
   run().catch(e => {
     logError('index watcher', e);
     process.exit(1);

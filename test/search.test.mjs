@@ -625,46 +625,28 @@ test('with no watcher, a search indexes a source saved under raw/refs/ since the
   assert.match(v.run('search.mjs', ['vexilloid', '--raw'], ON).stdout, /kit\/b\.md/);
 });
 
-test('a watcher whose copy of tools/ a commit replaced indexes but leaves the generated files to the current copy', async t => {
+test("a watcher whose copy of tools/ a commit replaced hands over to the current copy's, which builds its index and the generated files", async t => {
   const v = makeVault(t);
   v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
+  const now = v.makeLive({ tree: 'b'.repeat(40) });
+  // A copy whose code stamps the index differently, made current only once the old copy's watcher has built its own.
+  fs.appendFileSync(v.at('.live', now, 'lib', 'tldr.mjs'), '\n// changed\n');
   const old = v.makeLive({ tree: 'a'.repeat(40) });
-  v.makeLive({ tree: 'b'.repeat(40) });
-  const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 60e3 });
-  const listed = () => fs.existsSync(v.at('index.md')) && v.read('index.md').includes('zqwarp');
-  try {
-    for (const end = Date.now() + 30e3; !fs.existsSync(v.at('.state', 'index')) && Date.now() < end;) await new Promise(r => setTimeout(r, 200));
-    v.write('wiki/glim/code/zqwarp.md', page({ kind: 'concept', summary: "'The zqwarp flag.'" }));
-    await new Promise(r => setTimeout(r, 8000));
-    assert.ok(!listed(), 'the old copy built the generated files');
-  } finally {
-    v.run('index-watch.mjs', ['--stop'], ON);
-    await watching;
-  }
-});
-
-test("a watcher whose copy of tools/ a commit replaced hands the index to the current copy's watcher, which builds its own", async t => {
-  const v = makeVault(t);
-  v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
-  const old = v.makeLive({ tree: 'a'.repeat(40) });
-  const ready = () => {
-    const dir = v.at('.state', 'index');
-    return (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(f => /^index-.+\.db$/.test(f)).flatMap(f => {
-      const db = new DatabaseSync(path.join(dir, f), { readOnly: true });
-      try { return [db.prepare("select v from meta where k = 'ready'").get()?.v].filter(Boolean); } catch { return []; } finally { db.close(); }
-    });
-  };
-  const until = async (ok, what, ms) => {
-    for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
+  const ready = () => indexFiles(v).filter(f => {
+    const db = new DatabaseSync(v.at('.state', 'index', f), { readOnly: true });
+    try { return Boolean(db.prepare("select v from meta where k = 'ready'").get()?.v); } catch { return false; } finally { db.close(); }
+  }).length;
+  const until = async (ok, what) => {
+    for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
     assert.fail(`timed out waiting for ${what}`);
   };
-  const now = v.makeLive({ tree: 'b'.repeat(40) });
-  fs.appendFileSync(v.at('.live', now, 'lib', 'tldr.mjs'), '\n// changed\n');
   const watching = v.runAsync(`../.live/${old}/index-watch.mjs`, [], { ...ON, timeout: 90e3 });
   try {
-    await until(() => ready().length === 1, "the old copy's index", 30e3);
-    // A beat after its build finds its copy replaced, and the new copy's watcher builds its own index.
-    await until(() => ready().length === 2, "the current copy's index", 40e3);
+    await until(() => fs.existsSync(v.at('.state', 'index')) && ready() === 1, "the old copy's index");
+    fs.writeFileSync(v.at('.live', 'current'), now);
+    await until(() => ready() === 2, "the current copy's index");
+    v.write('wiki/glim/code/zqwarp.md', page({ kind: 'concept', summary: "'The zqwarp flag.'" }));
+    await until(() => fs.existsSync(v.at('index.md')) && v.read('index.md').includes('zqwarp'), 'the generated files');
   } finally {
     v.run(`../.live/${now}/index-watch.mjs`, ['--stop'], ON);
     v.run(`../.live/${old}/index-watch.mjs`, ['--stop'], ON);

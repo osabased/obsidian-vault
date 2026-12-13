@@ -640,7 +640,9 @@ export async function watchIndex({ parent = null, onChange = () => {} } = {}) {
   };
 
   const started = Date.now();
-  while (isLive(watcherOf(db))) {
+  // A live row of this process's own is the watcher its main thread just replaced with this one (see index-watch.mjs).
+  const other = w => isLive(w) && w.pid !== process.pid;
+  while (other(watcherOf(db))) {
     if (parentGone() || !fs.existsSync(root)) process.exit(0);
     await new Promise(r => setTimeout(r, BEAT_MS));
     if (watcherOf(db)?.stopped >= started) process.exit(0);
