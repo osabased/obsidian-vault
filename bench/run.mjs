@@ -82,7 +82,7 @@ function loadSet(file) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   const suffix = raw.meta?.suffix ?? SUFFIX;
   if (typeof suffix !== 'string' || !suffix.trim()) die(`${file}: meta.suffix is the line added to every prompt, a string`);
-  return { name: raw.meta?.name ?? path.basename(file, '.json'), file, suffix, bare: raw.meta?.bare === true, tasks: Array.isArray(raw) ? raw : raw.tasks };
+  return { name: raw.meta?.name ?? path.basename(file, '.json'), file, suffix, bare: raw.meta?.bare === true, callBudget: Number(raw.meta?.callBudget) > 0 ? Number(raw.meta.callBudget) : 0, tasks: Array.isArray(raw) ? raw : raw.tasks };
 }
 let spent = 0;
 
@@ -172,7 +172,8 @@ function answerJobs(set, dir, arm, { vault, sources, env = {} } = {}) {
     raw: () => [...isolate(), '--add-dir', sources, '--append-system-prompt', sourcesNote(sources), '--allowedTools', 'Read', 'Grep', 'Glob'],
     // A bare set's answers come from the model alone: with tools and the user's connectors it greps the home folder for
     // the page a question is about, and a recheck of what the model knows then reads the answer from the vault.
-    off: () => [...isolate(), ...(set.bare ? BARE : [])],
+    // meta.callBudget caps one call's cost (claude's --max-budget-usd), since the run's own budget is checked only between calls.
+    off: () => [...isolate(), ...(set.bare ? [...BARE, ...(set.callBudget ? ['--max-budget-usd', String(set.callBudget)] : [])] : [])],
   };
   if (!Object.hasOwn(armArgs, arm)) die(`no arm ${arm}; the arms are ${ARMS.join(', ')}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -351,7 +352,7 @@ function gradeJobs(dir, set) {
   const blind = readJson(path.join(dir, 'blind.json'), null);
   if (!blind) die(`no blind.json; run node tools/bench.mjs blind ${set.name} first`);
   const rules = fs.readFileSync(path.join(HERE, 'grading.md'), 'utf8');
-  const args = [...isolate(), '--tools', '', '--strict-mcp-config', '--no-session-persistence'];
+  const args = [...isolate(), ...BARE, ...(set.callBudget ? ['--max-budget-usd', String(set.callBudget)] : [])];
   const jobs = [];
   for (let g = 1; g <= graderCount; g++) {
     const file = path.join(dir, `grade_g${g}.jsonl`);

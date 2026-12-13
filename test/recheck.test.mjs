@@ -30,7 +30,7 @@ if (prompt.includes('Answer key, in order:')) {
   const body = prompt.split('\\n\\n')[0];
   text = body.split('\\n').map(l => l.replace(/^(\\d+)\\. .*of (\\S+)\\?$/, (_, n, k) => n + '. ' + (k.includes('known') ? 'GOOD' : 'plain'))).join('\\n');
 }
-fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ model, bare: args.includes('--tools') }) + '\\n');
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ model, bare: args.includes('--tools'), capped: args.includes('--max-budget-usd') }) + '\\n');
 console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } }));
 console.log(JSON.stringify({ type: 'result', subtype: 'success', result: text, total_cost_usd: 0.01, duration_ms: 2000, usage: { input_tokens: 100 } }));
 `;
@@ -68,6 +68,7 @@ test('a run marks as known the pages whose probes the model answers right on bot
   assert.equal(result.graded, 3);
   assert.deepEqual([...new Set(calls())].sort(), [MODEL, 'sonnet'], 'the answers come from the model, the writer and grader from the cheaper one');
 
+  assert.equal(rows().every(c => c.capped), true, 'every call is capped, since the budget is checked only between calls');
   assert.equal(rows().every(c => c.bare), true, 'no call has tools or connectors, or the model could read the pages it is asked about');
   const before = calls().length;
   const again = recheck('run', '--vault', v.root, '--out', out, '--sample', '4', '--batch', '2', '--budget', '1');

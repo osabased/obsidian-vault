@@ -94,6 +94,8 @@ For each page below write up to ${MAX_PROBES} questions that the page answers.
 - The key is the answer in one short line, with the exact value or name.
 - A page with fewer than ${MIN_PROBES} such claims gets fewer questions, or none: reply with an empty list for it.
 Reply with one JSON object and nothing else, no code fence: {"<page key>": [{"q": "...", "a": "..."}]}`;
+// One call over this fails: an answer that loops on invented tool calls once cost $1.25 on its own.
+const CALL_CAP = 0.25;
 const ANSWER_SUFFIX = 'You have no tools and no files, and nothing else will be shown to you: answer from what you already know, never write a tool call. Answer each numbered question in one or two sentences, with exact values and names where you know them. If you do not know, say so. Give only the answers, numbered the same way.';
 
 const batches = (pages, size) => Array.from({ length: Math.ceil(pages.length / size) }, (_, i) => pages.slice(i * size, (i + 1) * size));
@@ -128,7 +130,7 @@ function run(opt) {
 
   const writerSet = path.join(outDir, 'writer-set.json');
   writeJson(writerSet, {
-    meta: { name: `${name}-writer`, suffix: 'Reply with the JSON object only.', bare: true },
+    meta: { name: `${name}-writer`, suffix: 'Reply with the JSON object only.', bare: true, callBudget: CALL_CAP },
     tasks: groups.map((g, i) => ({ id: `W${i + 1}`, points: 1, answer_key: ['-'], prompt: `${WRITER_RULES}\n\n${g.map(p => `=== PAGE ${p.key} ===\nSummary: ${p.summary}\n\n${p.text}`).join('\n\n')}` })),
   });
   stage('writer', ['answer', writerSet, '--arms', 'off', '--runs', '1', '--model', opt.writer ?? 'sonnet']);
@@ -149,7 +151,7 @@ function run(opt) {
     return { id: `B${i + 1}`, points: items.length, items: items.map(x => x.key), prompt: items.map((x, n) => `${n + 1}. ${x.q}`).join('\n'), answer_key: items.map(x => x.a) };
   });
   const setFile = path.join(outDir, 'set.json');
-  writeJson(setFile, { meta: { name, suffix: ANSWER_SUFFIX, bare: true }, tasks: tasks.map(({ items, ...t }) => t) });
+  writeJson(setFile, { meta: { name, suffix: ANSWER_SUFFIX, bare: true, callBudget: CALL_CAP }, tasks: tasks.map(({ items, ...t }) => t) });
   writeJson(path.join(outDir, 'map.json'), Object.fromEntries(tasks.map(t => [t.id, t.items])));
   fs.mkdirSync(runs(name), { recursive: true });
   stage('answer', ['answer', setFile, '--arms', 'off', '--runs', '2', '--model', model]);
