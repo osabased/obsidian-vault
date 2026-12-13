@@ -17,18 +17,35 @@ let timeoutSeconds, maxBytes, timeout;
 // A failed check: its reason is recorded, and nothing is written under raw/.
 class Failed extends Error {}
 
-// A body in another charset names it in its Content-Type or, failing that, in a meta tag near its top, which only ASCII
-// spells, so the head is read as Latin-1 to find it. A UTF-8 byte order mark wins over both. Line ends come out as
-// parse() reads a saved file's body, with no \r left before a \n, so the sha256 of the text is the one lint checks.
+// A body that is valid UTF-8 is read as UTF-8 whatever its label says: Latin-1 text is valid UTF-8 only where it
+// reads as mojibake such as Ã©, and a server may label UTF-8 as Latin-1. Any other body is read in the charset its
+// Content-Type names or, for HTML, a <meta> tag near its top names, which only ASCII spells, so the head is read as
+// Latin-1 to find it. Line ends come out as parse() reads a saved file's body, with no \r left before a \n, so the
+// sha256 of the text is the one lint checks.
 function asText(bytes, type = null) {
-  const label = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8'
-    : /;\s*charset\s*=\s*["']?([^"';\s]+)/i.exec(type ?? '')?.[1]
-      ?? /<meta\b[^>]*\bcharset\s*=\s*["']?([^"'\s/>;]+)/i.exec(Buffer.from(bytes.subarray(0, 4096)).toString('latin1'))?.[1]
-      ?? 'utf-8';
-  let decoder, text;
-  try { decoder = new TextDecoder(label, { fatal: true }); } catch { throw new Failed(`body's charset ${label} isn't one refresh reads`); }
-  try { text = decoder.decode(bytes); } catch { throw new Failed(decoder.encoding === 'utf-8' ? "body isn't UTF-8 text" : `body isn't ${decoder.encoding} text`); }
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    const head = Buffer.from(bytes.subarray(0, 4096)).toString('latin1');
+    const label = charsetIn(type) ?? (opensWithTag(head) ? metaCharset(head) : null) ?? 'utf-8';
+    let decoder;
+    try { decoder = new TextDecoder(label, { fatal: true }); } catch { throw new Failed(`body's charset ${label} isn't one refresh reads`); }
+    try { text = decoder.decode(bytes); } catch { throw new Failed(`body isn't ${decoder.encoding === 'utf-8' ? 'UTF-8' : decoder.encoding} text`); }
+  }
   return text.replace(/\r+\n/g, '\n');
+}
+const charsetIn = type => /;\s*charset\s*=\s*["']?([^"';\s]+)/i.exec(type ?? '')?.[1];
+const opensWithTag = text => /^\s*</.test(text);
+// A <meta charset> attribute, or a <meta http-equiv="Content-Type"> tag's content; not the word charset in another
+// attribute, such as a description that says charset=utf8mb4.
+function metaCharset(head) {
+  for (const [tag] of head.matchAll(/<meta\b[^>]*>/gi)) {
+    const attrs = Object.fromEntries([...tag.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)].map(m => [m[1].toLowerCase(), m[2] ?? m[3] ?? m[4]]));
+    const label = attrs.charset ?? (/^content-type$/i.test(attrs['http-equiv'] ?? '') ? charsetIn(attrs.content) : null);
+    if (label) return label;
+  }
+  return null;
 }
 
 async function readCapped(body) {
@@ -94,9 +111,9 @@ const cloneDir = repo => {
 // A web page served again with new cache-busting query strings, Cloudflare ray IDs or hashed bundle names reads the
 // same, and a copy of it would mark every note citing it unverified for nothing. Only HTML is read this way: stripping
 // tags from Markdown or plain text would hide a real change such as Vec<String> to Vec<u8>. A page is HTML when it
-// opens as one or the server says so, since some open with a bare <link> and no doctype. A saved copy of a page served
-// as HTML is taken for HTML too: it is what an earlier fetch of the same URL got.
-const readAsHtml = (saved, got) => got.typedHtml || (isHtml(saved) && isHtml(got.text));
+// opens as one, or the server says so and it opens with a tag, since some open with a bare <link> and no doctype. A
+// saved copy of a page served as HTML is taken for HTML too: it is what an earlier fetch of the same URL got.
+const readAsHtml = (saved, got) => (got.typedHtml && opensWithTag(got.text)) || (isHtml(saved) && isHtml(got.text));
 // A docs page restamped with the time it was built reads the same too.
 const maskTimes = text => text.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?\b/g, '<time>');
 const noScripts = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ');
@@ -188,42 +205,80 @@ function onlySiteWideChanges(pages) {
   };
 }
 
-// Where the runs of a diff sit on one side of it, as [start, end) spans of that side's blocks, mine being the op that
-// takes a block from it. A run with none of that side's blocks is an empty span at the point it sits.
-function spansIn(ops, mine) {
-  const spans = [];
-  let at = 0, span = null;
+// Some pages differ from themselves between two fetches seconds apart: a request id in a hidden div, a list of other
+// talks drawn at random. Such a page is fetched again, and a block of the change counts as noise only where a later
+// fetch disagrees with the first, or between two such places at most GAP blocks apart, since a shuffled list repeats
+// blocks such as "by" that line up between fetches by chance. A talk can also land in the same slot of two draws, at
+// the list's edge where no gap closes over it, so what the second fetch leaves is checked against a third. Five saved
+// copies of a gdcvault.com page against eight live fetches on 2026-12-13 read changed in 16 of 40 cases with two
+// fetches and 1 of 40 with three.
+const GAP = 1;
+
+// Where a later fetch's blocks disagree with the first's, on a line where block i sits at 2i+1 and the point before it
+// at 2i; null when the later one shares too few blocks with the first to be a reading of the same page.
+function disagreements(first, later) {
+  const ops = lineOps(first, later, MAX_EDITS);
+  if (!ops) return null;
+  const marks = [];
+  let at = 0, shared = 0;
   for (const [op] of ops) {
     if (op === ' ') {
-      if (span) spans.push(span);
-      span = null;
+      shared++;
+      at++;
+    } else marks.push(op === '-' ? 2 * at++ + 1 : 2 * at);
+  }
+  return shared * 2 > first.length ? marks : null;
+}
+
+// A run that removes more blocks than it adds counts as noise only inside such a span, so a paragraph cut next to a
+// request id still counts.
+function onlyNoise(before, first, marks) {
+  const ops = lineOps(before, first, MAX_EDITS);
+  if (!ops) return false;
+  const noisy = p => marks.some(a => a <= p && marks.some(b => b >= p && b - a <= 2 * (GAP + 1)));
+  let at = 0, run = null;
+  const isNoise = () => !run || (run.added.every(i => noisy(2 * i + 1))
+    && (run.removed <= run.added.length || (noisy(2 * run.from - 1) && noisy(2 * at))));
+  for (const [op] of ops) {
+    if (op === ' ') {
+      if (!isNoise()) return false;
+      run = null;
       at++;
       continue;
     }
-    span ??= [at, at];
-    if (op === mine) span[1] = ++at;
+    run ??= { from: at, added: [], removed: 0 };
+    if (op === '+') run.added.push(at++);
+    else run.removed++;
   }
-  if (span) spans.push(span);
-  return spans;
+  return isNoise();
 }
 
-// Some pages differ from themselves between two fetches seconds apart: a request id in a hidden div, a list of other
-// talks drawn at random. A change counts only apart from what a second fetch disagrees with the first on. The blocks
-// such a list repeats, such as "by", line up by chance between the two fetches, so a change within SLACK blocks of
-// a span they disagree on is taken for theirs too: on gdcvault.com one landed a block away. A real edit that close
-// to such text goes unseen.
-const SLACK = 1;
-function onlyRefetchNoise(saved, first, second) {
-  const [before, a, b] = [saved, first, second].map(pageBlocks);
-  const changes = lineOps(before, a, MAX_EDITS), noise = lineOps(a, b, MAX_EDITS);
-  if (!changes || !noise) return false;
-  const noisy = spansIn(noise, '-');
-  return spansIn(changes, '+').every(([s, e]) => noisy.some(([ns, ne]) => s <= ne + SLACK && ns <= e + SLACK));
+// A sign-in or challenge page served in place of the page would replace the source with itself.
+const walled = (had, has) => had >= 200 && has * 4 < had;
+
+// A page fetched again waits for its host's last one, so a run doesn't send a site a burst of them.
+const lastOnHost = new Map();
+function inTurn(url, f) {
+  const host = URL.parse(url)?.host ?? '';
+  const turn = (lastOnHost.get(host) ?? Promise.resolve()).then(f);
+  lastOnHost.set(host, turn.catch(() => {}));
+  return turn;
 }
 
+// A later fetch that fails, answers 304 or isn't a reading of the same page leaves the change standing.
 async function readsSameAgain(url, saved, first) {
-  const again = await fetchText(url, {}).catch(e => (e instanceof Failed ? null : Promise.reject(e)));
-  return !!again && onlyRefetchNoise(saved, first, again.text);
+  const [before, a] = [saved, first].map(pageBlocks);
+  const marks = [];
+  for (let fetches = 2; fetches <= 3; fetches++) {
+    const again = await inTurn(url, () => fetchText(url, {})).catch(e => (e instanceof Failed ? null : Promise.reject(e)));
+    if (again?.text === undefined || walled(wordCount(first, true), wordCount(again.text, true))) return false;
+    const seen = disagreements(a, pageBlocks(again.text));
+    if (!seen) return false;
+    marks.push(...seen);
+    if (!marks.length) return false;
+    if (onlyNoise(before, a, marks)) return true;
+  }
+  return false;
 }
 
 const linksIn = (text, base) => new Set([...text.matchAll(/\]\(\s*<?([^)\s>]+)|(?<![(<\w])(https?:\/\/[^\s)>\]]+)/g)].flatMap(m => {
@@ -265,9 +320,8 @@ async function checkUrl(id, chain, chains, { got, sent, html }, { data, body }, 
   const compared = data.sha256 && !manifest;
   const sameText = () => (html ? sameOnSite(data.url) : !isHtml(body) && !isHtml(got.text) && maskTimes(body) === maskTimes(got.text));
   if (compared && sameText()) return { result: 'unchanged', note: ' (same text)', ...headers };
-  // A sign-in or challenge page served in place of the page would replace the source with itself.
   const [had, has] = [wordCount(body, html), wordCount(got.text, html)];
-  if (!manifest && had >= 200 && has * 4 < had) {
+  if (!manifest && walled(had, has)) {
     throw new Failed(`the page served has ${plural(has, 'word')} where the saved copy has ${had}; it may be a sign-in or challenge page, so open it in a browser`);
   }
   if (compared && html && await readsSameAgain(data.url, body, got.text)) return { result: 'unchanged', note: ' (same text)', ...headers };

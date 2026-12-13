@@ -225,16 +225,19 @@ export function gitRepo(t, files) {
 }
 
 // An HTTP server on 127.0.0.1 for refresh to fetch from. routes maps a path to { body, type, etag, lastModified, status,
-// location, hang }; a GET that sends the route's etag or lastModified back gets 304, and a route with hang never answers.
-// A body may be a function of how many times the path was hit, for a page that differs on every request, and type is its
-// Content-Type, UTF-8 text by default.
+// location, hang, delay }; a GET that sends the route's etag or lastModified back gets 304, a route with hang never
+// answers, and one with delay answers that many ms late. type is the Content-Type, UTF-8 text by default. A route may be
+// a function of how many times its path was hit, for a page that differs on every request. peak() is the most answers
+// held back by a delay at once.
 export async function serve(t, routes = {}) {
   const table = new Map(Object.entries(routes));
   const hits = new Map();
+  let waiting = 0, peak = 0;
   const server = http.createServer((req, res) => {
     const at = req.url.split('?')[0];
     hits.set(at, (hits.get(at) ?? 0) + 1);
-    const r = table.get(at);
+    const route = table.get(at);
+    const r = typeof route === 'function' ? route(hits.get(at)) : route;
     if (!r) return res.writeHead(404).end('not found');
     if (r.hang) return;
     const headers = {
@@ -242,8 +245,13 @@ export async function serve(t, routes = {}) {
     };
     const fresh = (r.etag && req.headers['if-none-match'] === r.etag) || (r.lastModified && req.headers['if-modified-since'] === r.lastModified);
     if (fresh && !r.status) return res.writeHead(304, headers).end();
-    const body = typeof r.body === 'function' ? r.body(hits.get(at)) : r.body;
-    res.writeHead(r.status ?? 200, { 'Content-Type': r.type ?? 'text/plain; charset=utf-8', ...headers }).end(body ?? '');
+    const answer = () => res.writeHead(r.status ?? 200, { 'Content-Type': r.type ?? 'text/plain; charset=utf-8', ...headers }).end(r.body ?? '');
+    if (!r.delay) return answer();
+    peak = Math.max(peak, ++waiting);
+    setTimeout(() => {
+      waiting--;
+      answer();
+    }, r.delay);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   // A route that never answers holds its socket open, and close() would wait on it.
@@ -252,7 +260,7 @@ export async function serve(t, routes = {}) {
     server.close(resolve);
   }));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { url: p => `${base}${p}`, set: (p, route) => table.set(p, route), hits: p => hits.get(p) ?? 0 };
+  return { url: p => `${base}${p}`, set: (p, route) => table.set(p, route), hits: p => hits.get(p) ?? 0, peak: () => peak };
 }
 
 // Each key's value from the objects given, later ones winning. Where two give an object for a key, their fields merge

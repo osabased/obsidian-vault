@@ -660,39 +660,98 @@ test('a page served as HTML whose markup opens with no doctype is unchanged when
   assert.deepEqual(filesUnder(v, 'raw'), before);
 });
 
-test('text that differs between two fetches, such as a hidden request id or a shuffled list, is not a change, and a change both fetches show is', async t => {
+test('text that differs between fetches, such as a hidden request id or a shuffled list, is not a change, and a change every fetch shows is, even next to it', async t => {
   const talks = ['The Art of Firewatch', 'Indie Polish', 'Never Alone', 'Tools-Based Rigging', 'The Art of Monument Valley', 'Designing CounterSpy'];
-  const page = (hit, overview) => `<!doctype html>\n<html><body><section><p>${overview}</p><p>Speaker: Morten Olsen</p></section>`
+  const page = (hit, overview, speaker) => `<!doctype html>\n<html><body><section><p>${overview}</p>${speaker ? `<p>${speaker}</p>` : ''}</section>`
     + `<section id="recommended"><h3>Recommended</h3><ul>${[0, 1, 2].map(i => `<li><a href="/t">${talks[(hit * 5 + i * 2) % talks.length]}</a> <em>by</em></li>`).join('')}</ul></section>`
     + `<div style="display:none">${1027140518732633962n + BigInt(hit) * 7919n}</div></body></html>\n`;
-  const overview = 'A trim sheet shares one texture across many meshes.';
-  const server = await serve(t, { '/trim': { body: hit => page(hit, overview) } });
+  const overview = 'A trim sheet shares one texture across many meshes.', speaker = 'Speaker: Morten Olsen';
+  const server = await serve(t, { '/trim': hit => ({ body: page(hit, overview, speaker) }) });
   const v = makeVault(t);
   const url = server.url('/trim');
-  saved(v, 'raw/refs/trim.md', { url, fetched: '2026-10-01', sha256: sha256(page(0, overview)) }, page(0, overview));
+  saved(v, 'raw/refs/trim.md', { url, fetched: '2026-10-01', sha256: sha256(page(0, overview, speaker)) }, page(0, overview, speaker));
   const before = filesUnder(v, 'raw');
   let r = await refresh(v);
   assert.ok(lines(r).includes(`unchanged ${url} (same text)`), r.stdout);
   assert.deepEqual(filesUnder(v, 'raw'), before, 'text that differs on every fetch saved a copy');
-  server.set('/trim', { body: hit => page(hit, 'A trim sheet shares one texture across a whole level.') });
-  r = await refresh(v);
-  assert.ok(lines(r).some(l => l.startsWith(`changed ${url}: `)), r.stdout);
+  // Each edit is saved, so the next is made to the copy before it.
+  for (const edit of [
+    hit => page(hit, 'A trim sheet shares one texture across a whole level.', speaker),
+    hit => page(hit, 'A trim sheet shares one texture across a whole level.', 'Speaker: Someone Else'),
+    hit => page(hit, 'A trim sheet shares one texture across a whole level.', ''),
+  ]) {
+    server.set('/trim', hit => ({ body: edit(hit) }));
+    r = await refresh(v);
+    assert.ok(lines(r).some(l => l.startsWith(`changed ${url}: `)), r.stdout);
+  }
 });
 
-test('a body in a charset its Content-Type or a meta tag names is read in that charset, and an unknown one fails with its name', async t => {
+test('an edit to the paragraphs before a per-request id is a change', async t => {
+  const para = (i, word) => `<p>Paragraph ${i} ${word} how a trim sheet maps many meshes onto one texture.</p>`;
+  const page = (hit, words) => `<!doctype html>\n<html><body><article>${words.map((w, i) => para(i, w)).join('')}</article>`
+    + `<div style="display:none">req-${1000 + hit}</div></body></html>\n`;
+  const old = Array(20).fill('explains');
+  const edits = { last: old.map((w, i) => (i === 19 ? 'skips' : w)), some: old.map((w, i) => (i >= 10 && i <= 18 ? 'no longer covers' : w)), all: old.map(() => 'no longer covers') };
+  const server = await serve(t, Object.fromEntries(Object.entries(edits).map(([name, words]) => [`/${name}`, hit => ({ body: page(hit, words), type: 'text/html' })])));
+  const v = makeVault(t);
+  for (const name of Object.keys(edits)) saved(v, `raw/refs/${name}.md`, { url: server.url(`/${name}`), fetched: '2026-10-01', sha256: sha256(page(0, old)) }, page(0, old));
+  const r = await refresh(v);
+  for (const name of Object.keys(edits)) assert.ok(lines(r).some(l => l.startsWith(`changed ${server.url(`/${name}`)}: `)), r.stdout);
+});
+
+test("a second fetch that answers empty, with a challenge page, with the old page or with 304 doesn't hide a change", async t => {
+  const article = word => `<!doctype html>\n<html><body><article>${Array.from({ length: 20 }, (_, i) => `<p>Paragraph ${i} ${word} how a trim sheet maps many meshes onto one texture.</p>`).join('')}</article></body></html>\n`;
+  const challenge = '<!doctype html>\n<html><body><p>Just a moment...</p></body></html>\n';
+  const again = { empty: { body: '' }, wall: { body: challenge }, old: { body: article('explains') }, 304: { status: 304 } };
+  const server = await serve(t, Object.fromEntries(Object.entries(again).map(([name, second]) => [`/${name}`, hit => ({ type: 'text/html', ...(hit === 1 ? { body: article('skips') } : second) })])));
+  const v = makeVault(t);
+  for (const name of Object.keys(again)) saved(v, `raw/refs/${name}.md`, { url: server.url(`/${name}`), fetched: '2026-10-01', sha256: sha256(article('explains')) }, article('explains'));
+  const r = await refresh(v);
+  for (const name of Object.keys(again)) assert.ok(lines(r).some(l => l.startsWith(`changed ${server.url(`/${name}`)}: `)), r.stdout);
+});
+
+test('the pages of one host are fetched again one at a time', async t => {
+  // Each page's own edit, since one that several pages of a site make is taken for the site's.
+  const page = (hit, name, size) => `<!doctype html>\n<html><body><p>Bake ${name} mips at ${size}.</p><div style="display:none">req-${1000 + hit}</div></body></html>\n`;
+  const names = ['a', 'b', 'c'];
+  const server = await serve(t, Object.fromEntries(names.map(name => [`/${name}`, hit => ({ body: page(hit, name, '2k'), type: 'text/html', delay: hit > 1 ? 100 : 0 })])));
+  const v = makeVault(t);
+  for (const name of names) saved(v, `raw/refs/${name}.md`, { url: server.url(`/${name}`), fetched: '2026-10-01', sha256: sha256(page(0, name, '4k')) }, page(0, name, '4k'));
+  const r = await refresh(v);
+  for (const name of names) assert.ok(lines(r).some(l => l.startsWith(`changed ${server.url(`/${name}`)}: `)), r.stdout);
+  assert.equal(server.peak(), 1);
+});
+
+test('a body served as HTML that opens with text, not a tag, is compared as text', async t => {
+  const bodies = { sig: ['fn parse() -> Vec<String>\n', 'fn parse() -> Vec<u8>\n'], map: ['Generic types\n\nUse Map<string, number> for the cache.\n', 'Generic types\n\nUse Map<string, Buffer> for the cache.\n'] };
+  const server = await serve(t, Object.fromEntries(Object.entries(bodies).map(([name, [, now]]) => [`/${name}`, { body: now, type: 'text/html; charset=utf-8' }])));
+  const v = makeVault(t);
+  for (const [name, [was]] of Object.entries(bodies)) saved(v, `raw/refs/${name}.md`, { url: server.url(`/${name}`), fetched: '2026-10-01', sha256: sha256(was) }, was);
+  const r = await refresh(v);
+  for (const name of Object.keys(bodies)) assert.ok(lines(r).some(l => l.startsWith(`changed ${server.url(`/${name}`)}: `)), r.stdout);
+});
+
+test('a body is read as UTF-8 when it is UTF-8, else in the charset its Content-Type or, for HTML, a meta tag names, and an unknown one fails with its name', async t => {
   const latin = text => Buffer.from(text, 'latin1');
   const typed = 'Caf\u00e9 games loop.\n';
-  const meta = '<!doctype html>\n<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252"></head><body><p>Iterative d\u00e9sign.</p></body></html>\n';
+  const meta = '<!doctype html>\n<html><head><meta name="description" content="Set charset=utf8mb4 in MySQL">'
+    + '<meta http-equiv="Content-Type" content="text/html; charset=windows-1252"></head><body><p>Iterative d\u00e9sign.</p></body></html>\n';
+  const quoted = '# Encodings\n\nCaf\u00e9 pages need the right tag: `<meta charset="windows-1252">`.\n';
   const server = await serve(t, {
     '/typed': { body: latin(typed), type: 'text/plain; charset=ISO-8859-1' },
     '/meta': { body: latin(meta), type: 'text/html' },
+    '/mislabeled': { body: typed, type: 'text/plain; charset=ISO-8859-1' },
+    '/quoted': { body: quoted, type: 'text/plain' },
     '/odd': { body: latin(typed), type: 'text/plain; charset=x-klingon' },
   });
+  const repo = gitRepo(t, { 'docs/enc.md': quoted });
   const v = makeVault(t);
-  const urls = { typed: server.url('/typed'), meta: server.url('/meta'), odd: server.url('/odd') };
-  for (const [name, text] of [['typed', typed], ['meta', meta], ['odd', typed]]) saved(v, `raw/refs/${name}.md`, { url: urls[name], fetched: '2026-10-01', sha256: sha256(text) }, text);
+  const texts = { typed, meta, mislabeled: typed, quoted, odd: typed };
+  for (const [name, text] of Object.entries(texts)) saved(v, `raw/refs/${name}.md`, { url: server.url(`/${name}`), fetched: '2026-10-01', sha256: sha256(text) }, text);
+  saved(v, 'raw/refs/enc.md', { repo: repo.dir, path: 'docs/enc.md', commit: repo.commit, fetched: '2026-10-01' }, quoted);
+  const now = repo.change({ 'docs/enc.md': `${quoted}More.\n` });
   const r = await refresh(v);
-  assert.ok(lines(r).includes(`unchanged ${urls.typed}`), r.stdout);
-  assert.ok(lines(r).includes(`unchanged ${urls.meta}`), r.stdout);
-  assert.ok(lines(r).includes(`failed ${urls.odd}: body's charset x-klingon isn't one refresh reads`), r.stdout);
+  for (const name of ['typed', 'meta', 'mislabeled', 'quoted']) assert.ok(lines(r).includes(`unchanged ${server.url(`/${name}`)}`), r.stdout);
+  assert.ok(lines(r).includes(`failed ${server.url('/odd')}: body's charset x-klingon isn't one refresh reads`), r.stdout);
+  assert.equal(v.read(`raw/refs/enc.${now.slice(0, 8)}.md`).split('\n---\n').slice(1).join('\n---\n'), `${quoted}More.\n`);
 });
