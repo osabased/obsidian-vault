@@ -31,6 +31,7 @@ const USAGE = `usage:
   node bench/run.mjs lifts <set> [--dir <graded run folder>] [--aa <arm>]
   node bench/run.mjs score <name> --split search|holdout|confirm --level find|answer --vault <bench vault>
       [--marker <file>] [--runs 3] [--graders 1] [--model sonnet] [--jobs 3] [--budget <usd>] [--dir <run folder>]
+      [--plugin <folder>]
 The arms: on, the full bench vault through its plugin; raw, a folder of saved sources (--sources) and no vault; off,
 neither. answer refuses when the set or its run folder is inside an arm's folder, or a file there names a task id.
 lifts prints the paired bound of on less raw, raw less off and on less off from a graded folder, spending nothing;
@@ -43,7 +44,8 @@ A call that cost nothing and used no tokens, as at an account's usage limit, sav
 and grade then exit 3.
 A set whose meta.callBudget caps one call is held under --budget: a call starts only while what was spent, plus the cap
 of each call running, plus its own cap stays within it.
-score copies this checkout's plugin into the bench vault and prints one JSON line, the evaluator line autoresearch reads.
+score copies this checkout's plugin, or --plugin's (a past commit's, from git archive), into the bench vault and prints
+one JSON line, the evaluator line autoresearch reads.
 Each answer runs in a folder holding the bench vault's domain marker; --marker names it when its domains have several.`;
 
 const die = (msg, code = 2) => { console.error(msg); process.exit(code); };
@@ -52,7 +54,7 @@ const FLAGS = {
   answer: ['vault', 'sources', 'marker', 'arms', 'runs', 'model', 'jobs', 'budget', 'dir'],
   grade: ['dir', 'graders', 'model', 'jobs', 'budget'],
   lifts: ['dir', 'aa'],
-  score: ['split', 'level', 'vault', 'marker', 'runs', 'graders', 'model', 'jobs', 'budget', 'dir'],
+  score: ['split', 'level', 'vault', 'marker', 'runs', 'graders', 'model', 'jobs', 'budget', 'dir', 'plugin'],
 };
 if (!Object.hasOwn(FLAGS, cmd ?? '') || !setArg) die(USAGE);
 let opt;
@@ -404,9 +406,9 @@ function node(script, args) {
 const lastLine = out => out.trim().split('\n').at(-1);
 
 // The bench vault takes the try's plugin whole, so a file the try deleted is gone from it too.
-function syncPlugin(vault) {
+function syncPlugin(vault, root) {
   for (const part of PLUGIN_PARTS) {
-    const from = path.join(ROOT, part);
+    const from = path.join(root, part);
     const to = path.join(vault, part);
     fs.rmSync(to, { recursive: true, force: true });
     if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true });
@@ -464,7 +466,10 @@ async function score() {
     if (holder() === pid) fs.rmSync(lock, { force: true });
   }
   process.on('exit', () => { if (holder() === String(process.pid)) fs.rmSync(lock, { force: true }); });
-  syncPlugin(vault);
+  // The runner and its graders keep this checkout's tools; only the on arm runs --plugin's.
+  const plugin = opt.plugin ? path.resolve(opt.plugin) : ROOT;
+  if (opt.plugin && !fs.existsSync(path.join(plugin, 'hooks', 'hooks.json'))) die(`--plugin ${plugin} has no hooks/hooks.json, so it holds no plugin`);
+  syncPlugin(vault, plugin);
   if (opt.level === 'find') return console.log(lastLine(node(path.join(vault, 'tools', 'bench.mjs'), ['score', set.file, '--level', 'find'])));
   const cache = cacheOf(setArg, opt.split, set);
   const runs = path.join(privateDir(), 'runs', setArg);

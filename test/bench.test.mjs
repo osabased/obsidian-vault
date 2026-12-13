@@ -887,3 +887,20 @@ test("score lets go of its lock when it fails, and calls a run invalid when a se
   assert.equal(line.valid, false);
   assert.match(line.reason, /came back during the on arm, so VAULT_WORKING_TOOLS didn't reach/);
 });
+
+test('score --plugin puts that folder\'s plugin in the bench vault in place of this checkout\'s', t => {
+  const { v, bench, env } = climbRig(t);
+  const find = (...more) => spawnSync(process.execPath, [v.at('bench', 'run.mjs'), 'score', 's', '--split', 'holdout', '--level', 'find', '--vault', bench.root, ...more], { env, encoding: 'utf8' });
+  const old = tempDir(t, 'vault-old-plugin-');
+  fs.mkdirSync(path.join(old, 'hooks'));
+  fs.writeFileSync(path.join(old, 'hooks', 'hooks.json'), '{}');
+  fs.mkdirSync(path.join(old, 'tools'));
+  fs.writeFileSync(path.join(old, 'tools', 'bench.mjs'), 'console.log(JSON.stringify({ from: "old" }));\n');
+  const r = find('--plugin', old);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout.trim().split('\n').at(-1)), { from: 'old' });
+  assert.equal(bench.exists('agents'), false, 'a part the plugin lacks is gone from the bench vault');
+  const none = find('--plugin', tempDir(t, 'vault-no-plugin-'));
+  assert.equal(none.status, 2);
+  assert.match(none.stderr, /has no hooks\/hooks\.json, so it holds no plugin/);
+});
