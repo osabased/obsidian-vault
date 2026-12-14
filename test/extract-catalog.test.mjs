@@ -342,6 +342,17 @@ test('the Roblox extractor keeps a binary attribute whole and as its float32s', 
   assert.match(search.stdout, /"Size_Curve":"\(binary, 12 bytes\) float32s 0\/1\/0\.5"/);
 });
 
+// A sequence's text leaves out each keypoint's envelope, so one differing from its default only there must still be kept.
+test('the Roblox extractor keeps a sequence that differs from its default only in its envelope', { skip: lune.status !== 0 && 'Lune is not on PATH' }, t => {
+  const v = makeVault(t, { config: { extractors: ['roblox'] } });
+  const rel = 'raw/refs/SquashBy@tester.rbxm';
+  v.write(rel, '<roblox version="4"><Item class="ParticleEmitter" referent="RBX0"><Properties><string name="Name">Spark</string><NumberSequence name="Squash">0 0 1 1 0 1 </NumberSequence><NumberSequence name="Size">0 1 2 1 1 2 </NumberSequence><NumberSequence name="Transparency">0 0 0 1 0 0 </NumberSequence></Properties></Item></roblox>');
+  const r = v.run('extract.mjs', [rel]);
+  assert.equal(r.code, 0, r.stderr);
+  const { props } = catalogRows(v)[0];
+  assert.deepEqual([props.Squash, props.Size, props.Transparency], [[[0, 0, 1], [1, 0, 1]], [[0, 1, 2], [1, 1, 2]], undefined]);
+});
+
 test("a place's effect is placed from its own template in storage, or from its showcase in Workspace, not from the place's first part", { skip: lune.status !== 0 && 'Lune is not on PATH' }, t => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-rbxl-'));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
