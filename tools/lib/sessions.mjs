@@ -376,9 +376,9 @@ const lastLint = () => readJsonSafe(vaultPath('.state', 'lint.json')) ?? {};
 const fileSize = file => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 
 // /lint's status step records how far errors.log went, so session start repeats the errors after that until the user
-// runs /lint again, and a session nobody reads can't use them up. The day's upkeep claim stays, so upkeep starts once a day.
+// runs /lint again, and a session nobody reads can't use them up. The day's upkeep and radar claims stay, so each starts once a day.
 export const lintRan = () => withLock(statePath('lint.lock'), () => writeJson(vaultPath('.state', 'lint.json'), {
-  at: new Date().toISOString(), errors: fileSize(errorsLog()), ...(lastLint().nudged ? { nudged: lastLint().nudged } : {}),
+  at: new Date().toISOString(), errors: fileSize(errorsLog()), ...Object.fromEntries(['nudged', 'radar'].filter(k => lastLint()[k]).map(k => [k, lastLint()[k]])),
 }));
 
 // /lint marks its end too, so the notes it changed itself don't count toward the next reminder.
@@ -388,16 +388,19 @@ export const lintDone = () => withLock(statePath('lint.lock'), () => writeJson(v
 // line stays until the user runs /lint.
 export const upkeepDone = () => withLock(statePath('lint.lock'), () => writeJson(vaultPath('.state', 'lint.json'), { ...lastLint(), upkeep: new Date().toISOString() }));
 
-// The first overdue session of the day starts upkeep; the rest hear the plain reminder. Claimed under a lock, since two
+// The first overdue session of the day starts upkeep, and the first with a series to watch starts the radar, which a day's
+// upkeep runs too, so it counts as that day's radar; the rest hear the plain reminder. Claimed under a lock, since two
 // sessions may start at once.
-export const upkeepClaimed = () => lastLint().nudged === today();
+const CLAIMS = { upkeep: ['nudged'], radar: ['radar', 'nudged'] };
+const claimedIn = (last, kind) => CLAIMS[kind].some(k => last[k] === today());
+export const upkeepClaimed = (kind = 'upkeep') => claimedIn(lastLint(), kind);
 
-export function claimUpkeep() {
-  if (lastLint().nudged === today()) return false;
+export function claimUpkeep(kind = 'upkeep') {
+  if (upkeepClaimed(kind)) return false;
   return withLock(statePath('lint.lock'), () => {
     const last = lastLint();
-    if (last.nudged === today()) return false;
-    writeJson(vaultPath('.state', 'lint.json'), { ...last, nudged: today() });
+    if (claimedIn(last, kind)) return false;
+    writeJson(vaultPath('.state', 'lint.json'), { ...last, [CLAIMS[kind][0]]: today() });
     return true;
   });
 }
