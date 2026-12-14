@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,9 +8,10 @@ import { fileURLToPath } from 'node:url';
 // its scripts, and returns its effects, UI objects, animations, meshes and scripts as catalog rows.
 export const kinds = ['catalog'];
 export const extensions = ['.rbxm', '.rbxl'];
-export const version = '3';
-
 const here = path.dirname(fileURLToPath(import.meta.url));
+// roblox.luau does the reading, so the version follows its text (line endings aside): a change there makes lint flag the
+// derived files it wrote as stale, with no version to remember to bump.
+export const version = `4-${crypto.createHash('sha256').update(fs.readFileSync(path.join(here, 'roblox.luau'), 'utf8').replace(/\r\n/g, '\n')).digest('hex').slice(0, 8)}`;
 
 const FX = ['ParticleEmitter', 'Beam', 'Trail', 'Fire', 'Smoke', 'Sparkles', 'Explosion'];
 const GUI = ['Frame', 'ImageLabel', 'ImageButton', 'TextLabel', 'TextButton', 'TextBox', 'ScrollingFrame', 'ViewportFrame', 'CanvasGroup', 'VideoFrame'];
