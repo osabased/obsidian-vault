@@ -104,7 +104,7 @@ A. Source-exam headroom experiment (paid, ≤ $3). B. Free gate `due`, the repla
 - Measured 2026-12-13 on a copy of the vault (524 pages, 33,076 files in raw/refs, the 50 re-check probes as exams), worktree tools: a quiet `due` took 0.4-0.6 s wall; a `due` with changed inputs replayed 45/50 at about 20k characters and 0.8-1.2 s a question, 40-62 s in all.
 - Not built: the round (a red reason under `nightly` records `round not built`), revert, spend.
 
-Trigger, not registered or run yet. From PowerShell, with `<vault>` the vault folder and `node` on the task user's PATH (give its full path otherwise):
+Trigger, registered on 2026-12-13 as `vault-improve-nightly`, with node's full path. From PowerShell, with `<vault>` the vault folder and `node` on the task user's PATH (give its full path otherwise):
 
 ```powershell
 $a = New-ScheduledTaskAction -Execute 'node' -Argument '"<vault>\tools\improve.mjs" nightly' -WorkingDirectory '<vault>'
