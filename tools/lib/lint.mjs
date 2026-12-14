@@ -1217,7 +1217,7 @@ function codeErrors(rel, src) {
     else if (!relative && !(spec.startsWith('node:') && isBuiltin(spec))) errors.push(`imports '${spec}'; tools/ uses only Node's built-in modules`);
     const mod = spec.replace(/^node:/, '');
     // An extractor runs only when extract.mjs calls it, never in a hook, and reading a binary takes a program like pdftotext.
-    if (mod === 'child_process' && rel !== 'lib/git.mjs' && !/^ext\/extractors\/[^/]+\.mjs$/.test(rel) && !/^adapters\/[^/]+\/canary\.mjs$/.test(rel)) errors.push('imports node:child_process; only lib/git.mjs, the extractors in ext/extractors/ and an adapter\'s canary.mjs run another program, and hooks call only changedFiles from lib/git.mjs');
+    if (mod === 'child_process' && rel !== 'lib/git.mjs' && !/^ext\/extractors\/[^/]+\.mjs$/.test(rel) && !/^adapters\/[^/]+\/(?:canary|radar)\.mjs$/.test(rel)) errors.push('imports node:child_process; only lib/git.mjs, the extractors in ext/extractors/ and an adapter\'s canary.mjs and radar.mjs run another program, and hooks call only changedFiles from lib/git.mjs');
     if (quiet && NETWORK.includes(mod)) errors.push(`imports node:${mod}; hooks, lib/ and ext/ stay off the network`);
   }
   // Hooks run what lib/ and ext/ export, so a module there that hands on more of lib/git.mjs reaches a hook too.

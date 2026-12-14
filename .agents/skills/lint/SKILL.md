@@ -70,9 +70,9 @@ A background subagent runs this when session start finds /lint overdue. No one a
 
 ## Radar
 
-A background subagent runs this once a day, started by the first session of the day when `refresh.series` in `vault.config.json` names a numbered series to watch, such as the engine's release notes. No one answers you: what only the user can do goes in your report. `<vault>` and how scripts run are as Upkeep says.
+A background subagent runs this when the radar's check, `node "<vault>/tools/refresh.mjs" --radar`, which the first session of the day starts when `refresh.series` in `vault.config.json` names a numbered series to watch, has found new or changed sources. Your brief holds refresh's line for each, or for the first few, with every one under `found` in `<vault>/.state/radar.json`: a `new` line for a page of a series it saved as a new source, a `changed` line for a source it saved a newer copy of. No one answers you: what only the user can do goes in your report. `<vault>` and how scripts run are as Upkeep says.
 
-1. Run `node "<vault>/tools/refresh.mjs"`. It checks the sources due and saves each next page of a watched series as a new source, printing a `new` line for it. Then run `node "<vault>/tools/review.mjs" sources`, which lists the saved sources no source page names yet, such as a page an earlier run saved and no radar took in. With no `new` or `changed` line and nothing listed, report that in one line and stop.
+1. Run `node "<vault>/tools/review.mjs" sources`, which lists the saved sources no source page names yet, such as a page an earlier find saved and no radar took in.
 2. Take in each `new` source and each listed one as `/ingest batch` takes in one (`<vault>/.claude/skills/ingest/SKILL.md`, Batch), pages only: read it through the text version its line names, write its source page, and fold what it changes into the pages it touches, such as a feature's status going from Pending to Live, citing it.
 3. For each `changed` source, update the pages that cite it from the newer copy, as step 2 of /lint says for the notes a changed source left unverified.
 4. Write pages as AGENTS.md's Pages says; an edit the vault refuses goes through the vault's `propose` tool with `page` and its whole new `text`, which queues it for the user. Run `node "<vault>/tools/lint.mjs" --fix --unattended` and fix any error it leaves in a page you wrote.

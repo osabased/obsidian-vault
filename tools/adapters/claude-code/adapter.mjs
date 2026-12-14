@@ -5,6 +5,7 @@ export { typedMessages, transcriptCheck, newestTranscript, sessionFacts } from '
 import { sessionModel, subagentFile, arrivals as readArrivals } from './transcript.mjs';
 // Loaded when a run is due, so no other hook pays for spawning code.
 export const launchCanary = async entry => (await import('./canary.mjs')).launch(entry);
+export const launchRadar = async () => (await import('./radar.mjs')).launch();
 
 export const name = 'claude-code';
 
