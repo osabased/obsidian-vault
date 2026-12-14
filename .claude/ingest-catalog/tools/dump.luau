@@ -196,24 +196,18 @@ local function pathOf(inst)
 end
 
 local function find(prefix)
+	-- Every root's GetDescendants, filtered, never a lower instance's: Lune lists siblings in another order when it starts
+	-- lower down, and sheet.mjs gives instances of one path their catalog ids in the extractor's order, which is this one.
 	local out = {}
-	local function walk(inst)
-		local p = pathOf(inst)
-		if prefix == "" or p == prefix or string.sub(p, 1, #prefix + 1) == prefix .. "/" then
-			table.insert(out, inst)
-			for _, d in inst:GetDescendants() do
+	for _, r in roots do
+		local list = r:GetDescendants()
+		table.insert(list, 1, r)
+		for _, d in list do
+			local p = pathOf(d)
+			if prefix == "" or p == prefix or string.sub(p, 1, #prefix + 1) == prefix .. "/" then
 				table.insert(out, d)
 			end
-			return
 		end
-		if string.sub(prefix, 1, #p + 1) == p .. "/" or #p == 0 then
-			for _, c in inst:GetChildren() do
-				walk(c)
-			end
-		end
-	end
-	for _, r in roots do
-		walk(r)
 	end
 	return out
 end
