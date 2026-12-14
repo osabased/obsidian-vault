@@ -25,7 +25,7 @@ const pages = [];
 })(path.join(root, 'wiki'));
 
 const sourcePage = pages.find(t => /^source:\s*['"]?raw\/refs\/vfx-open-source-refs\/?['"]?\s*$/m.test(t.split(/\n---/)[0]));
-const footnotes = pages.flatMap(t => [...t.matchAll(/^\[\^[^\]]+\]:\s*(raw\/refs\/vfx-open-source-refs\/[^·\n]+?)\s*(?:·|$)/gm)].map(m => m[1].trim()));
+const footnotes = pages.flatMap(t => [...t.matchAll(/^\[\^[^\]]+\]:.*?(raw\/refs\/vfx-open-source-refs\/[^·\n]+?)\s*(?:·|$)/gm)].map(m => m[1].trim()));
 const cited = new Set(footnotes);
 const sourceLines = sourcePage ? sourcePage.split('\n').filter(l => /^\s*(?:[-*]|\|)/.test(l)) : [];
 
