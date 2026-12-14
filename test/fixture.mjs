@@ -12,7 +12,7 @@ const TOOLS = path.resolve(import.meta.dirname, '..', 'tools');
 // VAULT_TEST_SPAWN=1 and where a worker would differ from a process: a deadline to kill it at, a preload of the test's
 // own, and index-watch.mjs, which takes its role from isMainThread.
 const spawnAll = () => process.env.VAULT_TEST_SPAWN === '1';
-const inWorker = (file, env, timeout) => !spawnAll() && timeout === undefined && !Object.hasOwn(env, 'NODE_OPTIONS') && !/(^|[\\/])index-watch\.mjs$/.test(file);
+const inWorker = (file, env, timeout) => !spawnAll() && timeout === undefined && !['NODE_OPTIONS', 'TZ'].some(k => Object.hasOwn(env, k)) && !/(^|[\\/])index-watch\.mjs$/.test(file);
 const FAKE_TREE = 'f'.repeat(40);
 
 // A note sits in its domain's folder for its topic, so a fixture note written anywhere else is a mistake in the test,

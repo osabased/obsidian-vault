@@ -1,6 +1,7 @@
 // The worker half of test/inproc.mjs: runs one tool script as its own process would, with the argv, stdin and exit
 // code a process has. The Worker gives it its env, and the parent sets the cwd and holds it until this posts.
 import fs from 'node:fs';
+import os from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { inspect } from 'node:util';
@@ -39,25 +40,57 @@ sqlite.DatabaseSync = class DatabaseSync extends sqlite.DatabaseSync {
     opened.push(this);
   }
 };
+// os.homedir() reads the process's env, not the worker's.
+const homedir = os.homedir;
+os.homedir = () => process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] || homedir();
 syncBuiltinESMExports();
 process.argv = [process.execPath, file, ...args];
 
-// A process has run its exit listeners, the script's own among them, before spawnSync returns, so this posts once they
-// have all run.
 // What node prints for an error nothing caught.
 const report = e => `${inspect(e)}\n\nNode.js ${process.version}\n`;
 let posted = false;
-const emit = process.emit;
-process.emit = function (event, code) {
-  if (event !== 'exit' || posted) return emit.apply(this, arguments);
+function post(code) {
+  if (posted) return;
   posted = true;
-  let result;
-  // An exit listener that throws ends a process with code 1, or with the exit code already set.
-  try { result = emit.apply(this, arguments); } catch (e) { code ||= 1; stderr += report(e); }
   for (const db of opened) if (db.isOpen) db.close();
   port.postMessage({ code, stdout, stderr });
   Atomics.store(done, 0, 1);
   Atomics.notify(done, 0);
+}
+let settled = false;
+let exited = false;
+const exit = process.exit;
+process.exit = function () {
+  exited = true;
+  return exit.apply(this, arguments);
+};
+// process.exit called from an exit listener ends the process there, through reallyExit.
+const reallyExit = process.reallyExit;
+process.reallyExit = function (code) {
+  post(code);
+  return reallyExit.apply(this, arguments);
+};
+// A process has run its exit listeners, the script's own among them, before spawnSync returns, so this posts once they
+// have all run, with the code node would give.
+let emitted = false;
+const emit = process.emit;
+process.emit = function (event, code) {
+  if (event !== 'exit' || emitted) return emit.apply(this, arguments);
+  emitted = true;
+  if (!exited && !settled) {
+    process.exitCode = code = 13;
+    stderr += `Warning: Detected unsettled top-level await at ${pathToFileURL(file).href}\n`;
+  }
+  let result;
+  try {
+    result = emit.call(this, event, code);
+    code = process.exitCode ?? code;
+  } catch (e) {
+    // An exit listener that throws ends a process with code 1, or with the exit code already set.
+    code = process.exitCode || 1;
+    stderr += report(e);
+  }
+  post(code);
   return result;
 };
 const fail = e => {
@@ -65,4 +98,4 @@ const fail = e => {
   process.exit(1);
 };
 process.on('uncaughtException', fail);
-import(pathToFileURL(file).href).catch(fail);
+import(pathToFileURL(file).href).then(() => { settled = true; }, fail);

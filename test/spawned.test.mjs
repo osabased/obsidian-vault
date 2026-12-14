@@ -70,26 +70,41 @@ test('a session runs the same in node processes of its own as in worker threads 
   assert.deepEqual(inWorker, spawned);
 });
 
-test("a script's own exit listeners have run when its worker call returns, as when its process has exited", t => {
+test('a script ends in its worker as in a process of its own: its exit listeners run, with the same exit code and output', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-exit-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const script = path.join(dir, 'tool.mjs');
-  fs.writeFileSync(script, [
-    "import fs from 'node:fs';",
-    "process.on('exit', () => fs.writeFileSync(process.argv[2], 'ran'));",
-    "if (process.argv[3] === 'exit') process.exit(3);",
-    "if (process.argv[3] === 'throw') process.on('exit', () => { throw new Error('a listener failed'); });",
-  ].join('\n'));
-  for (const [args, code] of [[[], 0], [['exit'], 3], [['throw'], 1]]) {
-    const mark = path.join(dir, `mark-${code}`);
-    const r = runInWorker(script, [mark, ...args], { env: cleanEnv(), cwd: dir });
-    assert.equal(r.code, code, r.stderr);
-    assert.ok(fs.existsSync(mark), `the exit listener hadn't run when the call ending in ${code} returned`);
-    if (code === 1) assert.match(r.stderr, /a listener failed/);
+  const cases = {
+    'end': '',
+    'exit': 'process.exit(3);',
+    'throwing listener': "process.on('exit', () => { throw new Error('a listener failed'); });",
+    'exit in a listener': "process.on('exit', () => process.exit(2));",
+    'exit code set in a listener': "process.on('exit', () => { process.exitCode = 5; });",
+    'unsettled top-level await': 'await new Promise(() => {});',
+    'home folder': 'console.log(os.homedir());',
+  };
+  const env = cleanEnv({ USERPROFILE: dir, HOME: dir });
+  for (const [name, body] of Object.entries(cases)) {
+    const script = path.join(dir, `${name.replaceAll(' ', '-')}.mjs`);
+    fs.writeFileSync(script, ["import fs from 'node:fs';", "import os from 'node:os';", "process.on('exit', () => fs.writeFileSync(process.argv[2], 'ran'));", body].join('\n'));
+    const [pm, wm] = ['process', 'worker'].map(how => path.join(dir, `${name}-${how}`));
+    const p = spawnSync(process.execPath, [script, pm], { cwd: dir, env, encoding: 'utf8' });
+    const w = runInWorker(script, [wm], { env, cwd: dir });
+    assert.equal(w.code, p.status, `${name}: ${w.stderr}`);
+    assert.equal(w.stdout, p.stdout, name);
+    assert.equal(/a listener failed/.test(w.stderr), /a listener failed/.test(p.stderr), name);
+    assert.ok(fs.existsSync(wm) && fs.existsSync(pm), `${name}: an exit listener hadn't run when the call returned`);
   }
-  const gone = runInWorker(script, [], { env: cleanEnv(), cwd: path.join(dir, 'gone') });
+  const gone = runInWorker(path.join(dir, 'end.mjs'), [], { env, cwd: path.join(dir, 'gone') });
   assert.equal(gone.code, null);
   assert.equal(gone.error?.code, 'ENOENT', 'a missing cwd gives an error, as spawnSync does');
+});
+
+test('a tool given a time zone runs in it, as a process of its own would', t => {
+  const v = makeVault(t);
+  v.write('tools/zone.mjs', 'console.log(new Date(Date.UTC(2026, 0, 1)).getTimezoneOffset());\n');
+  for (const [TZ, offset] of [['Pacific/Kiritimati', '-840'], ['Pacific/Pago_Pago', '660']]) {
+    assert.equal(v.run('zone.mjs', [], { env: { TZ } }).stdout.trim(), offset, TZ);
+  }
 });
 
 test("a finished vault's tools/ goes to the next vault, unless a test changed it", async t => {

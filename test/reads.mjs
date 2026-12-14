@@ -28,10 +28,11 @@ if (dir) {
 
   // lint's code check (lintCode in tools/lib/lint.mjs) reads every file in tools/, which would tie every test that lints
   // a fixture vault to all of tools/; the pre-commit hook lints the checkout's own tools/ on every commit, so those reads
-  // are left out. The stack is read only for a path not yet recorded, and only as deep as the read's caller.
+  // are left out. The stack is read only for a path not yet recorded, and only as deep as the read's caller, past the
+  // wrapper test/inproc-worker.mjs puts around readFileSync in a worker.
   const byLint = () => {
     const limit = Error.stackTraceLimit;
-    Error.stackTraceLimit = 4;
+    Error.stackTraceLimit = 5;
     const stack = new Error().stack;
     Error.stackTraceLimit = limit;
     return stack.includes('at lintCode ');

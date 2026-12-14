@@ -27,7 +27,7 @@ describe('the index watcher', { concurrency: true }, () => {
       await watching;
     }
   });
-  
+
   test('the watcher indexes a source saved under raw/refs/ after it started', async t => {
     const v = makeVault(t);
     v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
@@ -81,7 +81,7 @@ describe('the index watcher', { concurrency: true }, () => {
       await watching;
     }
   });
-  
+
   test("a watcher keeps running when a checkout makes current a copy whose watcher can't run on a worker, or fails as it starts", async t => {
     const v = makeVault(t);
     v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
@@ -107,7 +107,7 @@ describe('the index watcher', { concurrency: true }, () => {
       await watching;
     }
   });
-  
+
   test('--stop run with the current copy ends a watcher that swaps to that copy afterward', async t => {
     const v = makeVault(t);
     v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
@@ -122,7 +122,7 @@ describe('the index watcher', { concurrency: true }, () => {
     const r = await watching;
     assert.equal(r.code, 0, 'the watcher exits once it swaps');
   });
-  
+
   // A watcher started before the watcher ran on a worker builds the generated files on a worker of this file, with no role.
   test('a worker of index-watch.mjs given no role builds the generated files and ends', t => {
     const v = makeVault(t);
@@ -133,24 +133,24 @@ describe('the index watcher', { concurrency: true }, () => {
     ], { cwd: v.root, env: cleanEnv(ON.env), timeout: 20e3 });
     assert.ok(fs.existsSync(v.at('index.md')));
   });
-  
+
   // A meta value of the index file f, or null while it has none.
   function metaOf(v, f, key) {
     const db = new DatabaseSync(v.at('.state', 'index', f), { readOnly: true });
     try { return db.prepare('select v from meta where k = ?').get(key)?.v ?? null; } catch { return null; } finally { db.close(); }
   }
-  
+
   // The watcher's row in its index, as a hook reads it to tell whether a watcher keeps the index current.
   function watcherRow(v) {
     const f = fs.existsSync(v.at('.state', 'index')) && indexFiles(v)[0];
     return f ? JSON.parse(metaOf(v, f, 'watcher') ?? 'null') : null;
   }
-  
+
   const until = async (ok, what) => {
     for (const end = Date.now() + 30e3; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (ok()) return;
     assert.fail(`timed out waiting for ${what}`);
   };
-  
+
   test('--stop ends a watcher waiting on standby too, rather than handing it the index', async t => {
     const v = makeVault(t);
     v.write('wiki/glim/code/motion.md', page({ kind: 'concept', summary: "'Motion on screens.'" }));
@@ -164,7 +164,7 @@ describe('the index watcher', { concurrency: true }, () => {
     assert.equal(a.signal, null, 'the active watcher exits');
     assert.equal(s.signal, null, 'the standby exits rather than taking over');
   });
-  
+
   test('the watcher keeps its heartbeat while it builds the generated files', async t => {
     const v = makeVault(t);
     // Enough text that the build holds build.lock past a beat (BEAT_MS, 5 s): about 6 s here (2026-12-09).
