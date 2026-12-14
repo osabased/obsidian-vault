@@ -7,12 +7,12 @@ const row = (id, source_file, part_class, name, props = {}, extra = {}) => JSON.
   part_class, name, path: `Model/${name}`, props, attrs: {}, ...extra,
 });
 const ROWS = [
-  row('bolt#1', 'LightningOS.rbxl', 'Beam', 'Beam Slash 1', { Width0: 2, Color: [[0, '#88ccff'], [1, '#ffffff']] }),
+  row('bolt#1', 'ZapStrikeOS.rbxl', 'Beam', 'Beam Slash 1', { Width0: 2, Color: [[0, '#88ccff'], [1, '#ffffff']] }),
   row('copy#4', 'stuff.rbxm', 'Beam', 'Beam Slash copy', { Width0: 2, Color: [[0, '#88ccff'], [1, '#ffffff']] }),
-  row('bolt#2', 'LightningOS.rbxl', 'ModuleScript', 'LightningBolt', {}, { derived: { lines: 40 } }),
-  row('fire#1', 'fancyslash.rbxl', 'ParticleEmitter', 'Stylized Fire Slash', { Lifetime: [0.2, 0.4] }, { attrs: { EmitCount: 12, Size_Curve: '\u0000\u0000??>\u0014' } }),
-  row('walk#1', 'runningwalking.rbxm', 'KeyframeSequence', 'Walk', { Priority: 'Movement' }, { derived: { keyframes: 30 } }),
-  row('walk#2', 'runningwalking.rbxm', 'KeyframeSequence', 'Run', { Priority: 'Movement' }, { derived: { keyframes: 24 } }),
+  row('bolt#2', 'ZapStrikeOS.rbxl', 'ModuleScript', 'LightningBolt', {}, { derived: { lines: 40 } }),
+  row('fire#1', 'neatslash.rbxl', 'ParticleEmitter', 'Stylized Fire Slash', { Lifetime: [0.2, 0.4] }, { attrs: { EmitCount: 12, Size_Curve: '\u0000\u0000??>\u0014' } }),
+  row('walk#1', 'joggingsprinting.rbxm', 'KeyframeSequence', 'Walk', { Priority: 'Movement' }, { derived: { keyframes: 30 } }),
+  row('walk#2', 'joggingsprinting.rbxm', 'KeyframeSequence', 'Run', { Priority: 'Movement' }, { derived: { keyframes: 24 } }),
 ];
 const withCatalog = (t, rows = ROWS) => {
   const v = makeVault(t);
@@ -27,7 +27,7 @@ test('a catalog search gives each matching part once, with its settings, source 
   const r = catalog(v, { words: 'beam slash' });
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(names(r), ['Beam Slash 1', 'Stylized Fire Slash'], 'a part with every word ranks first, the copy is one entry, and a part with one word fills the list');
-  assert.match(r.stdout, /^1\. Beam Slash 1 · Beam · LightningOS\.rbxl \(also in stuff\.rbxm\)$/m);
+  assert.match(r.stdout, /^1\. Beam Slash 1 · Beam · ZapStrikeOS\.rbxl \(also in stuff\.rbxm\)$/m);
   assert.match(r.stdout, /^ {3}id bolt#1 · Model\/Beam Slash 1$/m);
   assert.match(r.stdout, /^ {3}settings \{"Width0":2,"Color":\[\[0,"#88ccff"\],\[1,"#ffffff"\]\]\}$/m);
 });
@@ -114,7 +114,7 @@ test('a newer file of the same kind replaces a part it holds one of the same cla
     dated('o#1', 'slash old.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2024-01-01' }),
     row('o#2', 'slash old.rbxl', 'ModuleScript', 'Edge Beam Driver', {}, { file_type: 'rbxl', file_class: 'effect', added: '2026-12-01', made: '2024-01-01' }),
     dated('n#1', 'slash new.rbxl', 'Edge Beam Trail Tip', { added: '2026-12-01', made: '2026-10-01' }),
-    dated('f#1', 'fancyslash.rbxl', 'Edge Beam Trail', { added: '2026-12-01', made: '2023-01-01' }),
+    dated('f#1', 'neatslash.rbxl', 'Edge Beam Trail', { added: '2026-12-01', made: '2023-01-01' }),
     dated('u#1', 'slash ui.rbxm', 'Edge Beam Trail Ends', { added: '2026-12-01', made: '2023-01-01', file_class: 'ui' }),
     dated('l#1', 'Legacy.rbxm', 'Edge Beam Trail Tip Ends Old', {}),
   ]);
@@ -124,7 +124,7 @@ test('a newer file of the same kind replaces a part it holds one of the same cla
     'never below the undated part, whose age is unknown');
   assert.match(r.stdout, /^5\. Edge Beam · Beam · slash old\.rbxl\n {3}id o#1 · Model\/Edge Beam\n {3}made 2024-01-01, added 2026-12-01\n {3}newer beam reference: slash new\.rbxl \(made 2026-10-01\)$/m);
   assert.equal([...r.stdout.matchAll(/reference: /g)].length, 1,
-    'not the script, as the newer file holds none; not fancyslash, which no word names a slash; not the UI file, another class');
+    'not the script, as the newer file holds none; not neatslash, which no word names a slash; not the UI file, another class');
   const both = withCatalog(t, [
     dated('o#1', 'slash old.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2024-01-01' }),
     dated('n#1', 'slash new.rbxl', 'Edge Beam Tip', { added: '2026-12-01', made: '2026-10-01' }),

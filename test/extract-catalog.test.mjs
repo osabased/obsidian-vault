@@ -157,7 +157,7 @@ test('rows that read as instructions to an agent, or hold a key, are refused bef
   assert.deepEqual(derivedFiles(v), []);
   assert.equal(v.exists('catalog/ref.jsonl'), false);
   // Each row is stamped with the file's own path, which reads as a token when the file is named like one.
-  const named = 'raw/refs/packs/QP2V40OS_Lightning.rows';
+  const named = 'raw/refs/packs/ZX81KQ7T_Lightning.rows';
   put(v, named, [texture('circle_01')]);
   const own = extract(v, named);
   assert.equal(own.code, 0, own.stdout);
@@ -221,10 +221,10 @@ test('the Roblox rows say what the file holds, keep only the meshes an effect us
     part('model', 'MeshPart', 'Torso', { parent_class: 'Model' }),
     part('model', 'MeshPart', 'Ring', { parent_class: 'Model', attrs: { IsEmitter: true } }),
   ];
-  const { kind, rows } = rowsFrom('C:/ref/LotusSlashVFXOSBy@Marcid.rbxl', lines);
+  const { kind, rows } = rowsFrom('C:/ref/TwinIceSlashVFXOSBy@Frostmaker.rbxl', lines);
   assert.equal(kind, 'catalog');
   assert.deepEqual(rows.map(r => r.name), ['Spark', 'Glow', 'Ring']);
-  assert.deepEqual(rows[0], { creator: 'marcid', file_class: 'effect', part_group: 'effect', part_class: 'ParticleEmitter', name: 'Spark', path: 'Workspace/Spark', props: { Rate: 40, Parent: 'Attachment' }, attrs: undefined, derived: undefined });
+  assert.deepEqual(rows[0], { creator: 'frostmaker', file_class: 'effect', part_group: 'effect', part_class: 'ParticleEmitter', name: 'Spark', path: 'Workspace/Spark', props: { Rate: 40, Parent: 'Attachment' }, attrs: undefined, derived: undefined });
   assert.equal(rowsFrom('shop.rbxm', [head({ Frame: 4, TextLabel: 2 }, ['@maker_one'])]).rows.length, 0);
   const ui = rowsFrom('shop.rbxm', [head({ Frame: 4, TextLabel: 2 }, ['@maker_one']), part('ui', 'Frame', 'Shop')]).rows[0];
   assert.deepEqual([ui.file_class, ui.creator], ['ui', 'maker_one']);

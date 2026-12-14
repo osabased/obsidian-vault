@@ -121,7 +121,7 @@ Finish a file's pages and checks before you open the next file.
 - each `source line` file;
 - each effect you didn't give a page.
 
-Format: `` - `<file>`: <what it is: class, what the tree holds, creator if named>. `` Add a footnote labelled `[^<file slug>-s<n>]` (unique across workers) with the same measured label. `<file slug>` is the file's base name without its extension, lower-cased, each run of other characters than a-z and 0-9 made one `-`: `Healing_VFX.rbxm` gives `healing-vfx`.
+Format: `` - `<file>`: <what it is: class, what the tree holds, creator if named>. `` Add a footnote labelled `[^<file slug>-s<n>]` (unique across workers) with the same measured label. `<file slug>` is the file's base name without its extension, lower-cased, each run of other characters than a-z and 0-9 made one `-`: `Mending_FX.rbxm` gives `mending-fx`.
 
 **One build probe, when PROBE is yes.** For your largest page, spawn one subagent:
 - model `sonnet`, type `general-purpose`, default effort.
