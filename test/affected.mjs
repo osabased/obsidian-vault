@@ -4,7 +4,8 @@
 //   node test/affected.mjs --all     every test file, refreshing the whole map
 //   node test/affected.mjs --every   every test file, without recording, leaving the map
 // In each, a test file that fails is run once more on its own (see withRetry), and the files run slowest first, by the
-// times the map holds, so the longest one doesn't start last.
+// times the map holds, so the longest one doesn't start last. A file that takes more than a share of the run runs as
+// several processes at once, each taking some of its tests (see shardsOf), so no one file outlasts the rest.
 // The map holds a row per test file: what each of its processes read, listed or checked the existence of in the
 // checkout, as test/reads.mjs records it (a fixture vault's tools/ counts as the checkout's tools/), with the file's
 // hash, the folder's names, or whether the path existed. A test file runs when any of those differs now, when it has no
@@ -24,6 +25,7 @@ import { parseArgs } from 'node:util';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const RECORDER = path.join(import.meta.dirname, 'reads.mjs');
+const SHARDER = path.join(import.meta.dirname, 'shard.mjs');
 // A worktree starts from the main checkout's map and keeps its own after its first run, since a branch's rows record
 // that branch's files, and a shared map would rerun what the other branch changed on every commit in each.
 function mainRoot() {
@@ -106,33 +108,55 @@ function readMap() {
   return null;
 }
 
-function runFiles(files, { record, ms = {} }) {
+// A file whose last run took more than a third of a process's share of this run goes as shards, test/shard.mjs, each a
+// process with every nth of its top-level tests. Each shard loads the file and its fixture again, so a short file stays
+// whole, and past four shards that cost outweighs the time saved.
+const SHARD_MS = 20e3;
+const MAX_SHARDS = 4;
+function shardsOf(files, ms) {
+  const share = Math.max(SHARD_MS, files.reduce((sum, t) => sum + (ms[t] ?? 0), 0) / (conc * 3));
+  return Object.fromEntries(files.map(t => [t, Math.min(MAX_SHARDS, Math.max(1, Math.ceil((ms[t] ?? 0) / share)))]));
+}
+
+// A file's result joins its shards': it passes when they all do, its time is theirs added up, which shardsOf reads next
+// run, and its tests and what they read are theirs together.
+function runFiles(files, { record, ms = {}, shards = shardsOf(files, ms) }) {
   const base = record ? fs.mkdtempSync(path.join(os.tmpdir(), 'vault-reads-')) : null;
-  const queue = [...files].sort((a, b) => (ms[b] ?? Infinity) - (ms[a] ?? Infinity));
+  const queue = files.flatMap(t => Array.from({ length: shards[t] }, (_, i) => ({ t, i, n: shards[t] })))
+    .sort((a, b) => (ms[b.t] ?? Infinity) / b.n - (ms[a.t] ?? Infinity) / a.n);
   const results = {};
   const one = () => new Promise(resolve => {
-    const t = queue.shift();
-    if (!t) return resolve(false);
+    const job = queue.shift();
+    if (!job) return resolve(false);
+    const { t, i, n } = job;
     const dir = base && path.join(base, t);
-    if (dir) fs.mkdirSync(dir);
-    const env = dir ? { ...process.env, VAULT_TEST_READS: dir, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(RECORDER)}`.trim() } : process.env;
+    if (dir) fs.mkdirSync(dir, { recursive: true });
+    const env = { ...process.env, ...(dir && { VAULT_TEST_READS: dir }), ...(n > 1 && { VAULT_TEST_SHARD: `${i}/${n}` }) };
+    const imports = [dir && RECORDER, n > 1 && SHARDER].filter(Boolean).map(file => `--import=${pathToFileURL(file)}`);
+    if (imports.length) env.NODE_OPTIONS = [process.env.NODE_OPTIONS, ...imports].filter(Boolean).join(' ');
     const started = performance.now();
     const child = spawn(process.execPath, ['--test', '--test-reporter=spec', `test/${t}`], { cwd: ROOT, env, windowsHide: true });
     let log = '';
     child.stdout.on('data', d => { log += d; });
     child.stderr.on('data', d => { log += d; });
     child.on('close', code => {
-      const deps = new Set([`r:test/${t}`]);
+      const r = results[t] ??= { ok: true, ms: 0, tests: 0, shards: n, left: n, deps: new Set([`r:test/${t}`]), log: '' };
+      r.ok &&= code === 0;
+      r.ms += Math.round(performance.now() - started);
+      r.tests += Number(/^ℹ tests (\d+)/m.exec(log)?.[1] ?? 0);
+      r.log += n > 1 ? `--- shard ${i + 1} of ${n} ---\n${log}` : log;
+      if (--r.left) return resolve(true);
       for (const f of dir ? fs.readdirSync(dir) : []) {
         for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
           const [kind, p] = line.split('\t');
           const rel = p && repoRel(p);
-          if (rel) deps.add(`${kind}:${rel}`);
+          if (rel) r.deps.add(`${kind}:${rel}`);
         }
       }
       if (dir) fs.rmSync(dir, { recursive: true, force: true });
-      results[t] = { ok: code === 0, ms: Math.round(performance.now() - started), deps: [...deps], log };
-      process.stdout.write(code === 0 ? '.' : 'F');
+      r.deps = [...r.deps];
+      delete r.left;
+      process.stdout.write(r.ok ? '.' : 'F');
       resolve(true);
     });
   });
@@ -148,7 +172,7 @@ function runFiles(files, { record, ms = {} }) {
 async function withRetry(files, opts) {
   const results = await runFiles(files, opts);
   for (const [t, r] of Object.entries(results).filter(([, r]) => !r.ok)) {
-    const again = (await runFiles([t], opts))[t];
+    const again = (await runFiles([t], { ...opts, shards: { [t]: r.shards } }))[t];
     results[t] = { ...again, retried: true, log: `${r.log}\n--- on its own ---\n${again.log}` };
   }
   return results;
@@ -157,8 +181,9 @@ async function withRetry(files, opts) {
 function report(results) {
   const failed = Object.entries(results).filter(([, r]) => !r.ok);
   for (const [t, r] of failed) process.stdout.write(`\n\n${t} failed:\n${r.log}`);
-  const flaky = Object.entries(results).filter(([, r]) => r.ok && r.retried).map(([t]) => t);
-  if (flaky.length) process.stdout.write(`\npassed only on a rerun on its own: ${flaky.join(', ')}`);
+  const flaky = Object.entries(results).filter(([, r]) => r.ok && r.retried);
+  for (const [t, r] of flaky) process.stdout.write(`\n\n${t} failed, then passed on its own:\n${r.log.split('\n--- on its own ---\n')[0]}`);
+  if (flaky.length) process.stdout.write(`\npassed only on a rerun on its own: ${flaky.map(([t]) => t).join(', ')}`);
   return failed;
 }
 
@@ -223,7 +248,9 @@ if (opts.list) {
   const results = await withRetry(files, { record, ms });
   const failed = report(results);
   const note = record ? writeRows(results, began) : '';
-  console.log(`\n${files.length - failed.length}/${files.length} passed in ${Math.round((performance.now() - started) / 1000)} s${failed.length ? `; failed: ${failed.map(([t]) => t).join(', ')}` : ''}${note}`);
+  const all = Object.values(results);
+  const counts = `${all.reduce((sum, r) => sum + r.tests, 0)} tests, ${Math.round(all.reduce((sum, r) => sum + r.ms, 0) / 1000)} s of file time`;
+  console.log(`\n${files.length - failed.length}/${files.length} passed in ${Math.round((performance.now() - started) / 1000)} s (${counts})${failed.length ? `; failed: ${failed.map(([t]) => t).join(', ')}` : ''}${note}`);
   if (files.length > 10) console.log(`slowest: ${slowest(results)}`);
   process.exitCode = failed.length ? 1 : 0;
 }
