@@ -17,16 +17,23 @@ test('refresh saves the next pages of a numbered series as new sources, once', a
     '/notes/release-1': { body: page(1) },
     '/notes/release-2': { body: page(2), etag: '"r2"' },
     '/notes/release-3': { body: page(3) },
+    // A site that answers a page that doesn't exist with a page of its own, so no number ends its series.
+    '/soft/page-1': { body: 'Page one of the soft site.' },
+    '/soft/page-2': { body: 'Not found.' },
+    '/soft/page-1000001': { body: 'Not found.' },
   });
   const series = server.url('/notes/release-{n}');
-  const v = makeVault(t, { config: { refresh: { series: [series] } } });
+  const soft = server.url('/soft/page-{n}');
+  const v = makeVault(t, { config: { refresh: { series: [series, soft] } } });
   v.write('raw/refs/notes-release-1.md', withFields({ url: server.url('/notes/release-1'), fetched: '2026-10-01', sha256: sha256(page(1)) }, page(1)));
+  v.write('raw/refs/soft-page-1.md', withFields({ url: server.url('/soft/page-1'), fetched: '2026-10-01', sha256: sha256('Page one of the soft site.') }, 'Page one of the soft site.'));
   const r = await v.runAsync('refresh.mjs', []);
   assert.equal(r.code, 0, r.stderr);
   const found = r.stdout.split('\n').filter(l => l.startsWith('new '));
   assert.equal(found.length, 2, r.stdout);
   assert.ok(found[0].startsWith(`new ${server.url('/notes/release-2')}: raw/refs/notes-release-2.md`), r.stdout);
   assert.ok(found[1].startsWith(`new ${server.url('/notes/release-3')}: raw/refs/notes-release-3.md`), r.stdout);
+  assert.ok(r.stdout.includes(`failed series ${soft}: `), r.stdout);
   const saved = v.read('raw/refs/notes-release-2.md');
   assert.match(saved, /^sha256: /m);
   assert.match(saved, /^etag: /m);

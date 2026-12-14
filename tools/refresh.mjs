@@ -424,7 +424,8 @@ async function inPool(items, n, f) {
 // A numbered series in refresh.series, such as release notes at https://…/release-notes-{n}, brings in its pages the day
 // they're published: each run asks for the numbers after the highest one saved, up to the first that doesn't answer, so
 // a series that skips a number stops there. Each page that answers is saved as a new source beside that highest one,
-// named for it with the number changed. A template no saved page matches has nothing to count from.
+// named for it with the number changed. A template no saved page matches has nothing to count from, and a site that
+// answers a number far ahead answers every number, so its series is skipped.
 const AHEAD = 5;
 const fetchedFields = (url, got, hash) => ({ url, fetched: today(), etag: got.etag, last_modified: got.lastModified, sha256: hash });
 async function probeSeries(chains, copies) {
@@ -451,6 +452,12 @@ async function probeSeries(chains, copies) {
     const stem = copyStem(first);
     const at = stem.lastIndexOf(top.digits);
     const nameOf = n => (at < 0 ? `${stem}-${n}` : `${stem.slice(0, at)}${n}${stem.slice(at + top.digits.length)}`);
+    const never = `${head}${top.n + 1e6}${tail}`;
+    const sentinel = await guarded(() => fetchText(never, {}));
+    if (sentinel.result !== 'failed' && sentinel.text !== undefined) {
+      failed.push(`failed series ${template}: ${never}, a page that can't exist yet, answers too, so a missing page can't be told from a new one`);
+      continue;
+    }
     for (let n = top.n + 1; n <= top.n + AHEAD; n++) {
       const url = `${head}${n}${tail}`;
       const got = await guarded(() => fetchText(url, {}));
@@ -481,7 +488,8 @@ async function refresh(all) {
   const results = new Map();
   for (const id of ids.filter(isGit)) results.set(id, await guarded(() => checkGit(chains.chains.get(id), copies.get(id))));
   const urls = ids.filter(id => !isGit(id));
-  const probing = probeSeries(chains, copies);
+  // Started now to run beside the checks, so it must not reject unawaited.
+  const probing = probeSeries(chains, copies).catch(e => ({ found: [], failed: [`failed series: ${e.message}`] }));
   const fetched = await inPool(urls, 8, id => guarded(() => fetchUrl(chains.chains.get(id), before.sources?.[id], copies.get(id))));
   const sameOnSite = onlySiteWideChanges(urls.flatMap((id, i) => fetched[i].got?.text
     ? [{ url: copies.get(id).data.url, before: copies.get(id).body, after: fetched[i].got.text, html: fetched[i].html }]
