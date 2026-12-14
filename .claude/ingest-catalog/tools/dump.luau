@@ -3,6 +3,7 @@
 --   lune run dump.luau <file> dump <path prefix>      every instance under the prefix as a JSON line
 --   lune run dump.luau <file> src <path prefix>       the Source of every script under the prefix
 --   lune run dump.luau <file> count                   every class in the file and its count
+--   lune run dump.luau <file> defaults <Class,Class>  a new instance's value of each property, per class
 -- dump lines: path, class, props (every scriptable property off its default, plus positions and sizes always),
 -- attrs (a binary attribute as hex and as little-endian float32s), derived (keyframes, markers, sound and light data).
 local fs = require("@lune/fs")
@@ -281,6 +282,20 @@ elseif mode == "dump" then
 		end
 		print(serde.encode("json", row))
 	end
+elseif mode == "defaults" then
+	-- A new instance's value of each property the dump reads, for the classes named comma-separated in the prefix's place.
+	local out = {}
+	for cn in string.gmatch(arg or "", "[^,]+") do
+		local info = infoFor(cn)
+		local d = {}
+		for pname in info.props do
+			if info.defaults[pname] ~= nil then
+				d[pname] = ser(info.defaults[pname])
+			end
+		end
+		out[cn] = d
+	end
+	print(serde.encode("json", out))
 elseif mode == "count" then
 	-- Every class in the file with its count, one "Class n" per line.
 	local counts = {}

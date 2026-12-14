@@ -1,0 +1,316 @@
+// Round trip of the effect settings sheets: reads every `*-layers*.md` page back into property values and compares them
+// with a fresh read of the file its footnotes cite, so how much of a reference effect its pages hold is measured.
+// Usage: node roundtrip.mjs <vault> [--min <share>] [--page <base slug>] [--thin] [--lost <n>]
+//   (a) the values the sheet alone gives back; (b) the sheet plus the catalog rows it cites, which roblox-vfx reads too.
+//   --min fails (exit 1) when (b) is under the share; --thin drops every Size field first, to see the score fall.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const args = process.argv.slice(2);
+const VAULT = args[0];
+const opt = k => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
+if (!VAULT) { console.error('usage: node roundtrip.mjs <vault> [--min <share>] [--page <base slug>] [--thin] [--lost <n>]'); process.exit(2); }
+const BUNDLE = 'raw/refs/vfx-open-source-refs';
+const DIR = `${VAULT}/wiki/roblox-dev/vfx-effects`;
+
+const PARTS = new Set(['Part', 'MeshPart', 'WedgePart', 'CornerWedgePart', 'UnionOperation', 'TrussPart']);
+const VISUAL = new Set([...PARTS, 'ParticleEmitter', 'Beam', 'Trail', 'Attachment', 'PointLight', 'SpotLight', 'SurfaceLight', 'Sound', 'Decal', 'Texture',
+  'SpecialMesh', 'Highlight', 'Fire', 'Smoke', 'Sparkles', 'BillboardGui', 'SurfaceGui', 'ImageLabel', 'Frame', 'TextLabel', 'UIGradient']);
+const SCRIPTS = new Set(['Script', 'LocalScript', 'ModuleScript']);
+// Properties that don't change how a rebuilt effect looks or moves.
+const NOISE = /Surface(Input)?$|^FormFactor$|Param[AB]$|Velocity$|^CollisionGroup|^Sandboxed$|^Locked$|^RootPriority$|^PivotOffset$|^MaterialVariant$|^AudioCanCollide$|^EnableFluidForces$|^CanTouch$|^CanQuery$|^Massless$|^FlipbookIncompatible$|^FlipbookSize[XY]$/;
+// On parts and attachments these restate CFrame.
+const RESTATE = /^(Position|Orientation|Rotation|Axis|SecondaryAxis)$|^World/;
+
+// ---- values
+const close = (a, b, rel = 1e-3, abs = 2e-3) => Math.abs(a - b) <= Math.max(abs, rel * Math.max(Math.abs(a), Math.abs(b)));
+const digits = s => String(s ?? '').match(/(\d+)\s*$/)?.[1] ?? '';
+function same(a, b) {
+  if (typeof a === 'number' && typeof b === 'number') return close(a, b, 1e-4, 1e-6);
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  if (a && b && typeof a === 'object' && typeof b === 'object') return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => same(a[k], b[k]));
+  if (typeof a === 'string' && typeof b === 'string') {
+    if (a.startsWith('ref:') && b.startsWith('ref:')) return a.split(/[.:/]/).at(-1) === b.split(/[.:/]/).at(-1);
+    if (/asset|^\d+$/.test(a) && /asset|^\d+$/.test(b)) return digits(a) === digits(b);
+  }
+  return a === b;
+}
+const nums = s => String(s).split(' × ').map(Number);
+const range = s => {
+  s = String(s);
+  if (s.startsWith('±')) return [-+s.slice(1), +s.slice(1)];
+  const m = s.match(/^(-?[\d.]+(?:e-?\d+)?)-(-?[\d.]+(?:e-?\d+)?)$/);
+  return m ? [+m[1], +m[2]] : [+s, +s];
+};
+const rangeOk = (v, s) => { const d = range(s); const o = [].concat(v); return close(o[0], d[0]) && close(o.at(-1), d[1]); };
+// A sheet sequence: "a", "a±e", "a→b", "a→m@t→b".
+function seqOf(s) {
+  s = String(s);
+  if (!s.includes('→')) { const [v, e] = s.split('±'); return { kp: [[0, +v], [1, +v]], env: e === undefined ? 0 : +e }; }
+  const p = s.split('→');
+  const kp = [[0, +p[0]]];
+  if (p.length === 3) { const [m, t] = p[1].split('@'); kp.push([+t, +m]); }
+  kp.push([1, +p.at(-1)]);
+  return { kp, env: 0 };
+}
+const at = (kp, t) => {
+  for (let i = 1; i < kp.length; i++) if (t <= kp[i][0]) { const [t0, v0] = kp[i - 1], [t1, v1] = kp[i]; return t1 === t0 ? v1 : v0 + ((v1 - v0) * (t - t0)) / (t1 - t0); }
+  return kp.at(-1)[1];
+};
+const probes = kp => kp.flatMap(([t], i) => (i ? [t, (t + kp[i - 1][0]) / 2] : [t]));
+// A sequence is given back when the sheet's curve stays within 2% of the value's scale at the original's keypoints and
+// midpoints, and its envelope (the random spread) with it.
+function seqOk(v, s) {
+  if (!Array.isArray(v)) return { ok: same(v, +s) };
+  const { kp, env } = seqOf(s);
+  const scale = Math.max(1, ...v.map(k => Math.abs(k[1])));
+  const curve = probes(v).every(t => Math.abs(at(v, t) - at(kp, t)) <= 0.02 * scale);
+  const envs = v.every(k => close(k[2] ?? 0, env, 0.02, 0.02 * scale));
+  return { ok: curve && envs, why: !curve ? 'curve' : !envs ? 'envelope' : '' };
+}
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function colorsOk(v, s) {
+  if (!Array.isArray(v)) return { ok: v === s };
+  const cs = String(s).split('→');
+  const kp = cs.map((c, i) => [cs.length === 1 ? 0 : i / (cs.length - 1), rgb(c)]);
+  if (kp.length === 1) kp.push([1, kp[0][1]]);
+  const orig = v.map(([t, c]) => [t, rgb(c)]);
+  const ch = i => ({ o: orig.map(([t, c]) => [t, c[i]]), d: kp.map(([t, c]) => [t, c[i]]) });
+  const ok = [0, 1, 2].every(i => { const { o, d } = ch(i); return probes(o).every(t => Math.abs(at(o, t) - at(d, t)) <= 12); });
+  return { ok, why: ok ? '' : 'times' };
+}
+
+// ---- what a sheet field gives back, per class: property -> (field value or undefined, the file's value) -> ok
+const bool = s => s === 'true';
+const absent = { Drag: '0', Accel: '[0,0,0]', RotSpeed: '0', Rot: '0', Squash: '0', ZOffset: '0', TimeScale: '1', VelInherit: '0', LockedToPart: 'false',
+  Mesh: '', Transp: '0', LightInfluence: '1', Spread: '0', Shape: 'Box/Volume/Outward/1', Flipbook: 'None/Loop/1fps' };
+const F = (fields, k) => fields.get(k) ?? absent[k];
+const flip = s => { const [layout, mode, fps] = String(s).split('/'); return { layout, mode, fps: fps?.replace(/fps$/, '') }; };
+const EMIT = {
+  Enabled: (f, v) => bool(f.get('Enabled')) === v,
+  Rate: (f, v) => close(+f.get('Rate'), v),
+  Lifetime: (f, v) => rangeOk(v, f.get('Life')),
+  Speed: (f, v) => (f.get('Speed') === 'still' ? Math.max(...v) < 0.05 : rangeOk(v, f.get('Speed')?.split(' ')[0])),
+  EmissionDirection: (f, v) => (f.get('Speed') === 'still' ? v === 'Top' : f.get('Speed')?.split(' ')[1] === v),
+  SpreadAngle: (f, v) => rangeOk(v, F(f, 'Spread')),
+  Size: (f, v) => seqOk(v, f.get('Size')),
+  Transparency: (f, v) => seqOk(v, F(f, 'Transp')),
+  Squash: (f, v) => seqOk(v, F(f, 'Squash')),
+  Color: (f, v) => colorsOk(v, f.get('Color')),
+  LightEmission: (f, v) => close(+f.get('LightEmission'), v),
+  Brightness: (f, v) => close(+f.get('Brightness'), v),
+  LightInfluence: (f, v) => close(+F(f, 'LightInfluence'), v),
+  Orientation: (f, v) => f.get('Orientation') === v,
+  Rotation: (f, v) => rangeOk(v, F(f, 'Rot')),
+  RotSpeed: (f, v) => rangeOk(v, F(f, 'RotSpeed')),
+  Drag: (f, v) => close(+F(f, 'Drag'), v),
+  Acceleration: (f, v) => same(JSON.parse(F(f, 'Accel')), v.map(n => +(+n).toPrecision(4))),
+  Shape: (f, v) => F(f, 'Shape').split('/')[0] === v,
+  ShapeStyle: (f, v) => F(f, 'Shape').split('/')[1] === v,
+  ShapeInOut: (f, v) => F(f, 'Shape').split('/')[2] === v,
+  ShapePartial: (f, v) => close(+F(f, 'Shape').split('/')[3], v),
+  FlipbookLayout: (f, v) => flip(F(f, 'Flipbook')).layout === v,
+  FlipbookMode: (f, v, p) => p.FlipbookLayout === 'None' || flip(F(f, 'Flipbook')).mode === v,
+  FlipbookFramerate: (f, v, p) => p.FlipbookLayout === 'None' || p.FlipbookMode === 'OneShot' || rangeOk(v, flip(F(f, 'Flipbook')).fps),
+  ZOffset: (f, v) => close(+F(f, 'ZOffset'), v),
+  LockedToPart: (f, v) => bool(F(f, 'LockedToPart')) === v,
+  TimeScale: (f, v) => close(+F(f, 'TimeScale'), v),
+  VelocityInheritance: (f, v) => close(+F(f, 'VelInherit'), v),
+};
+const pair = (s, i) => +String(s).split('/')[i];
+const BEAM = {
+  Enabled: EMIT.Enabled, Color: EMIT.Color, LightEmission: EMIT.LightEmission, Brightness: EMIT.Brightness, Transparency: EMIT.Transparency,
+  Width0: (f, v) => close(pair(f.get('Width'), 0), v), Width1: (f, v) => close(pair(f.get('Width'), 1), v),
+  CurveSize0: (f, v) => close(pair(f.get('Curve'), 0), v), CurveSize1: (f, v) => close(pair(f.get('Curve'), 1), v),
+  TextureMode: (f, v) => f.get('Tex')?.split(' ')[0] === v,
+  TextureLength: (f, v) => close(+f.get('Tex')?.split(' ')[2], v), TextureSpeed: (f, v) => close(+f.get('Tex')?.split(' ')[4], v),
+  FaceCamera: (f, v) => bool(f.get('FaceCam')) === v, Segments: (f, v) => +f.get('Segments') === v,
+};
+const TRAIL = {
+  Enabled: EMIT.Enabled, Color: EMIT.Color, LightEmission: EMIT.LightEmission, Brightness: EMIT.Brightness, Transparency: EMIT.Transparency,
+  Lifetime: (f, v) => close(+f.get('Life'), v), WidthScale: (f, v) => seqOk(v, f.get('Width')), FaceCamera: BEAM.FaceCamera,
+};
+const xyzOk = (s, v) => { const d = nums(s ?? '0 × 0 × 0'); return v.every((n, i) => close(n, d[i] ?? 0)); };
+const cf = (f, v) => xyzOk(f.get('Pos'), v.pos) && xyzOk(F(f, 'Rot') === '0' ? undefined : f.get('Rot'), v.rot_deg);
+const PART = {
+  CFrame: cf, Size: (f, v) => xyzOk(f.get('Size'), v), Color: (f, v) => f.get('Color') === v, Material: (f, v) => f.get('Material') === v,
+  Transparency: (f, v) => close(+F(f, 'Transp'), v), MeshContent: (f, v) => digits(F(f, 'Mesh')) === digits(v), MeshId: (f, v) => digits(F(f, 'Mesh')) === digits(v),
+};
+const GIVEN = {
+  ParticleEmitter: EMIT, Beam: BEAM, Trail: TRAIL, Attachment: { CFrame: cf },
+  SpecialMesh: { MeshType: (f, v) => f.get('Type') === v, MeshId: PART.MeshId, Scale: (f, v) => xyzOk(f.get('Scale'), v) },
+  Decal: { Face: (f, v) => f.get('Face') === v, Color3: PART.Color, Transparency: PART.Transparency },
+  Sound: { SoundId: (f, v) => digits(f.get('Sound')) === digits(v), Volume: (f, v) => close(+f.get('Volume'), v),
+    PlaybackSpeed: (f, v) => close(+f.get('PlaybackSpeed'), v), Looped: (f, v) => bool(f.get('Looped')) === v },
+};
+for (const c of ['Part', 'MeshPart', 'WedgePart', 'UnionOperation']) GIVEN[c] = PART;
+GIVEN.Texture = GIVEN.Decal;
+for (const c of ['PointLight', 'SpotLight', 'SurfaceLight']) GIVEN[c] = { Enabled: EMIT.Enabled, Color: PART.Color, Brightness: EMIT.Brightness,
+  Range: (f, v) => close(+f.get('Range'), v), Angle: (f, v) => close(+f.get('Angle'), v) };
+const TEX = new Set(['TextureContent', 'Texture', 'ColorMapContent']);
+
+// An attribute as the sheet prints it: numbers and vectors joined by /, a binary curve by its float32s, text as is.
+const ATTR_NOISE = /^RBX|^OldId$|^recolorable$/;
+function attrOk(shown, v) {
+  const want = v?.f32 ?? [].concat(v);
+  const got = String(shown).split('/');
+  return got.length === want.length && want.every((w, i) => (typeof w === 'number' ? close(+got[i], w) : String(w) === got[i]));
+}
+
+// ---- pages
+function readSheets() {
+  const bases = new Map();
+  for (const f of fs.readdirSync(DIR).filter(f => /-layers(-\d+)?\.md$/.test(f)).sort()) {
+    const base = f.replace(/-layers(-\d+)?\.md$/, '');
+    if (opt('--page') && base !== opt('--page')) continue;
+    const text = fs.readFileSync(`${DIR}/${f}`, 'utf8');
+    const file = text.match(/of raw\/refs\/vfx-open-source-refs\/(.+?)\s*$/m)?.[1];
+    if (!file) continue;
+    const b = bases.get(base) ?? { file, rows: [] };
+    bases.set(base, b);
+    let where = null;
+    for (const line of text.split('\n')) {
+      const h = line.match(/^## .+? layers: (.+?)(?: \(\d+ of \d+\))?$/);
+      if (h) { where = h[1]; continue; }
+      const m = where && line.match(/^\| (.+?) \| (.*?) \| (.*?) \| (.*?) \|$/);
+      if (!m || m[1] === 'Layer' || /^-+$/.test(m[1])) continue;
+      const l = m[1].trim().match(/^(.*?)(?: \(([A-Za-z]+)\))?\s*(?:×(\d+))?$/);
+      const [settings, attrText = ''] = m[3].split('; ');
+      b.rows.push({ where, name: l[1], cls: l[2] ?? 'ParticleEmitter', ids: m[2].match(/#\d+/g) ?? [], span: m[2].includes('…'), settings, attrText, tex: m[4].trim() });
+    }
+  }
+  // "as #19 except …" takes the first row of that name and class in its container and changes what it lists.
+  const split = s => (s ? s.split(', ').map(x => [x.split(' ')[0], x.slice(x.indexOf(' ') + 1)]) : []);
+  for (const b of bases.values()) {
+    const first = new Map();
+    for (const r of b.rows) {
+      const k = `${r.where}|${r.cls}|${r.name}`;
+      const as = r.settings.match(/^as (?:#\d+|above) except (.*)$/);
+      if (as && first.has(k)) {
+        r.fields = new Map(first.get(k).fields);
+        if (as[1] !== 'the texture') for (const [key, v] of split(as[1])) (v === 'default' ? r.fields.delete(key) : r.fields.set(key, v));
+      } else r.fields = new Map(split(r.settings));
+      if (!first.has(k)) first.set(k, r);
+      r.attrs = new Map(split(r.attrText));
+      if (args.includes('--thin')) r.fields.delete('Size');
+    }
+  }
+  return bases;
+}
+
+// ---- the file's own values, the catalog rows and new-instance defaults
+const dumps = new Map();
+function instancesOf(file) {
+  if (!dumps.has(file)) {
+    const out = execFileSync('node', [path.join(here, 'sheet.mjs'), VAULT, file, '', '--json'], { encoding: 'utf8', maxBuffer: 1 << 30 });
+    dumps.set(file, out.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l)));
+  }
+  return dumps.get(file);
+}
+const catalog = fs.readFileSync(`${VAULT}/catalog/ref.jsonl`, 'utf8').split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
+const dated = new Set(catalog.filter(r => r.added).map(r => path.posix.basename(r.source_file)));
+const rowById = new Map(catalog.filter(r => r.added || !dated.has(r.source_file)).map(r => [r.id, r]));
+
+function placeOf(x, prefix) {
+  const rel = x.path.slice(prefix.length).replace(/^\//, '');
+  const own = x.name && rel.endsWith(x.name) ? x.name : rel.split('/').at(-1);
+  return { where: rel.slice(0, rel.length - own.length).replace(/\/$/, '') || prefix.split('/').at(-1) || '(top)', own, rel };
+}
+// The container the sheet was drawn from: the ancestor of its cited parts that puts each where the sheet puts it.
+function prefixOf(b, inst) {
+  const byId = new Map(inst.filter(x => x.id).map(x => [x.id, x]));
+  const votes = new Map();
+  for (const r of b.rows) for (const id of r.ids) {
+    const x = byId.get(id);
+    if (!x) continue;
+    const segs = x.path.split('/');
+    for (let i = 0; i < segs.length; i++) {
+      const p = segs.slice(0, i).join('/');
+      if (placeOf(x, p).where === r.where) votes.set(p, (votes.get(p) ?? 0) + 1);
+    }
+  }
+  return [...votes].sort((a, c) => c[1] - a[1] || c[0].length - a[0].length)[0]?.[0];
+}
+
+const bases = readSheets();
+const instances = [...new Set([...bases.values()].map(b => b.file))].flatMap(f => instancesOf(f));
+const classes = [...new Set(instances.map(x => x.class).filter(c => VISUAL.has(c)))];
+const anyFile = `${VAULT}/${BUNDLE}/${[...bases.values()][0].file}`;
+const defaults = JSON.parse(execFileSync('lune', ['run', path.join(here, 'dump.luau'), anyFile, 'defaults', classes.join(',')], { encoding: 'utf8' }));
+
+const tally = new Map();
+const examples = [];
+const count = (key, a, b, why, page, eg) => {
+  if (opt('--show') === key && !a && examples.length < 12) examples.push({ page, ...eg });
+  const t = tally.get(key) ?? { n: 0, a: 0, b: 0, whys: { a: {}, b: {} }, eg: { a: page, b: page } };
+  t.n++; t.a += a; t.b += b;
+  for (const v of ['a', 'b']) if (!(v === 'a' ? a : b)) { const w = (v === 'b' && why.row) || why.sheet || '-'; t.whys[v][w] = (t.whys[v][w] ?? 0) + 1; t.eg[v] = page; }
+  tally.set(key, t);
+};
+const perBase = [];
+const skipped = { scripts: 0, scriptBytes: 0, other: new Map() };
+for (const [base, b] of bases) {
+  const inst = instancesOf(b.file);
+  const prefix = prefixOf(b, inst);
+  if (prefix === undefined) { perBase.push({ base, note: 'no cited row found in the file' }); continue; }
+  const universe = inst.filter(x => prefix === '' || x.path === prefix || x.path.startsWith(`${prefix}/`));
+  const wheres = new Set(b.rows.map(r => r.where));
+  let n = 0, ga = 0, gb = 0;
+  for (const x of universe) {
+    if (SCRIPTS.has(x.class)) { skipped.scripts++; skipped.scriptBytes += x.source_bytes ?? 0; continue; }
+    const attrs = Object.entries(x.attrs ?? {}).filter(([k]) => !ATTR_NOISE.test(k));
+    // Containers and other classes count for the attributes they carry, which effect players read as settings.
+    if (!VISUAL.has(x.class) && !attrs.length) { skipped.other.set(x.class, (skipped.other.get(x.class) ?? 0) + 1); continue; }
+    const { where, own, rel } = placeOf(x, prefix);
+    const cands = b.rows.filter(r => r.where === where && r.name === own && r.cls === x.class);
+    const num = id => +id.slice(1);
+    // Rows without ids (parts, attachments) that share a name are told apart by their values, as a reader would.
+    const fit = c => Object.entries(x.props ?? {}).filter(([k, v]) => { const g = (GIVEN[x.class] ?? {})[k]; const res = g && g(c.fields, v, x.props); return typeof res === 'object' ? res.ok : !!res; }).length;
+    const r = cands.find(c => c.ids.includes(x.id) || (c.span && x.id && num(x.id) >= num(c.ids[0]) && num(x.id) <= num(c.ids.at(-1))))
+      ?? cands.map(c => [c, fit(c)]).sort((p, q) => q[1] - p[1])[0]?.[0];
+    const cited = r && x.id && (r.ids.includes(x.id) || (r.span && num(x.id) >= num(r.ids[0]) && num(x.id) <= num(r.ids.at(-1))));
+    const row = cited ? rowById.get(`vfx-open-source-refs/${b.file}#${x.id.slice(1)}`) : undefined;
+    const isContainer = [...wheres].some(w => w === rel || w.startsWith(`${rel}/`)) || rel === '';
+    const tick = (key, a, bb, sheet, row, v) => { count(key, a ? 1 : 0, a || bb ? 1 : 0, { sheet, row }, base, { path: x.path, value: JSON.stringify(v)?.slice(0, 160), sheet: r ? `${[...r.fields].map(([p, q]) => `${p} ${q}`).join(', ')}; ${[...r.attrs].map(([p, q]) => `${p} ${q}`).join(', ')}`.slice(0, 300) : '(no row)' }); n++; ga += a ? 1 : 0; gb += a || bb ? 1 : 0; };
+    if (VISUAL.has(x.class)) tick(`${x.class}.(exists)`, !!r || isContainer, !!row);
+    const d = defaults[x.class] ?? {};
+    const given = GIVEN[x.class] ?? {};
+    for (const [k, v] of VISUAL.has(x.class) ? Object.entries(x.props ?? {}) : []) {
+      if (NOISE.test(k) || ((PARTS.has(x.class) || x.class === 'Attachment') && RESTATE.test(k))) continue;
+      if (k in d && same(v, d[k])) continue;
+      let a = false, why = r ? 'not on sheet' : 'layer not on sheet';
+      if (r && TEX.has(k)) { a = digits(r.tex) === digits(v); why = 'texture'; }
+      else if (r && given[k]) { const res = given[k](r.fields, v, x.props); a = typeof res === 'object' ? res.ok : !!res; why = res?.why || 'value'; }
+      const rowHas = row && k in (row.props ?? {});
+      tick(`${x.class}.${k}`, a, rowHas && same(row.props[k], v), why, rowHas && 'row differs', v);
+    }
+    for (const [k, v] of attrs) {
+      const shown = r?.attrs.get(k);
+      // The sheet leaves out timing attributes at 0, all but EmitCount.
+      const a = shown !== undefined ? attrOk(shown, v) : !!r && v === 0 && k !== 'EmitCount' && /^Emit|Duration$|^TimeScale_/.test(k);
+      tick(`${x.class}.attr:${/^Emit|Duration$|^TimeScale_/.test(k) ? k : '(other)'}`, a, !!row && same(row.attrs?.[k], v), r ? 'attr not on sheet' : 'layer not on sheet', undefined, v);
+    }
+  }
+  perBase.push({ base, prefix, n, a: ga / n, b: gb / n });
+}
+
+let N = 0, A = 0, B = 0;
+for (const t of tally.values()) { N += t.n; A += t.a; B += t.b; }
+const pct = x => `${(100 * x).toFixed(1)}%`;
+console.log(`${bases.size} effect pages, ${new Set([...bases.values()].map(b => b.file)).size} files; ${N} values of visual instances`);
+console.log(`(a) sheet alone: ${A} (${pct(A / N)})   (b) sheet + cited rows: ${B} (${pct(B / N)})`);
+console.log(`not scored: ${skipped.scripts} scripts (${skipped.scriptBytes} bytes, the sheet gives their size), other instances: ${[...skipped.other].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([c, k]) => `${c} ${k}`).join(', ')}`);
+console.log(`\nlost under (${opt("--under") ?? "b"}), by property (count of ${N}; why):`);
+const under = opt("--under") ?? "b";
+const lost = [...tally].map(([k, t]) => [k, t.n - t[under], t]).filter(([, l]) => l > 0).sort((x, y) => y[1] - x[1]);
+for (const [k, l, t] of lost.slice(0, +(opt('--lost') ?? 30))) console.log(`  ${String(l).padStart(5)}  ${k}  (${Object.entries(t.whys[under]).map(([w, c]) => `${w} ${c}`).join(', ')}; e.g. ${t.eg[under]})`);
+console.log('\nlowest pages under (b):');
+for (const p of perBase.filter(p => p.n).sort((x, y) => x.b - y.b).slice(0, 8)) console.log(`  ${pct(p.b)}  ${p.base}  (a ${pct(p.a)}, ${p.n} values, under "${p.prefix}")`);
+for (const p of perBase.filter(p => p.note)) console.log(`  skipped ${p.base}: ${p.note}`);
+for (const e of examples) console.log(`\n${e.page}  ${e.path}\n  value: ${e.value}\n  sheet: ${e.sheet}`);
+const min = opt('--min');
+if (min !== undefined && B / N < +min) { console.log(`\nFAIL: (b) ${pct(B / N)} is under ${pct(+min)}`); process.exit(1); }
+if (min !== undefined) console.log(`\nPASS: (b) ${pct(B / N)} is at least ${pct(+min)}`);
