@@ -290,6 +290,23 @@ const count = (key, a, b, why, page, eg) => {
   for (const v of ['a', 'b']) if (!(v === 'a' ? a : b)) { const w = (v === 'b' && why.row) || why.sheet || '-'; t.whys[v][w] = (t.whys[v][w] ?? 0) + 1; t.eg[v] = page; }
   tally.set(key, t);
 };
+// A value left at its default isn't scored, but a sheet that gives one anyway (an "as #n except" row that leaves out
+// "Key default", say) misleads its reader, so each such claim is checked: claimed when the sheet holds a field the
+// property's check reads.
+const defaultClaims = { n: 0, wrong: [] };
+function claimOf(x, r, k, v, check) {
+  if (TEX.has(k)) return { claimed: !!digits(r.tex), ok: digits(r.tex) === digits(v) };
+  if (!check) return { claimed: r.fields.has(k), ok: r.fields.has(k) && valueOk(r.fields.get(k), v) };
+  const read = new Set();
+  const res = check({ get: q => (read.add(q), r.fields.get(q)), has: q => (read.add(q), r.fields.has(q)) }, v, x.props ?? {});
+  return { claimed: [...read].some(q => r.fields.has(q)), ok: typeof res === 'object' ? res.ok : !!res };
+}
+function checkDefault(x, r, k, v, check) {
+  const { claimed, ok } = claimOf(x, r, k, v, check);
+  if (!claimed) return;
+  defaultClaims.n++;
+  if (!ok) defaultClaims.wrong.push(`${x.path} ${x.class}.${k}: file ${JSON.stringify(v)?.slice(0, 60)}, sheet ${[...r.fields].map(([p, q]) => `${p} ${q}`).join(', ').slice(0, 160)}`);
+}
 const perBase = [];
 const otherAttrs = new Map();
 const skipped = { scripts: 0, scriptBytes: 0, other: new Map() };
@@ -325,11 +342,15 @@ for (const [base, b] of bases) {
     const { where, own, rel } = placeIn(x);
     const cands = b.rows.filter(r => r.where === where && r.name === own && r.cls === x.class);
     const num = id => +id.slice(1);
-    // Rows without ids (parts, attachments) that share a name are told apart by their values, as a reader would.
-    const fit = c => Object.entries(x.props ?? {}).filter(([k, v]) => {
-      if (TEX.has(k)) return digits(c.tex) === digits(v);
-      const g = (GIVEN[x.class] ?? {})[k]; const res = g && g(c.fields, v, x.props); return typeof res === 'object' ? res.ok : !!res;
-    }).length + attrs.filter(([k, v]) => c.attrs.has(k) && valueOk(c.attrs.get(k), v)).length;
+    // Rows without ids (parts, attachments) that share a name are told apart by their values, as a reader would: a value
+    // the row gets right counts for it, one it gets wrong against it.
+    const d = defaults[x.class] ?? {};
+    // A sheet field naming a property the file leaves unset claims a value for it too, so that property is read at its default.
+    const unsetIn = c => [...c.fields.keys()].filter(k => k in d && !(k in (x.props ?? {}))).map(k => [k, d[k]]);
+    const fit = c => [...Object.entries(x.props ?? {}), ...unsetIn(c)].reduce((s, [k, v]) => {
+      const { claimed, ok } = claimOf(x, c, k, v, (GIVEN[x.class] ?? {})[k]);
+      return s + (ok ? 1 : claimed ? -1 : 0);
+    }, 0) + attrs.filter(([k, v]) => c.attrs.has(k) && valueOk(c.attrs.get(k), v)).length;
     const covers = c => !!x.id && (c.ids.includes(x.id) || (c.span && num(x.id) >= num(c.ids[0]) && num(x.id) <= num(c.ids.at(-1))));
     const best = list => list.map(c => [c, fit(c)]).sort((p, q) => q[1] - p[1])[0]?.[0];
     const r = best(cands.filter(covers)) ?? best(cands);
@@ -341,11 +362,10 @@ for (const [base, b] of bases) {
     const isContainer = [...wheres].some(w => w === rel || w.startsWith(`${rel}/`)) || rel === '';
     const tick = (key, a, bb, sheet, row, v) => { count(key, a ? 1 : 0, a || bb ? 1 : 0, { sheet, row }, base, { path: x.path, value: JSON.stringify(v)?.slice(0, 160), sheet: r ? `${[...r.fields].map(([p, q]) => `${p} ${q}`).join(', ')}; ${[...r.attrs].map(([p, q]) => `${p} ${q}`).join(', ')}`.slice(0, 300) : '(no row)' }); n++; ga += a ? 1 : 0; gb += a || bb ? 1 : 0; };
     if (VISUAL.has(x.class)) tick(`${x.class}.(exists)`, !!r || isContainer, !!row);
-    const d = defaults[x.class] ?? {};
     const given = GIVEN[x.class] ?? {};
-    for (const [k, v] of VISUAL.has(x.class) ? Object.entries(x.props ?? {}) : []) {
+    for (const [k, v] of VISUAL.has(x.class) ? [...Object.entries(x.props ?? {}), ...(r ? unsetIn(r) : [])] : []) {
       if (NOISE.test(k) || ((PARTS.has(x.class) || x.class === 'Attachment') && RESTATE.test(k))) continue;
-      if (k in d && same(v, d[k])) continue;
+      if (k in d && same(v, d[k])) { if (r) checkDefault(x, r, k, v, given[k]); continue; }
       let a = false, why = r ? 'not on sheet' : 'layer not on sheet';
       if (r && TEX.has(k)) { a = digits(r.tex) === digits(v); why = 'texture'; }
       else if (r && given[k]) { const res = given[k](r.fields, v, x.props); a = typeof res === 'object' ? res.ok : !!res; why = res?.why || 'value'; }
@@ -390,6 +410,9 @@ const holey = spans.filter(r => r.matched && r.matched.size < +r.ids.at(-1).slic
 console.log(`\nid spans: ${spans.length}, of which ${holey.length} cover ids of other rows (e.g. ${holey.slice(0, 3).map(r => `${r.name} ${r.ids.join('…')} holds ${r.matched.size}`).join('; ')})`);
 for (const e of examples) console.log(`\n${e.page}  ${e.path}\n  value: ${e.value}\n  sheet: ${e.sheet}`);
 if (opt('--prefixes')) fs.writeFileSync(opt('--prefixes'), JSON.stringify(Object.fromEntries(perBase.filter(p => p.prefix !== undefined).map(p => [p.base, { file: bases.get(p.base).file, prefix: p.prefix }])), null, 1));
+console.log(`\nsheet values given for settings the file leaves at default: ${defaultClaims.n}, wrong: ${defaultClaims.wrong.length}`);
+for (const w of defaultClaims.wrong.slice(0, 8)) console.log(`  ${w}`);
 const min = opt('--min');
+if (min !== undefined && defaultClaims.wrong.length) { console.log(`\nFAIL: the sheets give ${defaultClaims.wrong.length} wrong values for settings at default`); process.exit(1); }
 if (min !== undefined && B / N < +min) { console.log(`\nFAIL: (b) ${pct(B / N)} is under ${pct(+min)}`); process.exit(1); }
 if (min !== undefined) console.log(`\nPASS: (b) ${pct(B / N)} is at least ${pct(+min)}`);
