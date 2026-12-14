@@ -918,3 +918,15 @@ export function withLock(file, fn, { waitMs = 60_000 } = {}) {
   }
   try { return fn(); } finally { if (readToken(file) === token) fs.rmSync(file, { force: true }); }
 }
+
+// withLock for work that awaits, which would otherwise free the lock when fn returns its promise.
+export async function withLockAsync(file, fn, { waitMs = 60_000 } = {}) {
+  const token = `${process.pid}:${crypto.randomBytes(6).toString('hex')}`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const giveUp = Date.now() + waitMs;
+  while (!tryLock(file, token)) {
+    if (Date.now() >= giveUp) throw Object.assign(new Error(`${path.basename(file)} is held by another process`), { code: 'ELOCKED' });
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  try { return await fn(); } finally { if (readToken(file) === token) fs.rmSync(file, { force: true }); }
+}

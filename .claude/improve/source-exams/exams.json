@@ -1,0 +1,396 @@
+[
+ {
+  "id": "t01",
+  "q": "I'm importing a 1024x1024 heightmap into Studio's terrain tool. How does Studio decide how big the terrain comes out, and when does it complain?",
+  "a": "Studio stretches a heightmap to fill the selection region; each pixel covers one voxel (4 studs); Studio warns you if each pixel has to cover more than two voxels",
+  "must_not": [
+   "represents 4 studs"
+  ],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "stretches a heightmap"
+  ]
+ },
+ {
+  "id": "t02",
+  "q": "In the terrain Import tool, where do I pick the heightmap image?",
+  "a": "In the tool's Heightmap Settings section, click Heightmap and choose the image",
+  "must_not": [
+   "Map Settings section"
+  ],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "Heightmap Settings"
+  ]
+ },
+ {
+  "id": "t03",
+  "q": "If I import a heightmap with no colormap, what material does the generated terrain get?",
+  "a": "Choose a Default Material. Without a colormap, all of the generated terrain uses this material",
+  "must_not": [
+   "upload a colormap",
+   "select the Material tab"
+  ],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "Default Material"
+  ]
+ },
+ {
+  "id": "t04",
+  "q": "What exact RGB colour do I paint in a terrain colormap image to get CrackedLava?",
+  "a": "CrackedLava [232, 156, 74] E89C4A",
+  "must_not": [],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "E89C4A"
+  ]
+ },
+ {
+  "id": "t05",
+  "q": "Which hex colour maps to Asphalt in a terrain colormap?",
+  "a": "Asphalt [115, 123, 107] 737B6B",
+  "must_not": [],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "737B6B"
+  ]
+ },
+ {
+  "id": "t06",
+  "q": "What RGB value do I use for Water in a terrain colormap?",
+  "a": "Water [12, 84, 92] 0C545C",
+  "must_not": [],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "0C545C"
+  ]
+ },
+ {
+  "id": "t07",
+  "q": "Which colormap colour gives Snow terrain?",
+  "a": "Snow [195, 199, 218] C3C7DA",
+  "must_not": [],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "C3C7DA"
+  ]
+ },
+ {
+  "id": "t08",
+  "q": "My terrain colormap has a colour that isn't one of the standard material colours. What does Studio do with it, and how do I avoid that?",
+  "a": "Studio chooses the closest matching material; download the RobloxColorMapIndex file and directly sample its colors",
+  "must_not": [],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "closest matching material"
+  ]
+ },
+ {
+  "id": "t09",
+  "q": "Does anti-aliasing on a colormap image matter when importing terrain?",
+  "a": "use hard edges, since anti-aliasing or edge smoothing may create pixel colors outside the expected value ranges",
+  "must_not": [],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "hard edges"
+  ]
+ },
+ {
+  "id": "t10",
+  "q": "In a place with Expanded Terrain enabled, how does a colormap import pick materials for pixels?",
+  "a": "Studio instead matches each pixel to the nearest current color among the place's terrain materials, including custom materials",
+  "must_not": [],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "nearest current color"
+  ]
+ },
+ {
+  "id": "t11",
+  "q": "I'm filling terrain from a script with FillBlock. Can I give it a custom terrain material?",
+  "a": "These methods only write default materials. To paint with custom terrain materials, write their slot indices with WriteVoxelChannels()",
+  "must_not": [],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "WriteVoxelChannels"
+  ]
+ },
+ {
+  "id": "t12",
+  "q": "Where can I paint custom terrain materials?",
+  "a": "in the Terrain Editor after you enable Expanded Terrain or with scripts in any place",
+  "must_not": [
+   "materials after you enable Expanded Terrain, or apply"
+  ],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "scripts in any place"
+  ]
+ },
+ {
+  "id": "t13",
+  "q": "I want one cliff to be a different colour. Can I change the colour of a default terrain material for just that area?",
+  "a": "A material's color applies to all terrain of that material in the place; create a custom terrain material for it instead",
+  "must_not": [],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "patch of darker grass"
+  ]
+ },
+ {
+  "id": "t14",
+  "q": "While brush-painting terrain, how do I sample the material under the cursor, and pick the replacement material in Replace mode?",
+  "a": "Alt: when held down on mouse click, picks the material under the cursor. Hold Shift as well to pick the material to replace it with in Replace mode",
+  "must_not": [
+   "shows the material picker"
+  ],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "picks the material under the cursor"
+  ]
+ },
+ {
+  "id": "t16",
+  "q": "How do I confirm a Fill or Replace on a selected terrain region?",
+  "a": "Click the Fill or Replace button",
+  "must_not": [
+   "Apply button or press Enter"
+  ],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "Fill or Replace button"
+  ]
+ },
+ {
+  "id": "t17",
+  "q": "Where do I type a precise position and size for the selection region before generating terrain from a heightmap?",
+  "a": "enter values into the tool's Selection Settings to set a more specific position and size",
+  "must_not": [
+   "Select tool fields"
+  ],
+  "source": "raw/refs/roblox-terrain.c497a24d.md",
+  "old": "raw/refs/roblox-terrain.4126a570.md",
+  "page": "game-design/source-roblox-terrain",
+  "kind": "refresh-pair",
+  "key": [
+   "tool's Selection Settings to set a more specific"
+  ]
+ },
+ {
+  "id": "c01",
+  "q": "What content is allowed in a Roblox game rated Moderate?",
+  "a": "Moderate: May contain moderate violence, light realistic blood, moderate fear-based content, moderate crude humor, and/or unplayable gambling content",
+  "must_not": [],
+  "source": "raw/refs/roblox-content-maturity.35af614d.md",
+  "old": "raw/refs/roblox-content-maturity.2ff8cf8d.md",
+  "page": "game-design/source-roblox-content-maturity",
+  "kind": "refresh-pair",
+  "key": [
+   "light realistic blood"
+  ]
+ },
+ {
+  "id": "c02",
+  "q": "What can an experience with the Restricted rating contain?",
+  "a": "strong violence, heavy realistic blood, moderate crude humor, romantic themes, unplayable gambling content, the presence of alcohol, and/or strong language",
+  "must_not": [],
+  "source": "raw/refs/roblox-content-maturity.35af614d.md",
+  "old": "raw/refs/roblox-content-maturity.2ff8cf8d.md",
+  "page": "game-design/source-roblox-content-maturity",
+  "kind": "refresh-pair",
+  "key": [
+   "presence of alcohol"
+  ]
+ },
+ {
+  "id": "c03",
+  "q": "What does a Mild content maturity rating cover?",
+  "a": "repeated mild violence, heavy unrealistic blood, mild fear-based content, and/or mild crude humor",
+  "must_not": [],
+  "source": "raw/refs/roblox-content-maturity.35af614d.md",
+  "old": "raw/refs/roblox-content-maturity.2ff8cf8d.md",
+  "page": "game-design/source-roblox-content-maturity",
+  "kind": "refresh-pair",
+  "key": [
+   "heavy unrealistic blood"
+  ]
+ },
+ {
+  "id": "c04",
+  "q": "What does the Content May Vary rating say about what the game can contain?",
+  "a": "May contain Minimal, Mild, or Moderate content",
+  "must_not": [],
+  "source": "raw/refs/roblox-content-maturity.35af614d.md",
+  "old": "raw/refs/roblox-content-maturity.2ff8cf8d.md",
+  "page": "game-design/source-roblox-content-maturity",
+  "kind": "refresh-pair",
+  "key": [
+   "Minimal, Mild, or Moderate content"
+  ]
+ },
+ {
+  "id": "c05",
+  "q": "Does chat text handled by TextChatService count as free-form user creation on the rating questionnaire?",
+  "a": "Free-form user creation does not apply to: Text moderated by Class.TextChatService",
+  "must_not": [
+   "goes through Roblox moderation"
+  ],
+  "source": "raw/refs/roblox-content-maturity.35af614d.md",
+  "old": "raw/refs/roblox-content-maturity.2ff8cf8d.md",
+  "page": "game-design/source-roblox-content-maturity",
+  "kind": "refresh-pair",
+  "key": [
+   "TextChatService"
+  ]
+ },
+ {
+  "id": "c06",
+  "q": "What counts as free-form user creation for a game's content rating?",
+  "a": "features that allow players to create new assets or images within a game for other users to see",
+  "must_not": [
+   "create the following within a game"
+  ],
+  "source": "raw/refs/roblox-content-maturity.35af614d.md",
+  "old": "raw/refs/roblox-content-maturity.2ff8cf8d.md",
+  "page": "game-design/source-roblox-content-maturity",
+  "kind": "refresh-pair",
+  "key": [
+   "new assets or images"
+  ]
+ },
+ {
+  "id": "c07",
+  "q": "If players place Marketplace assets in my game, is that free-form user creation?",
+  "a": "Free-form user creation does not apply to games that call on existing assets available for sale in the Marketplace",
+  "must_not": [],
+  "source": "raw/refs/roblox-content-maturity.35af614d.md",
+  "old": "raw/refs/roblox-content-maturity.2ff8cf8d.md",
+  "page": "game-design/source-roblox-content-maturity",
+  "kind": "refresh-pair",
+  "key": [
+   "available for sale in the Marketplace"
+  ]
+ },
+ {
+  "id": "c08",
+  "q": "I disclosed cross-experience content and media sharing in the rating questionnaire. Does it also count as free-form user creation?",
+  "a": "Free-form user creation does not apply to cross-experience content or media sharing disclosed through the questionnaire",
+  "must_not": [],
+  "source": "raw/refs/roblox-content-maturity.35af614d.md",
+  "old": "raw/refs/roblox-content-maturity.2ff8cf8d.md",
+  "page": "game-design/source-roblox-content-maturity",
+  "kind": "refresh-pair",
+  "key": [
+   "media sharing disclosed through the questionnaire"
+  ]
+ },
+ {
+  "id": "a01",
+  "q": "Besides the Terms of Use, which Roblox policy must an audio file I import comply with?",
+  "a": "It adheres to the Community Standards and Terms of Use",
+  "must_not": [
+   "Community Rules"
+  ],
+  "source": "raw/refs/roblox-docs-audio-assets.a133fa51.md",
+  "old": "raw/refs/roblox-docs-audio-assets.a5555aaa.md",
+  "page": "game-design/source-roblox-docs-audio-assets-page",
+  "kind": "refresh-pair",
+  "key": [
+   "Community Standards"
+  ]
+ },
+ {
+  "id": "r01",
+  "q": "Can I use GetSize() on the new Collection datatype in a shipped game, or is it still behind a flag?",
+  "a": "Live: Adds Datatype.Collection.Root, Datatype.Collection.Query, Datatype.Collection.Id, and Datatype.Collection:GetSize()",
+  "must_not": [
+   "Pending: Adds Datatype.Collection",
+   "Pending on 2026-12-06"
+  ],
+  "source": "raw/refs/roblox-release-notes-741.27fa39cb.md",
+  "old": "raw/refs/roblox-release-notes-741.a049bf6d.md",
+  "page": "roblox-dev/source-roblox-release-notes-741",
+  "kind": "refresh-pair",
+  "key": [
+   "Collection.Root"
+  ]
+ },
+ {
+  "id": "m01",
+  "q": "Does Roblox set PreferredInput to MicroGamepad for TV remotes yet, or is it still pending?",
+  "a": "Live: Set UserInputService.PreferredInput to Enum.PreferredInput.MicroGamepad for when a player has connected or most recently interacted with a gamepad without a thumbstick",
+  "must_not": [
+   "Pending: Adds Enum.PreferredInput.MicroGamepad",
+   "Pending in 729"
+  ],
+  "source": "raw/refs/roblox-release-notes-739.2c24cadf.md",
+  "old": "raw/refs/roblox-release-notes-729.f093830f.md",
+  "page": "roblox-dev/input",
+  "kind": "cross-source",
+  "key": [
+   "MicroGamepad"
+  ]
+ },
+ {
+  "id": "m02",
+  "q": "Can I rely on UserInputService.PreferredInput being set when a player uses a TV remote?",
+  "a": "Live: Set UserInputService.PreferredInput to Enum.PreferredInput.MicroGamepad for when a player has connected or most recently interacted with a gamepad without a thumbstick",
+  "must_not": [
+   "is not currently set",
+   "future API"
+  ],
+  "source": "raw/refs/roblox-release-notes-739.2c24cadf.md",
+  "old": "raw/refs/creator-docs/input--micro-gamepad.md",
+  "page": "roblox-dev/input",
+  "kind": "cross-source",
+  "key": [
+   "MicroGamepad"
+  ]
+ }
+]

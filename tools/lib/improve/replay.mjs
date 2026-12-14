@@ -1,0 +1,122 @@
+import fs from 'node:fs';
+import { statePath, vaultPath } from '../vault.mjs';
+import { lookupCall } from '../handlers/lookup-call.mjs';
+import { buildIndex } from '../index.mjs';
+
+// The free exam replay: each exam's question goes through the vault's own lookup, and it passes when its answer sits in
+// one window of the passages the lookup returns. No model runs, so a replay costs nothing and gives the same result on
+// the same vault and code. Audited on the re-check probes (docs/design-improve.md, Evaluator).
+
+export const examsFile = () => statePath('improve', 'exams.jsonl');
+
+// A table whose entries each name a function a run calls throws at load, naming the entry, when one lacks it, so a bad
+// entry never reaches a night's run.
+export function checkTable(what, table, fns) {
+  for (const [name, entry] of Object.entries(table)) {
+    const missing = fns.filter(f => typeof entry?.[f] !== 'function');
+    if (missing.length) throw new Error(`${what} "${name}" has no ${missing.join(' or ')} function`);
+  }
+  return table;
+}
+
+const WINDOW = 600;
+// Of the answer's words that are not must-have tokens, the share one window has to hold.
+const SHARE = 0.5;
+const STOP = new Set('a an the of and or to in on for with by is are was were be it its as at from that this which what how many who does do did their there'.split(' '));
+// Must-have tokens: anything with a digit, an underscore or an inner capital (ids, numbers, names such as OneShot).
+const isMust = w => /\d|_|[a-z][A-Z]/.test(w);
+const rawWords = s => s.normalize('NFKD').replace(/[^\p{L}\p{N}._-]+/gu, ' ').split(' ').map(w => w.replace(/^[.-]+|[.-]+$/g, '').replace(/^v(?=\d)/, '')).filter(w => w && !STOP.has(w.toLowerCase()));
+function positions(t, w) {
+  const out = [];
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu');
+  let m;
+  while ((m = re.exec(t))) out.push(m.index);
+  return out;
+}
+
+// A window passes when it holds every must-have token, at least SHARE of the answer's other words, and none of the
+// exam's must-not tokens. Must-not is judged in the window, not the whole text: raw/ keeps a source's older copies,
+// which still hold the stale value a must-not names, and lookups reach them.
+export function hit(text, answer, mustNot = []) {
+  const all = [...new Set(rawWords(answer))];
+  const must = [...new Set(all.filter(isMust).map(w => w.toLowerCase()))];
+  const rest = [...new Set(all.filter(w => !isMust(w)).map(w => w.toLowerCase()))];
+  if (!all.length) return false;
+  const t = text.toLowerCase().normalize('NFKD');
+  const mAt = must.map(w => positions(t, w));
+  if (mAt.some(a => !a.length)) return false;
+  const rAt = rest.map(w => positions(t, w));
+  const nAt = mustNot.map(w => positions(t, w.toLowerCase().normalize('NFKD')));
+  const near = (a, start) => a.some(i => Math.abs(i - start) <= WINDOW);
+  const anchors = must.length ? mAt[0] : rAt.flat();
+  for (const start of anchors) {
+    if (!mAt.every(a => near(a, start)) || nAt.some(a => near(a, start))) continue;
+    const got = rAt.filter(a => near(a, start)).length;
+    if (!rest.length || got / rest.length >= SHARE) return true;
+  }
+  return false;
+}
+
+// How each kind of exam is put to the vault and graded, with an optional prepare run once before a replay's exams of
+// that kind. An exam names its kind; lookup is the default.
+export const KINDS = checkTable('exam kind', {
+  lookup: {
+    // Saved sources reach a lookup through the index alone, and after a commit no watcher may have built this version's
+    // index yet, which would read as a drop in every exam a source answers.
+    async prepare() {
+      if (process.env.VAULT_INDEX !== '0') await buildIndex();
+    },
+    async passages(exam) {
+      const r = await lookupCall({ questions: exam.q, cwd: vaultPath(), args: { prompt: exam.q } });
+      return (r?.update?.prompt ?? r?.deny ?? '').slice(exam.q.length);
+    },
+    grade: (text, exam) => hit(text, exam.a, exam.must_not),
+  },
+}, ['passages', 'grade']);
+
+const str = x => typeof x === 'string' && x.trim() !== '';
+// The exams in .state/improve/exams.jsonl. A row that can't be run throws, naming its line and id.
+export function readExams(file = examsFile()) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
+  const seen = new Set();
+  return text.split(/\r?\n/).flatMap((line, i) => {
+    if (!line.trim()) return [];
+    const bad = why => { throw new Error(`exams.jsonl line ${i + 1}: ${why}`); };
+    let row;
+    try { row = JSON.parse(line); } catch { bad('not JSON'); }
+    const id = str(row?.id) ? row.id : bad('no id');
+    const named = why => bad(`exam ${id} ${why}`);
+    if (seen.has(id)) named('repeats an id');
+    seen.add(id);
+    if (!str(row.q) || !str(row.a)) named('needs a question q and an answer a');
+    if (row.must_not !== undefined && !(Array.isArray(row.must_not) && row.must_not.every(str))) named('has a must_not that is not a list of words');
+    const kind = row.kind ?? 'lookup';
+    if (!Object.hasOwn(KINDS, kind)) named(`has kind ${kind}, which is not one of ${Object.keys(KINDS).join(', ')}`);
+    return [{ ...row, kind }];
+  });
+}
+
+// per holds each exam's result by id, so a later replay compares the exams both ran even when the set changed.
+export async function replay(exams) {
+  for (const kind of new Set(exams.map(e => e.kind ?? 'lookup'))) await KINDS[kind].prepare?.();
+  const per = {};
+  let pass = 0, chars = 0;
+  const t0 = performance.now();
+  for (const exam of exams) {
+    const t = performance.now();
+    const kind = KINDS[exam.kind ?? 'lookup'];
+    const text = await kind.passages(exam);
+    const ok = kind.grade(text, exam);
+    per[exam.id] = { pass: ok, chars: text.length, ms: Math.round(performance.now() - t) };
+    chars += text.length;
+    if (ok) pass++;
+  }
+  const n = exams.length;
+  return {
+    score: n ? pass / n : null,
+    valid: n > 0,
+    metrics: { pass, n, chars_per: n ? Math.round(chars / n) : 0, ms_per: n ? Math.round((performance.now() - t0) / n) : 0 },
+    per,
+  };
+}
