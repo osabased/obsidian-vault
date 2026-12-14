@@ -495,6 +495,7 @@ test('each typed prompt of three words or more in a domain session repeats the l
   assert.match(said('how do I check a number is valid?'), NUDGE);
   assert.match(said('and a second question about numbers'), NUDGE, 'every prompt, not once per session');
   assert.equal(said('merge it'), null, 'a reply of a word or two');
+  assert.match(said('what is a Trail?'), NUDGE, 'a short question');
   assert.match(said(''), NUDGE, 'a prompt with no text, an image alone');
   const named = said('turn on strict mode everywhere');
   assert.match(named, /glim\/strict-mode/);

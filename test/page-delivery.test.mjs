@@ -312,7 +312,7 @@ test("in a lookup of many questions the pages after the best still take 0.1 of t
   const v = makeVault(t, { config: { delivery: { lookupExcerpts: 12000, lookupSeed: false } } });
   v.write('wiki/glim/code/zq-rotate.md', pushed({ body: ['## Rotate', 'Widget rotation turns the frame clockwise.'] }));
   for (let i = 0; i < 8; i++) v.write(`wiki/glim/code/zq-other-${i}.md`, pushed({ body: [`## Part ${i}a`, `A widget frame ${'holds a note. '.repeat(70)}`] }));
-  const asked = ['how does widget rotation turn the frame?', 'what colour is the sky?', 'how tall is the tower?', 'where does the river run?', 'who keeps the lighthouse lit?'];
+  const asked = ['how does widget rotation turn the frame?', 'what colour is the evening sky?', 'how tall is the stone tower?', 'where does the river run?', 'who keeps the lighthouse lit?'];
   const first = passages(lookup(v, asked.join('\n'))).split(/^## /m)[1];
   assert.match(first, /#### Rotate\nWidget rotation turns/);
   assert.equal(first.match(/#### Part/g)?.length, 1, first);

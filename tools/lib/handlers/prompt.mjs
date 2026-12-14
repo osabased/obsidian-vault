@@ -43,8 +43,9 @@ function pointers(event, reach, pageNotes, said) {
 // /ingest and /lint write the vault, and their skills say what to read, so a lookup there only spends a subagent.
 const UPKEEP = /^\s*\/(?:[\w-]+:)?(?:ingest|lint)\b/;
 // A prompt the user typed that the vault may answer. One of fewer than three words past the stopwords ("merge it",
-// "continue") matches pages on chance and rarely starts a lookup.
-const asks = (event, said) => event.typed !== false && !UPKEEP.test(said) && words(said).length >= 3;
+// "continue") matches pages on chance and rarely starts a lookup, unless it asks a question: the stopwords take how and
+// what, so "what is a Trail?" has one.
+const asks = (event, said) => event.typed !== false && !UPKEEP.test(said) && (said.includes('?') || words(said).length >= 3);
 
 // The passages of the vault that best match a typed prompt, so the agent answers from them rather than spend a lookup
 // subagent and a second call of its own. The vault folder's sessions work on the vault itself. Each section comes once a
