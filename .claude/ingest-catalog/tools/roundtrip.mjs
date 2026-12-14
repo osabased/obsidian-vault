@@ -1,9 +1,10 @@
 // Round trip of the effect settings sheets: reads every `*-layers*.md` page back into property values and compares them
 // with a fresh read of the file its footnotes cite, so how much of a reference effect its pages hold is measured.
 // Usage: node roundtrip.mjs <vault> [--min <share>] [--page <base slug>] [--thin] [--lost <n>] [--under a|b] [--attrs] [--show <Class.Prop>]
-//                           [--mutate "<path>|<prop or attr:name>"] [--recipes <file>] [--dir <dir>]
+//                           [--mutate "<path>|[unset:]<prop or attr:name>"] [--recipes <file>] [--dir <dir>]
 //   (a) the values the sheet alone gives back; (b) the sheet plus the catalog rows it cites, which roblox-vfx reads too.
-//   --min fails (exit 1) when (b) is under the share; --thin drops every Size field first, to see the score fall.
+//   --min fails (exit 1) when the --under share (default b) is under it, or a sheet gives a value or row the file lacks;
+//   --thin drops every Size field first, to see the score fall.
 //   --recipes takes each sheet's prefixes from regen.mjs's recipes file instead of voting one from its cited rows;
 //   --dir scores the sheets in another folder (regen.mjs --out) against the same files.
 import { execFileSync } from 'node:child_process';
@@ -205,7 +206,7 @@ function readSheets() {
       const l = m[1].trim().match(/^(.*?)(?: \(([A-Za-z]\w*)\))?\s*(?:×(\d+))?$/);
       const [settings, attrText = ''] = m[3].split('; ');
       const ids = [...m[2].matchAll(/#(\d+)(?:-#(\d+))?/g)].flatMap(([, p, q]) => Array.from({ length: q ? +q - +p + 1 : 1 }, (_, i) => `#${+p + i}`));
-      b.rows.push({ where, name: /^".*"$/.test(l[1]) ? JSON.parse(l[1]) : l[1], cls: l[2] ?? 'ParticleEmitter', ids, span: m[2].includes('…'), settings, attrText, tex: m[4].trim() });
+      b.rows.push({ where, name: /^".*"$/.test(l[1]) ? JSON.parse(l[1]) : l[1], cls: l[2] ?? 'ParticleEmitter', ids, span: m[2].includes('…'), copies: +(l[3] ?? 1), settings, attrText, tex: m[4].trim() });
     }
   }
   // "as #19 except …" takes row #19 of that name and class in its container ("as above": the first such row) and changes
@@ -317,8 +318,10 @@ for (const [base, b] of bases) {
   const pres = recipe?.prefixes ?? [prefix];
   if (prefix === undefined) { perBase.push({ base, note: 'no cited row found in the file' }); continue; }
   if (opt('--mutate')) {
-    // A change the sheet must not hide: a number far off, a flipped flag, other text, a curve's middle keypoint moved 10% of its scale.
-    const [mp, mk0] = opt('--mutate').split('|');
+    // A change the sheet must not hide: a number far off, a flipped flag, other text, a curve's middle keypoint moved 10% of its scale,
+    // or with "unset:" a property dropped, as if the file left it at its default.
+    const [mp, mk1] = opt('--mutate').split('|');
+    const drop = mk1.startsWith('unset:'), mk0 = mk1.replace(/^unset:/, '');
     const bag = mk0.startsWith('attr:') ? 'attrs' : 'props', mk = mk0.replace(/^attr:/, '');
     const mid = v => Math.floor(v.length / 2);
     const off = v => (typeof v === 'number' ? v + 12345 : typeof v === 'boolean' ? !v : v?.f32 ? { ...v, f32: v.f32.map((n, i) => (i === 1 ? n + 0.5 : n)) }
@@ -326,7 +329,7 @@ for (const [base, b] of bases) {
         : [k[0], k[1] + 0.1 * Math.max(1, ...v.map(q => Math.abs(q[1]))), ...k.slice(2)]))
         : Array.isArray(v) ? v.map((n, i) => (i === 0 && typeof n === 'number' ? n + 1 : n)) : 'mutated');
     const x = inst.find(i => i.path === mp && i[bag] && mk in i[bag]);
-    if (x) { x[bag] = { ...x[bag], [mk]: off(x[bag][mk]) }; console.log(`mutated ${mp} ${mk0}`); }
+    if (x) { x[bag] = { ...x[bag], [mk]: off(x[bag][mk]) }; if (drop) delete x[bag][mk]; console.log(`mutated ${mp} ${mk1}`); }
   }
   const wheres = new Set(b.rows.map(r => r.where));
   const under = (x, p) => p === '' || x.path === p || x.path.startsWith(`${p}/`);
@@ -345,16 +348,20 @@ for (const [base, b] of bases) {
     // Rows without ids (parts, attachments) that share a name are told apart by their values, as a reader would: a value
     // the row gets right counts for it, one it gets wrong against it.
     const d = defaults[x.class] ?? {};
-    // A sheet field naming a property the file leaves unset claims a value for it too, so that property is read at its default.
-    const unsetIn = c => [...c.fields.keys()].filter(k => k in d && !(k in (x.props ?? {}))).map(k => [k, d[k]]);
-    const fit = c => [...Object.entries(x.props ?? {}), ...unsetIn(c)].reduce((s, [k, v]) => {
+    // A property the file leaves unset is at its default, and a sheet field that gives it (under its own name or the
+    // sheet's, such as Transp for Transparency) claims a value for it all the same.
+    const unset = Object.keys(d).filter(k => !(k in (x.props ?? {})) && !NOISE.test(k)).map(k => [k, d[k]]);
+    const fit = c => [...Object.entries(x.props ?? {}), ...unset].reduce((s, [k, v]) => {
       const { claimed, ok } = claimOf(x, c, k, v, (GIVEN[x.class] ?? {})[k]);
-      return s + (ok ? 1 : claimed ? -1 : 0);
-    }, 0) + attrs.filter(([k, v]) => c.attrs.has(k) && valueOk(c.attrs.get(k), v)).length;
+      return s + (claimed ? (ok ? 1 : -1) : 0);
+    }, 0) + [...c.attrs].reduce((s, [k, shown]) => s + (k in (x.attrs ?? {}) && valueOk(shown, x.attrs[k]) ? 1 : -1), 0);
     const covers = c => !!x.id && (c.ids.includes(x.id) || (c.span && num(x.id) >= num(c.ids[0]) && num(x.id) <= num(c.ids.at(-1))));
-    const best = list => list.map(c => [c, fit(c)]).sort((p, q) => q[1] - p[1])[0]?.[0];
+    // Equal fits go to the row with copies left, so identical rows (two rigs' joints under one heading) take one instance each.
+    const left = c => ((c.used ?? 0) < (c.ids.length || c.copies) ? 1 : 0);
+    const best = list => list.map(c => [c, fit(c), left(c)]).sort((p, q) => q[1] - p[1] || q[2] - p[2])[0]?.[0];
     const r = best(cands.filter(covers)) ?? best(cands);
     const cited = r && covers(r);
+    if (r) r.used = (r.used ?? 0) + 1;
     if (r?.span) { r.matched ??= new Set(); if (x.id) r.matched.add(num(x.id)); }
     // A copy inside an id span can't be told from the others, so a reader takes the span's first row for it.
     const rowId = cited && (r.ids.includes(x.id) ? x.id : r.ids[0]);
@@ -363,7 +370,7 @@ for (const [base, b] of bases) {
     const tick = (key, a, bb, sheet, row, v) => { count(key, a ? 1 : 0, a || bb ? 1 : 0, { sheet, row }, base, { path: x.path, value: JSON.stringify(v)?.slice(0, 160), sheet: r ? `${[...r.fields].map(([p, q]) => `${p} ${q}`).join(', ')}; ${[...r.attrs].map(([p, q]) => `${p} ${q}`).join(', ')}`.slice(0, 300) : '(no row)' }); n++; ga += a ? 1 : 0; gb += a || bb ? 1 : 0; };
     if (VISUAL.has(x.class)) tick(`${x.class}.(exists)`, !!r || isContainer, !!row);
     const given = GIVEN[x.class] ?? {};
-    for (const [k, v] of VISUAL.has(x.class) ? [...Object.entries(x.props ?? {}), ...(r ? unsetIn(r) : [])] : []) {
+    for (const [k, v] of VISUAL.has(x.class) ? [...Object.entries(x.props ?? {}), ...(r ? unset : [])] : []) {
       if (NOISE.test(k) || ((PARTS.has(x.class) || x.class === 'Attachment') && RESTATE.test(k))) continue;
       if (k in d && same(v, d[k])) { if (r) checkDefault(x, r, k, v, given[k]); continue; }
       let a = false, why = r ? 'not on sheet' : 'layer not on sheet';
@@ -410,9 +417,16 @@ const holey = spans.filter(r => r.matched && r.matched.size < +r.ids.at(-1).slic
 console.log(`\nid spans: ${spans.length}, of which ${holey.length} cover ids of other rows (e.g. ${holey.slice(0, 3).map(r => `${r.name} ${r.ids.join('…')} holds ${r.matched.size}`).join('; ')})`);
 for (const e of examples) console.log(`\n${e.page}  ${e.path}\n  value: ${e.value}\n  sheet: ${e.sheet}`);
 if (opt('--prefixes')) fs.writeFileSync(opt('--prefixes'), JSON.stringify(Object.fromEntries(perBase.filter(p => p.prefix !== undefined).map(p => [p.base, { file: bases.get(p.base).file, prefix: p.prefix }])), null, 1));
-console.log(`\nsheet values given for settings the file leaves at default: ${defaultClaims.n}, wrong: ${defaultClaims.wrong.length}`);
-for (const w of defaultClaims.wrong.slice(0, 8)) console.log(`  ${w}`);
+// The other way round: a row no instance reads as its own, or an id-less row of ×n copies read by some other number of
+// instances, describes a layer the file doesn't have.
+for (const [base, b] of bases) for (const r of b.rows) {
+  if (!r.used) defaultClaims.wrong.push(`${base}: row ${r.where} / ${r.name} (${r.cls}) ${r.ids.join(',')} matches no instance`);
+  else if (!r.ids.length && r.used !== r.copies) defaultClaims.wrong.push(`${base}: row ${r.where} / ${r.name} (${r.cls}) ×${r.copies} matches ${r.used} instances`);
+}
+console.log(`\nsheet values given for settings the file leaves at default: ${defaultClaims.n}; values or rows the file doesn't have: ${defaultClaims.wrong.length}`);
+for (const w of defaultClaims.wrong.slice(0, +(opt("--lost") ?? 30))) console.log(`  ${w}`);
 const min = opt('--min');
-if (min !== undefined && defaultClaims.wrong.length) { console.log(`\nFAIL: the sheets give ${defaultClaims.wrong.length} wrong values for settings at default`); process.exit(1); }
-if (min !== undefined && B / N < +min) { console.log(`\nFAIL: (b) ${pct(B / N)} is under ${pct(+min)}`); process.exit(1); }
-if (min !== undefined) console.log(`\nPASS: (b) ${pct(B / N)} is at least ${pct(+min)}`);
+if (min !== undefined && defaultClaims.wrong.length) { console.log(`\nFAIL: the sheets give ${defaultClaims.wrong.length} values or rows the file doesn't have`); process.exit(1); }
+const kept = under === 'a' ? A : B;
+if (min !== undefined && kept / N < +min) { console.log(`\nFAIL: (${under}) ${pct(kept / N)} is under ${pct(+min)}: ${N - kept} values lost`); process.exit(1); }
+if (min !== undefined) console.log(`\nPASS: (${under}) ${pct(kept / N)} is at least ${pct(+min)}, and no value or row the file lacks`);
