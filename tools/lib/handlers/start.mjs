@@ -1,11 +1,11 @@
 import fs from 'node:fs';
-import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, configView, plural, clock, daysBetween, skipIfLocked, rulesOn, statePath, writeText, isManual, isMap, writesAtOnce } from '../vault.mjs';
+import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, configView, plural, clock, today, skipIfLocked, rulesOn, statePath, writeText, isManual, isMap, writesAtOnce } from '../vault.mjs';
 import { statusLine } from '../status.mjs';
 import { alwaysContext, alwaysIn, fitContext, indexNote, scopeTopics, loadNotesAsync, settledNotes, deliveryFor, readDerived, clip, undelivered, knownDomain, joinList, isRetired } from '../rules.mjs';
 import { build } from '../build.mjs';
 import { markPhase, remaining, withBudget } from '../deadline.mjs';
 import { changedSinceBuild, changedSinceStopped, markStopped, noteTimesAsync, refStatsAsync } from '../cache.mjs';
-import { knowledgeDays } from '../sources.mjs';
+import { overdue } from '../refresh-schedule.mjs';
 import { touchSession, clearMarkers, markAlways, markShown, tidy, errorsSinceLint, sinceLint, claimUpkeep, upkeepClaimed } from '../sessions.mjs';
 import { proposeNote, pickNote, uncoveredNote, pagesNote } from '../instructions.mjs';
 import { routesFor, viewOf } from '../reach.mjs';
@@ -64,26 +64,20 @@ function lintNote(notes, others, { doms, vaultFolder, registered }) {
   ].join(' ') };
 }
 
-// A failed check doesn't move checked, so a source that only fails stays counted until a check goes through.
 function sourcesNote(scope, derived) {
   const { sources = {}, domains = {} } = derived;
+  const day = today();
   const stale = new Set();
   const named = [];
-  const limits = [];
   for (const d of scope) {
-    const { checkAfterDays } = knowledgeDays(d);
-    const old = (domains[d] ?? []).filter(id => {
-      const checked = sources[id]?.checked;
-      return !checked || daysBetween(checked) > checkAfterDays;
-    });
+    const old = (domains[d] ?? []).filter(id => overdue(sources[id], day));
     if (!old.length) continue;
     old.forEach(id => stale.add(id));
     named.push(d);
-    limits.push(checkAfterDays);
   }
   if (!stale.size) return '';
-  const verb = stale.size === 1 ? "hasn't" : "haven't";
-  return `Vault: ${plural(stale.size, 'source')} the ${joinList(named, 'and')} notes cite ${verb} been checked in ${plural(Math.min(...limits), 'day')}. Remind the user to run /lint in \`${toPosix(vaultPath())}\`, which refreshes them.`;
+  const verb = stale.size === 1 ? 'is' : 'are';
+  return `Vault: ${plural(stale.size, 'source')} the ${joinList(named, 'and')} notes cite ${verb} overdue for a check. Remind the user to run /lint in \`${toPosix(vaultPath())}\`, which refreshes them.`;
 }
 
 // A vault that sets no autonomy has agents write without a click, which the first session tells the user once per vault.

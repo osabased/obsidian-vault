@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import { statePath, vaultPath } from '../vault.mjs';
 import { lookupCall } from '../handlers/lookup-call.mjs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { buildIndex } from '../index.mjs';
+import { RACY_MS } from '../cache.mjs';
 
 // The free exam replay: each exam's question goes through the vault's own lookup, and it passes when its answer sits in
 // one window of the passages the lookup returns. No model runs, so a replay costs nothing and gives the same result on
@@ -62,9 +64,14 @@ export function hit(text, answer, mustNot = []) {
 export const KINDS = checkTable('exam kind', {
   lookup: {
     // Saved sources reach a lookup through the index alone, and after a commit no watcher may have built this version's
-    // index yet, which would read as a drop in every exam a source answers.
+    // index yet, which would read as a drop in every exam a source answers. A note indexed within RACY_MS of its save
+    // isn't trusted by its mtime, and the next search ranks it from its file with other scores, so a replay right after
+    // an edit gave 48 of 78 exams other passages than the next one did (.claude/improve/stable/). The build waits that
+    // window out, so every note saved before the replay is indexed as it is.
     async prepare() {
-      if (process.env.VAULT_INDEX !== '0') await buildIndex();
+      if (process.env.VAULT_INDEX === '0') return;
+      await sleep(RACY_MS);
+      await buildIndex();
     },
     async passages(exam) {
       const r = await lookupCall({ questions: exam.q, cwd: vaultPath(), args: { prompt: exam.q } });
