@@ -39,21 +39,34 @@ function undeliveredNote(scope, vaultFolder, notes) {
 // The notes walked were stat'ed already, so others holds the times of the notes in the other folders.
 // The first overdue session of the day outside the vault folder starts upkeep, which runs /lint's fixes and drafts in a
 // background subagent for the session's domains; a session in the vault folder can run /lint with the user instead.
-// It gives the reminder, and the upkeep line where this session may start upkeep, which the caller claims only once the
-// line fits its output.
+// Otherwise the first session of the day, in any folder, starts the radar when refresh.series names a series to watch:
+// refresh, and taking in what it found new or changed, which no one runs with the user, as no one asks for a source
+// that doesn't exist yet. It gives the reminder, and the line that starts upkeep or the radar where this session may,
+// which the caller claims, as claim, only once the line fits its output.
 function lintNote(notes, others, { doms, vaultFolder, registered }) {
   const { days, changed, lintDays, upkeepDays } = sinceLint([...notes.map(n => n.saved), ...others]);
   const { remindAfterDays, remindAfterNotes, upkeep } = config().lint;
-  if (!changed || (days !== null && days < remindAfterDays && changed < remindAfterNotes)) return null;
+  const vault = toPosix(vaultPath());
+  const watching = registered && upkeep !== false && [].concat(config().refresh.series ?? []).length > 0;
+  const radar = () => (watching && !upkeepClaimed('radar') ? [
+    "Vault: Start the vault's radar now in a background subagent, on a model you pick, and tell the user in a line that it runs:",
+    `brief it to follow Radar in \`${vault}/.claude/skills/lint/SKILL.md\`, and to report what it found and changed.`,
+  ].join(' ') : '');
+  if (!changed || (days !== null && days < remindAfterDays && changed < remindAfterNotes)) {
+    const line = radar();
+    return line ? { remind: '', upkeep: line, claim: 'radar' } : null;
+  }
   const ago = d => (d ? `${plural(d, 'day')} ago` : 'today');
   const notesSince = `${plural(changed, 'note')} changed since`;
   const lint = lintDays === null ? "hasn't run yet" : `last ran ${ago(lintDays)}`;
   const ran = days === null ? `hasn't run yet, and the vault has ${plural(changed, 'note')}`
     : `${lint}${upkeepDays === null ? '' : `, upkeep ${ago(upkeepDays)}`}, and ${notesSince}`;
-  const vault = toPosix(vaultPath());
   const to = `the user to run /lint in \`${vault}\`.`;
   const remind = `Vault: /lint ${ran}. Remind ${to}`;
-  if (vaultFolder || !registered || upkeep === false || upkeepClaimed()) return { remind, upkeep: '' };
+  if (vaultFolder || !registered || upkeep === false || upkeepClaimed()) {
+    const line = radar();
+    return { remind, upkeep: line && `${remind}\n${line}`, claim: 'radar' };
+  }
   const scope = [...new Set([...doms, 'global'])];
   const drafts = scope.filter(d => !writesAtOnce(d, 'upkeep'));
   const how = drafts.length ? `, drafting every change for ${joinList(drafts, 'and')} into the review queue` : '';
@@ -61,7 +74,7 @@ function lintNote(notes, others, { doms, vaultFolder, registered }) {
     `Vault: /lint ${ran}. Start upkeep now in a background subagent, on a model you pick, and tell the user in a line that it runs:`,
     `brief it to follow Upkeep in \`${vault}/.claude/skills/lint/SKILL.md\` for ${joinList(scope, 'and')}${how}, and to report what it changed, queued and found.`,
     `If you can't start a background subagent, remind ${to}`,
-  ].join(' ') };
+  ].join(' '), claim: 'upkeep' };
 }
 
 function sourcesNote(scope, derived) {
@@ -230,7 +243,7 @@ export async function start(event, agent) {
   let { text: context, kept } = fitContext(sections(lint?.upkeep || lint?.remind || ''));
   // Upkeep is claimed only once its line fits, so a session that never shows it leaves it to the next one; a session that
   // lost the claim to another shows the reminder instead.
-  if (lint?.upkeep && kept[lintAt] && !guarded('upkeep claim', claimUpkeep, false)) ({ text: context, kept } = fitContext(sections(lint.remind)));
+  if (lint?.upkeep && kept[lintAt] && !guarded('upkeep claim', () => claimUpkeep(lint.claim), false)) ({ text: context, kept } = fitContext(sections(lint.remind)));
   // Only the rules in the block count as shown, but those the block cut for size are marked too, since it points to
   // active.md for them. A block the output budget left out marks nothing, so the next prompt brings its rules.
   if (told && kept[toldAt]) guarded('default note', markTold);

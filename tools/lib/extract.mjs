@@ -14,9 +14,43 @@ export const HTML_EXTRACTOR = {
   name: 'html',
   mod: {
     kinds: ['web'], extensions: [], version: '1',
-    extract: file => ({ kind: 'web', parts: [{ text: htmlBody(pageHtml(file, parse(fs.readFileSync(file, 'utf8')).body) ?? '').replace(/^(?=\[(?:p\.|t=))/gm, '\\') }] }),
+    extract: file => {
+      const html = pageHtml(file, parse(fs.readFileSync(file, 'utf8')).body) ?? '';
+      const body = htmlBody(html);
+      const data = body.split(/\s+/).length < SHELL_WORDS ? pageData(html) : '';
+      return { kind: 'web', parts: [{ text: `${body}${data ? `\n\n## Page data\n\n${data}` : ''}`.replace(/^(?=\[(?:p\.|t=))/gm, '\\') }] };
+    },
   },
 };
+
+// A page Next.js renders in the browser carries its content as JSON in a __NEXT_DATA__ script, and its HTML may hold
+// little more than the site's menus: a release-notes page on create.roblox.com read as 64 words. A page that reads as
+// fewer than SHELL_WORDS words is such a shell, while one that reads fully would come out twice. The page's own data, under
+// pageProps.data where the site keeps it there, reads as a line for each prose string, the last of an object's followed by
+// its short labels.
+const SHELL_WORDS = 200;
+const PROSE = v => typeof v === 'string' && v.length >= 20 && /\s/.test(v);
+const LABEL_KEY = /(?:id|key|url|href|path|src)$/i;
+function pageData(html) {
+  const json = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i)?.[1];
+  let props;
+  try { props = json && JSON.parse(json)?.props?.pageProps; } catch { return ''; }
+  if (!props || typeof props !== 'object') return '';
+  const lines = [];
+  const walk = (o, depth) => {
+    if (depth > 40) return;
+    const values = Object.entries(o);
+    const prose = values.filter(([, v]) => PROSE(v)).map(([, v]) => v.replace(/\s+/g, ' ').trim());
+    if (prose.length && !Array.isArray(o)) {
+      const labels = values.filter(([k, v]) => typeof v === 'string' && v.trim() && !PROSE(v) && v.length <= 40 && !LABEL_KEY.test(k)).map(([, v]) => v.trim());
+      if (labels.length) prose.push(`${prose.pop()} (${labels.join(', ')})`);
+    }
+    lines.push(...prose);
+    for (const [, v] of values) if (v && typeof v === 'object') walk(v, depth + 1);
+  };
+  walk(props.data && typeof props.data === 'object' ? props.data : props, 0);
+  return [...new Set(lines)].join('\n\n');
+}
 
 // A bad result from an extractor: its line is failed, and nothing is written for that file.
 class Failed extends Error {}

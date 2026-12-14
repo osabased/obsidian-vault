@@ -55,7 +55,7 @@ Work in the vault root. `reference/notes.md` has the note and page formats. Whil
 
 A background subagent runs this when session start finds /lint overdue. No one answers you: what only the user can do goes in your report, and the queue waits for their /lint. Your brief names the domains you cover, global among them; read and change only their notes. Refresh and `lint --fix` still run on the whole vault. Your shell starts in a project, not the vault, so `<vault>` is the vault folder, your brief's path to this file less `/.claude/skills/lint/SKILL.md`, and every script of `tools/` this file names, steps 1 to 5 included, runs as `node "<vault>/tools/<script>"`.
 
-1. Run step 1.
+1. Run step 1, and take in each `new` source it prints as Radar step 2 says.
 2. Run `node "<vault>/tools/review.mjs" upkeep` in place of `review.mjs status`: the same status, but it leaves the hook-error line and the reminder to the user's /lint. Work its sections for your domains as step 2 says.
 3. Run step 3 with `node "<vault>/tools/lint.mjs" --fix --unattended`, which marks its fixes unattended in changes.md.
 4. Read your domains' notes as step 4 says, less the pages whose `known_by` is `recheck.model` in `vault.config.json`: the model already answers them right, so they get no upkeep. A page lint says changed since its check keeps its upkeep, and goes in your report for a re-check, which spends, so only the user starts one.
@@ -67,3 +67,13 @@ A background subagent runs this when session start finds /lint overdue. No one a
    - Work lint's page-shape warnings in your domains. Split a section over the size limit under headings of its own, by subject. Move only a long table or list of values to a new file under `raw/refs/`, and cite it. For a page under the cited share, cite each claim a source the vault holds backs with a footnote; label a claim `measured` only where the page gives its date and how, and `rule of thumb` or `unverified` only once you looked for a source and found none. Run `node "<vault>/tools/lint.mjs"` again and fix any warning your change made.
    - For each page status lists under "Pages no session was served or opened", draft its action: a merge as the target page's whole new text (`page` and `text`), then the merged page's deletion (`page` and `delete: true`); a deletion as `page` and `delete: true`. Rework a topic page's keywords and summary yourself. Leave a page status marks as queued or dropped.
 6. Run `node "<vault>/tools/review.mjs" upkeep-done`, which resets the reminder's clock. Done when each finding from steps 2 to 4 in your domains is fixed, written, drafted, recorded or in your report. Report in a few lines what you changed, queued and found, and what needs the user.
+
+## Radar
+
+A background subagent runs this once a day, started by the first session of the day when `refresh.series` in `vault.config.json` names a numbered series to watch, such as the engine's release notes. No one answers you: what only the user can do goes in your report. `<vault>` and how scripts run are as Upkeep says.
+
+1. Run `node "<vault>/tools/refresh.mjs"`. It checks the sources due and saves each next page of a watched series as a new source, printing a `new` line for it. With no `new` or `changed` line, report that in one line and stop.
+2. Take in each `new` source as `/ingest batch` takes in one (`<vault>/.claude/skills/ingest/SKILL.md`, Batch), pages only: read it through the text version its line names, write its source page, and fold what it changes into the pages it touches, such as a feature's status going from Pending to Live, citing it.
+3. For each `changed` source, update the pages that cite it from the newer copy, as step 2 of /lint says for the notes a changed source left unverified.
+4. Write pages as AGENTS.md's Pages says; an edit the vault refuses goes through the vault's `propose` tool with `page` and its whole new `text`, which queues it for the user. Run `node "<vault>/tools/lint.mjs" --fix --unattended` and fix any error it leaves in a page you wrote.
+5. Report in a few lines each new and changed source and the pages you changed for it; `changes.md` lists each edit with the id that undoes it.

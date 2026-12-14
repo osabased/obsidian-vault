@@ -421,6 +421,44 @@ async function inPool(items, n, f) {
   return out;
 }
 
+// A numbered series in refresh.series, such as release notes at https://…/release-notes-{n}, brings in its pages the day
+// they're published: each run asks for the numbers after the highest one saved, up to the first that doesn't answer, so
+// a series that skips a number stops there. Each page that answers is saved as a new source beside that highest one,
+// named for it with the number changed. A template no saved page matches has nothing to count from.
+const AHEAD = 5;
+async function probeSeries(chains, copies) {
+  const found = [];
+  const failed = [];
+  for (const template of [].concat(config().refresh.series ?? [])) {
+    const parts = String(template).split('{n}');
+    if (parts.length !== 2 || !isUrl(template)) {
+      failed.push(`failed series ${template}: refresh.series takes URLs with one {n} where the number goes`);
+      continue;
+    }
+    const [head, tail] = parts;
+    const numbered = [...copies.entries()].flatMap(([id, c]) => {
+      const url = String(c?.data.url ?? '');
+      const n = url.startsWith(head) && url.endsWith(tail) ? url.slice(head.length, url.length - tail.length) : '';
+      return /^\d+$/.test(n) ? [{ id, n: Number(n), digits: n }] : [];
+    }).sort((a, b) => b.n - a.n);
+    if (!numbered.length) {
+      failed.push(`failed series ${template}: no saved source is a page of it; save one in raw/refs/ to count from`);
+      continue;
+    }
+    const top = numbered[0];
+    const stem = copyStem(chains.chains.get(top.id)[0]);
+    const dir = path.posix.dirname(chains.chains.get(top.id)[0]);
+    for (let n = top.n + 1; n <= top.n + AHEAD; n++) {
+      const url = `${head}${n}${tail}`;
+      const got = await guarded(() => fetchText(url, {}));
+      if (got.result === 'failed' || got.text === undefined) break;
+      const name = stem.includes(top.digits) ? stem.replace(new RegExp(`${top.digits}(?!.*${top.digits})`), String(n)) : `${stem}-${n}`;
+      found.push({ url, rel: `${dir}/${name}.md`, text: got.text, fields: { url, fetched: today(), etag: got.etag, last_modified: got.lastModified, sha256: sha256(got.text) } });
+    }
+  }
+  return { found, failed };
+}
+
 // Checks the sources due, or with all every source, and returns the lines refresh prints, the tally last.
 async function refresh(all) {
   ({ timeoutSeconds, maxBytes } = config().refresh);
@@ -449,6 +487,7 @@ async function refresh(all) {
   const checked = await inPool([...urls.keys()], 8, i => (fetched[i].result === 'failed' ? fetched[i]
     : guarded(() => checkUrl(urls[i], chains.chains.get(urls[i]), chains, fetched[i], copies.get(urls[i]), sameOnSite))));
   for (const [i, id] of urls.entries()) results.set(id, checked[i]);
+  const series = await probeSeries(chains, copies);
 
   // The copies are written under build.lock, where their names are taken, and before build reads raw/refs/ for the chains.
   // A copy another refresh or an /ingest saved since the check read the chain would fork it, so the chain is read again
@@ -456,7 +495,7 @@ async function refresh(all) {
   build({
     apply: derived => {
       const sources = { ...derived.sources };
-      const now = [...results.values()].some(r => r.copy) ? sourceChains() : chains;
+      const now = [...results.values()].some(r => r.copy) || series.found.length ? sourceChains() : chains;
       for (let [id, r] of results) {
         const w = sources[id] ?? {};
         const latest = now.chains.get(id)?.at(-1);
@@ -475,13 +514,19 @@ async function refresh(all) {
           ? { ...w, tried: day, result: 'failed', why: r.why }
           : { ...w, checked: day, every: nextEvery(w, r.result, isDue(w, day)), result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
       }
+      // A page of a series another run saved since is that run's to report.
+      for (const f of series.found) {
+        if (now.chains.has(normUrl(f.url)) || fs.existsSync(vaultPath(...f.rel.split('/')))) continue;
+        writeText(vaultPath(...f.rel.split('/')), `${frontmatter(f.fields)}${f.text}`);
+        f.saved = true;
+      }
       return { ...derived, sources };
     },
   });
   const after = readDerived() ?? {};
   // An agent reads a changed page through its text version: a page saved as HTML is mostly markup.
   const texts = new Map();
-  for (const { copy } of results.values()) {
+  for (const { copy } of [...results.values(), ...series.found.filter(f => f.saved).map(f => ({ copy: f }))]) {
     if (!copy?.rel) continue;
     let line;
     try { line = await extractOne(copy.rel, [], false, new Map()); } catch (e) { line = `failed ${copy.rel}: ${e.message}`; }
@@ -498,9 +543,12 @@ async function refresh(all) {
     return `${r.result} ${id}: ${shown}${r.detail ?? ''}${texts.get(r.copy.rel) ?? ''}`;
   });
   const unverified = Object.keys(after.unverified ?? {}).length;
+  const added = series.found.filter(f => f.saved);
   return [
     ...lines,
-    `${plural(ids.length, 'source')}: ${Object.entries(tally).map(([k, n]) => `${n} ${k}`).join(', ')}${every.length > ids.length ? `; ${every.length - ids.length} not due` : ''}. ${plural(unverified, 'note')} unverified.`,
+    ...series.failed,
+    ...added.map(f => `new ${f.url}: ${f.rel}${texts.get(f.rel) ?? ''}`),
+    `${plural(ids.length, 'source')}: ${Object.entries(tally).map(([k, n]) => `${n} ${k}`).join(', ')}${every.length > ids.length ? `; ${every.length - ids.length} not due` : ''}${added.length ? `; ${added.length} new` : ''}. ${plural(unverified, 'note')} unverified.`,
   ];
 }
 

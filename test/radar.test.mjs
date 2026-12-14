@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeVault, serve, sha256, withFields, sessionId } from './fixture.mjs';
+
+// The vault keeping itself current: refresh takes in the next pages of a numbered series the day they're published, and
+// the first session of the day starts the radar, which runs refresh and takes in what it found.
+
+const DAY = 864e5;
+
+test('refresh saves the next pages of a numbered series as new sources, once', async t => {
+  // Like create.roblox.com, the notes come as Next.js page data, which the browser renders; the HTML holds only the menus.
+  const data = n => JSON.stringify({ props: { pageProps: { navigation: [{ title: 'Some menu entry of the site' }], data: { releaseNoteContents: {
+    title: `Release notes for ${n}`, content: [{ ReleaseNotesText: `Adds Thing${n}.Shiny to every part.`, ReleaseNotesType: 'Improvements', Status: 'Pending', anchorId: 'note-75b71efd1a0bd55e' }],
+  } } } } });
+  const page = n => `<!DOCTYPE html><html><body><nav>Docs menu</nav><script id="__NEXT_DATA__" type="application/json">${data(n)}</script></body></html>`;
+  const server = await serve(t, {
+    '/notes/release-1': { body: page(1) },
+    '/notes/release-2': { body: page(2), etag: '"r2"' },
+    '/notes/release-3': { body: page(3) },
+  });
+  const series = server.url('/notes/release-{n}');
+  const v = makeVault(t, { config: { refresh: { series: [series] } } });
+  v.write('raw/refs/notes-release-1.md', withFields({ url: server.url('/notes/release-1'), fetched: '2026-10-01', sha256: sha256(page(1)) }, page(1)));
+  const r = await v.runAsync('refresh.mjs', []);
+  assert.equal(r.code, 0, r.stderr);
+  const found = r.stdout.split('\n').filter(l => l.startsWith('new '));
+  assert.equal(found.length, 2, r.stdout);
+  assert.ok(found[0].startsWith(`new ${server.url('/notes/release-2')}: raw/refs/notes-release-2.md`), r.stdout);
+  assert.ok(found[1].startsWith(`new ${server.url('/notes/release-3')}: raw/refs/notes-release-3.md`), r.stdout);
+  const saved = v.read('raw/refs/notes-release-2.md');
+  assert.match(saved, /^sha256: /m);
+  assert.match(saved, /^etag: /m);
+  assert.ok(saved.endsWith(page(2)), saved);
+  const text = v.read(found[0].match(/, as text (\S+)/)[1]);
+  assert.match(text, /^Adds Thing2\.Shiny to every part\. \(Improvements, Pending\)$/m, text);
+  assert.doesNotMatch(text, /menu entry|note-75b/, text);
+
+  const again = await v.runAsync('refresh.mjs', []);
+  assert.equal(again.code, 0, again.stderr);
+  assert.ok(!again.stdout.split('\n').some(l => l.startsWith('new ')), `a second run took a page in again:\n${again.stdout}`);
+});
+
+test('the first session of the day starts the radar when a series is watched, though /lint is not overdue', t => {
+  const v = makeVault(t, { config: { refresh: { series: ['https://example.com/notes/release-{n}'] } } });
+  v.write('.state/lint.json', `${JSON.stringify({ at: new Date(Date.now() - DAY).toISOString(), errors: 0 })}\n`);
+  const context = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
+  assert.match(context, /Start the vault's radar now in a background subagent/, context);
+  assert.match(context, /Radar in `[^`]+\/\.claude\/skills\/lint\/SKILL\.md`/, context);
+  const later = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
+  assert.doesNotMatch(later, /radar/, 'the radar started twice in a day');
+});
