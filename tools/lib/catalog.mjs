@@ -99,7 +99,7 @@ const quoted = (t, prefix) => `"${t.replace(/"/g, '""')}"${prefix ? '*' : ''}`;
 // are stored, so a search shows the numbers. Binary text from another extractor would print as noise; it shows its size.
 // oxlint-disable-next-line no-control-regex
 const BINARY = /[\u0000-\u0008\u000E-\u001F�]/;
-const shown = v => (v?.binary_len === undefined ? v : `(binary, ${v.binary_len} bytes) ${v.f32 ? `float32s ${v.f32.join('/')}` : `hex ${v.hex}`}`);
+const shown = v => (v?.binary_len === undefined ? v : `(binary, ${v.binary_len} bytes) ${v.f32 ? `float32s ${v.f32.join('/')}` : `hex ${v.hex.slice(0, 64)}${v.hex.length > 64 ? '…' : ''}`}`);
 const readable = x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === 'string' && BINARY.test(v) ? `(binary, ${v.length} chars)` : shown(v)]));
 
 // What a part is, apart from where it sits: derived's children, depth and place (at, to) put it in its file.

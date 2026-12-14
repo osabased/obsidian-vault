@@ -44,6 +44,11 @@ test('a range of rows is checked row by row', async t => {
   assert.equal(found.length, 1, JSON.stringify(found));
   assert.match(found[0].msg, /#2\b/);
   assert.doesNotMatch(found[0].msg, /#1\b|#3\b/);
+  v.write('catalog/ref.jsonl', catalog(...Array.from({ length: 700 }, (_, i) => i + 1).filter(n => n !== 300).map(n => row(n, 'a'))));
+  v.write('wiki/glim/code/slash.md', page('Layers #1-#700.'));
+  const long = await lintFound(v, ROW);
+  assert.equal(long.length, 1, JSON.stringify(long));
+  assert.match(long[0].msg, /#300\b/);
 });
 
 test('a cited row whose content changed since lint saw the page agree is warned until the page is edited', async t => {

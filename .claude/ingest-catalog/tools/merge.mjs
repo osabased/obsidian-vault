@@ -9,6 +9,7 @@
 // first, so a rerun starts from the copy's own pages. Exits 1 after the merge when it refused a page or a source line.
 import fs from 'node:fs';
 import path from 'node:path';
+import { splitLayers } from './common.mjs';
 
 const SECTION = 4500;
 const FOLDER = 'raw/refs/vfx-open-source-refs';
@@ -60,30 +61,6 @@ for (const dir of dirs) {
   }
 }
 
-// A generated layers page can run past lint's maxPageChars (40,000), where lint stops checking its sections and an agent
-// can't read it whole. Such a page is cut at its ## sections, each kept whole with its footnote, into <slug>.md and
-// <slug>-2.md, <slug>-3.md…; the first part keeps the keywords and links the rest, the rest link back.
-function splitLayers(name, text) {
-  const PART = 36000;
-  const m = /^(---\n[\s\S]*?\n---\n)([\s\S]*)$/.exec(text);
-  if (!name.endsWith('-layers.md') || !m || m[2].length <= PART) return [[name, text]];
-  const slug = name.slice(0, -3);
-  const [head, ...secs] = m[2].split(/\n(?=## )/);
-  const parts = [[]];
-  for (const s of secs) {
-    if (parts.at(-1).length && parts.at(-1).join('\n').length + s.length > PART - head.length - 400) parts.push([]);
-    parts.at(-1).push(s);
-  }
-  const names = parts.map((_, i) => (i ? `${slug}-${i + 1}` : slug));
-  const title = (/^# (.*)$/m.exec(head) ?? [, slug])[1];
-  return parts.map((secsOfPart, i) => {
-    const front = i ? m[1].replace(/^summary: .*$/m, `summary: 'Part ${i + 1} of ${parts.length} of ${title}: ${secsOfPart.length} more containers, starting at [[${slug}]].'`)
-      .replace(/^keywords: .*\n/m, '') : m[1];
-    const intro = i ? `# ${title}, part ${i + 1}\n\nPart ${i + 1} of ${parts.length} of the sheet that starts at [[${slug}]].\n`
-      : `${head.trimEnd()}\n\nThe sheet runs on over ${parts.length} pages: ${names.slice(1).map(n => `[[${n}]]`).join(', ')}.\n`;
-    return [`${names[i]}.md`, `${front}${intro}\n${secsOfPart.join('\n').trimEnd()}\n`];
-  });
-}
 
 const pilot = fs.readFileSync(path.join(KIT, 'pilot', sourceName), 'utf8').replace(/\r\n/g, '\n');
 const [, front, body] = /^(---\n[\s\S]*?\n---\n)([\s\S]*)$/.exec(pilot);
