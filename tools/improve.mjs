@@ -14,7 +14,8 @@ against the last replay as red. nightly runs due, then a round only when a reaso
 // The change journal's kind for a page the loop itself lands, which is never a reason to run again.
 export const LOOP_KIND = 'improve';
 const SHOWN = 5;
-const GROWTH = { chars: 1.05, ms: 1.5 };
+// Five replays of the same vault ranged 781-1,234 ms a question (1.58x), so ms needs a wider margin than chars.
+const GROWTH = { chars: 1.05, ms: 2 };
 // Below this many ms a question, a slower lookup is scheduling noise, not a regression.
 const MS_FLOOR = 25;
 // A lock a killed run left is taken over only on the second try, so a start waits briefly before it skips.

@@ -1,0 +1,1337 @@
+{
+ "date": "2026-12-13",
+ "window": 600,
+ "share": 0.5,
+ "summary": {
+  "null": {
+   "pass": 0,
+   "pass_strict": 0,
+   "pass_keyed": 0,
+   "n": 28,
+   "answer_present": 0,
+   "stale_in_answer_window": 0,
+   "stale_anywhere": 0,
+   "chars_per": 0
+  },
+  "oracle": {
+   "pass": 28,
+   "pass_strict": 28,
+   "pass_keyed": 28,
+   "n": 28,
+   "answer_present": 28,
+   "stale_in_answer_window": 0,
+   "stale_anywhere": 0,
+   "chars_per": 26687
+  },
+  "oracle-old": {
+   "pass": 13,
+   "pass_strict": 7,
+   "pass_keyed": 0,
+   "n": 28,
+   "answer_present": 16,
+   "stale_in_answer_window": 9,
+   "stale_anywhere": 13,
+   "chars_per": 25224
+  },
+  "baseline": {
+   "pass": 25,
+   "pass_strict": 21,
+   "pass_keyed": 22,
+   "n": 28,
+   "answer_present": 26,
+   "stale_in_answer_window": 5,
+   "stale_anywhere": 6,
+   "pages_only_pass": 16,
+   "raw_only_pass": 22,
+   "exams_served_a_superseded_copy": 4,
+   "chars_per": 20740
+  },
+  "headroom": 3,
+  "headroom_keyed": 6
+ },
+ "exams": {
+  "t01": {
+   "null": {
+    "id": "t01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t01",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": true,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t01",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 25649
+   }
+  },
+  "t02": {
+   "null": {
+    "id": "t02",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t02",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t02",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t02",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19729
+   }
+  },
+  "t03": {
+   "null": {
+    "id": "t03",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t03",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t03",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t03",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "pages_only_pass": true,
+    "raw_only_pass": false,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 19054
+   }
+  },
+  "t04": {
+   "null": {
+    "id": "t04",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t04",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t04",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t04",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": false,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19305
+   }
+  },
+  "t05": {
+   "null": {
+    "id": "t05",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t05",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t05",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t05",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": false,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19532
+   }
+  },
+  "t06": {
+   "null": {
+    "id": "t06",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t06",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t06",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t06",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": false,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 18954
+   }
+  },
+  "t07": {
+   "null": {
+    "id": "t07",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t07",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t07",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t07",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": false,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19447
+   }
+  },
+  "t08": {
+   "null": {
+    "id": "t08",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t08",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t08",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t08",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "pages_only_pass": false,
+    "raw_only_pass": false,
+    "superseded_copies_served": [
+     "raw/refs/roblox-surface-appearance.md"
+    ],
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19748
+   }
+  },
+  "t09": {
+   "null": {
+    "id": "t09",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t09",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t09",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t09",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": false,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 25616
+   }
+  },
+  "t10": {
+   "null": {
+    "id": "t10",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t10",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t10",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t10",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19648
+   }
+  },
+  "t11": {
+   "null": {
+    "id": "t11",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t11",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t11",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t11",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": false,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19480
+   }
+  },
+  "t12": {
+   "null": {
+    "id": "t12",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t12",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t12",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t12",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19669
+   }
+  },
+  "t13": {
+   "null": {
+    "id": "t13",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t13",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t13",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t13",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19360
+   }
+  },
+  "t14": {
+   "null": {
+    "id": "t14",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t14",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t14",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t14",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": false,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19405
+   }
+  },
+  "t16": {
+   "null": {
+    "id": "t16",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t16",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t16",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t16",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19568
+   }
+  },
+  "t17": {
+   "null": {
+    "id": "t17",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "t17",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 15326
+   },
+   "oracle-old": {
+    "id": "t17",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 12995
+   },
+   "baseline": {
+    "id": "t17",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": false,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19207
+   }
+  },
+  "c01": {
+   "null": {
+    "id": "c01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "c01",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 60317
+   },
+   "oracle-old": {
+    "id": "c01",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 59254
+   },
+   "baseline": {
+    "id": "c01",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": false,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 19988
+   }
+  },
+  "c02": {
+   "null": {
+    "id": "c02",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "c02",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 60317
+   },
+   "oracle-old": {
+    "id": "c02",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 59254
+   },
+   "baseline": {
+    "id": "c02",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 21453
+   }
+  },
+  "c03": {
+   "null": {
+    "id": "c03",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "c03",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 60317
+   },
+   "oracle-old": {
+    "id": "c03",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 59254
+   },
+   "baseline": {
+    "id": "c03",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 21512
+   }
+  },
+  "c04": {
+   "null": {
+    "id": "c04",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "c04",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 60317
+   },
+   "oracle-old": {
+    "id": "c04",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 59254
+   },
+   "baseline": {
+    "id": "c04",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [
+     "raw/refs/zendle-meyer-over-adolescents-loot-boxes.md"
+    ],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 21908
+   }
+  },
+  "c05": {
+   "null": {
+    "id": "c05",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "c05",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 60317
+   },
+   "oracle-old": {
+    "id": "c05",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": true,
+    "chars": 59254
+   },
+   "baseline": {
+    "id": "c05",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": false,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 21628
+   }
+  },
+  "c06": {
+   "null": {
+    "id": "c06",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "c06",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 60317
+   },
+   "oracle-old": {
+    "id": "c06",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 59254
+   },
+   "baseline": {
+    "id": "c06",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 21856
+   }
+  },
+  "c07": {
+   "null": {
+    "id": "c07",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "c07",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 60317
+   },
+   "oracle-old": {
+    "id": "c07",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 59254
+   },
+   "baseline": {
+    "id": "c07",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": false,
+    "pages_only_pass": true,
+    "raw_only_pass": false,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 21982
+   }
+  },
+  "c08": {
+   "null": {
+    "id": "c08",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "c08",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 60317
+   },
+   "oracle-old": {
+    "id": "c08",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 59254
+   },
+   "baseline": {
+    "id": "c08",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 21935
+   }
+  },
+  "a01": {
+   "null": {
+    "id": "a01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "a01",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 7928
+   },
+   "oracle-old": {
+    "id": "a01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 7928
+   },
+   "baseline": {
+    "id": "a01",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": true,
+    "pages_only_pass": true,
+    "raw_only_pass": true,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 19570
+   }
+  },
+  "r01": {
+   "null": {
+    "id": "r01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "r01",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 2719
+   },
+   "oracle-old": {
+    "id": "r01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 2731
+   },
+   "baseline": {
+    "id": "r01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "pages_only_pass": false,
+    "raw_only_pass": false,
+    "superseded_copies_served": [
+     "raw/refs/roblox-release-notes-742.md",
+     "raw/refs/gamedev-behind-design-belveth.md"
+    ],
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": true,
+    "chars": 20760
+   }
+  },
+  "m01": {
+   "null": {
+    "id": "m01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "m01",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 4417
+   },
+   "oracle-old": {
+    "id": "m01",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": true,
+    "chars": 2864
+   },
+   "baseline": {
+    "id": "m01",
+    "pass": true,
+    "pass_strict": false,
+    "pass_keyed": true,
+    "pages_only_pass": false,
+    "raw_only_pass": true,
+    "superseded_copies_served": [
+     "raw/refs/roblox-release-notes-739.md",
+     "raw/refs/roblox-release-notes-729.md"
+    ],
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 22732
+   }
+  },
+  "m02": {
+   "null": {
+    "id": "m02",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 0
+   },
+   "oracle": {
+    "id": "m02",
+    "pass": true,
+    "pass_strict": true,
+    "pass_keyed": true,
+    "answer_present": true,
+    "stale_in_answer_window": false,
+    "stale_anywhere": false,
+    "chars": 4417
+   },
+   "oracle-old": {
+    "id": "m02",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "answer_present": false,
+    "stale_in_answer_window": false,
+    "stale_anywhere": true,
+    "chars": 10796
+   },
+   "baseline": {
+    "id": "m02",
+    "pass": false,
+    "pass_strict": false,
+    "pass_keyed": false,
+    "pages_only_pass": false,
+    "raw_only_pass": false,
+    "superseded_copies_served": [],
+    "answer_present": true,
+    "stale_in_answer_window": true,
+    "stale_anywhere": true,
+    "chars": 22017
+   }
+  }
+ },
+ "headroom": [
+  "t08",
+  "r01",
+  "m02"
+ ],
+ "headroom_keyed": [
+  "t03",
+  "t08",
+  "t17",
+  "c07",
+  "r01",
+  "m02"
+ ]
+}
