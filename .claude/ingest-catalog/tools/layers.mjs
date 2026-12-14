@@ -7,12 +7,15 @@ if (!file) { console.error('usage: node layers.mjs <page-lines file> "<Effect na
 const LIMIT = 1050;
 const blocks = [];
 let cur = null;
+const unread = [];
 for (const line of fs.readFileSync(linesFile, 'utf8').split(/\r?\n/)) {
   const m = line.match(/^`(.+)`$/);
   if (m) { cur = blocks.find(b => b.where === m[1]) ?? (blocks.push({ where: m[1], items: [] }), blocks.at(-1)); continue; }
-  const l = line.match(/^- \*\*(.+?)\*\*(.*?) ?((?:#\d+[ …]*)*)(×\d+)?: (.*?)(?:; tex (\S+))?$/);
-  if (l) cur.items.push({ id: +(l[3].match(/\d+/)?.[0] ?? 1e9), row: `| ${l[1]}${l[2]}${l[4] ? ` ${l[4]}` : ''} | ${l[3].trim()} | ${l[5].replace(/\|/g, '/')} | ${l[6] ?? ''} |` });
+  const l = line.match(/^- \*\*(.+?)\*\*(.*?) ?((?:#\d+[ …-]*)*)(×\d+)?:(?: (.*?))?(?:; tex (\S+))?$/);
+  if (l && cur) cur.items.push({ id: +(l[3].match(/\d+/)?.[0] ?? 1e9), row: `| ${l[1]}${l[2]}${l[4] ? ` ${l[4]}` : ''} | ${l[3].trim()} | ${(l[5] ?? '').replace(/\|/g, '/')} | ${l[6] ?? ''} |` });
+  else if (line.startsWith('- ')) unread.push(line);
 }
+if (unread.length) { console.error(`layers.mjs: ${unread.length} lines read as no layer, e.g.\n${unread.slice(0, 3).join('\n')}`); process.exit(1); }
 for (const b of blocks) b.first = Math.min(...b.items.map(i => i.id));
 blocks.sort((a, b) => a.first - b.first);
 const HEAD = '| Layer | Row | Settings | Texture |\n|---|---|---|---|';
@@ -30,7 +33,7 @@ for (const b of blocks) {
     n++;
     const tag = `${fn}${n}`;
     const part = chunks.length > 1 ? ` (${i + 1} of ${chunks.length})` : '';
-    out.push(`## ${effect} layers: ${b.where}${part}\n\nLayers and parts under \`${b.where}\`, with the settings that differ from a new instance's (Pos is the part's place in the file, or the attachment's offset from its part); \`a→b@t→c\` is a sequence passing b at time t of the life, and \`still\` a speed under 0.05.[^${tag}]\n\n${HEAD}\n${c.join('\n')}\n\n[^${tag}]: measured ${date} · Lune read, read-only, of raw/refs/vfx-open-source-refs/${file}\n`);
+    out.push(`## ${effect} layers: ${b.where}${part}\n\nLayers and parts under \`${b.where}\`: settings that differ from a new instance's, then after \`;\` attributes. Pos: a part's place in the file, an attachment's offset from its part; \`a→b@t→c\`: a sequence passing b at time t of the life, \`±\` its spread; \`still\`: speed under 0.05.[^${tag}]\n\n${HEAD}\n${c.join('\n')}\n\n[^${tag}]: measured ${date} · Lune read, read-only, of raw/refs/vfx-open-source-refs/${file}\n`);
   });
 }
 if (!out.length) { console.error(`layers.mjs: no layer lines in ${file}; pass the output of sheet.mjs --page`); process.exit(1); }

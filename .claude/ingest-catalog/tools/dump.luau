@@ -3,6 +3,7 @@
 --   lune run dump.luau <file> dump <path prefix>      every instance under the prefix as a JSON line
 --   lune run dump.luau <file> src <path prefix>       the Source of every script under the prefix
 --   lune run dump.luau <file> count                   every class in the file and its count
+--   lune run dump.luau <file> defaults <Class,Class>  a new instance's value of each property, per class
 -- dump lines: path, class, props (every scriptable property off its default, plus positions and sizes always),
 -- attrs (a binary attribute as hex and as little-endian float32s), derived (keyframes, markers, sound and light data).
 local fs = require("@lune/fs")
@@ -195,24 +196,18 @@ local function pathOf(inst)
 end
 
 local function find(prefix)
+	-- Every root's GetDescendants, filtered, never a lower instance's: Lune lists siblings in another order when it starts
+	-- lower down, and sheet.mjs gives instances of one path their catalog ids in the extractor's order, which is this one.
 	local out = {}
-	local function walk(inst)
-		local p = pathOf(inst)
-		if prefix == "" or p == prefix or string.sub(p, 1, #prefix + 1) == prefix .. "/" then
-			table.insert(out, inst)
-			for _, d in inst:GetDescendants() do
+	for _, r in roots do
+		local list = r:GetDescendants()
+		table.insert(list, 1, r)
+		for _, d in list do
+			local p = pathOf(d)
+			if prefix == "" or p == prefix or string.sub(p, 1, #prefix + 1) == prefix .. "/" then
 				table.insert(out, d)
 			end
-			return
 		end
-		if string.sub(prefix, 1, #p + 1) == p .. "/" or #p == 0 then
-			for _, c in inst:GetChildren() do
-				walk(c)
-			end
-		end
-	end
-	for _, r in roots do
-		walk(r)
 	end
 	return out
 end
@@ -281,6 +276,20 @@ elseif mode == "dump" then
 		end
 		print(serde.encode("json", row))
 	end
+elseif mode == "defaults" then
+	-- A new instance's value of each property the dump reads, for the classes named comma-separated in the prefix's place.
+	local out = {}
+	for cn in string.gmatch(arg or "", "[^,]+") do
+		local info = infoFor(cn)
+		local d = {}
+		for pname in info.props do
+			if info.defaults[pname] ~= nil then
+				d[pname] = ser(info.defaults[pname])
+			end
+		end
+		out[cn] = d
+	end
+	print(serde.encode("json", out))
 elseif mode == "count" then
 	-- Every class in the file with its count, one "Class n" per line.
 	local counts = {}
