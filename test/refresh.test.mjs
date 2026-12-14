@@ -772,13 +772,16 @@ test('a plain refresh checks only the sources due, each on an interval its own c
   assert.equal(derived(v).sources[server.url('/c')].every, 7, 'a build kept the interval');
 });
 
-test('a source\'s interval stays within its bounds, and a failed check leaves it as it was', async () => {
+test('a source\'s interval stays within its bounds, a failed check is retried the next day, and an early check doesn\'t lengthen it', async () => {
   const { nextEvery, dueIds, MIN_DAYS, MAX_DAYS } = await import('../tools/lib/refresh-schedule.mjs');
   assert.equal(nextEvery({ every: MAX_DAYS }, 'unchanged'), MAX_DAYS);
   assert.equal(nextEvery({ every: MIN_DAYS }, 'changed'), MIN_DAYS);
   assert.equal(nextEvery({ every: 10 }, 'failed'), 10);
-  // A failed check on the 10th counts as a try: with a 7-day interval the source is next due on the 17th.
-  const sources = { x: { checked: '2026-01-01', tried: '2026-01-10', every: 7 } };
-  assert.deepEqual(dueIds(['x'], sources, '2026-01-16', () => null), []);
-  assert.deepEqual(dueIds(['x'], sources, '2026-01-17', () => null), ['x']);
+  assert.equal(nextEvery({ every: 14 }, 'unchanged', false), 14, 'a site companion checked before it was due keeps its interval');
+  assert.equal(nextEvery({ every: 14 }, 'changed', false), 7, 'and a change found early still halves it');
+  const due = (w, day) => dueIds(['x'], { x: w }, day, () => null).length === 1;
+  const failed = { checked: '2025-11-01', tried: '2026-01-10', every: MAX_DAYS };
+  assert.deepEqual([due(failed, '2026-01-10'), due(failed, '2026-01-11')], [false, true], 'a failed check is tried again a day later, whatever the interval');
+  const recovered = { checked: '2026-01-10', tried: '2026-01-05', every: 7 };
+  assert.deepEqual([due(recovered, '2026-01-16'), due(recovered, '2026-01-17')], [false, true], 'a check that went through after a failure counts from itself');
 });

@@ -10,7 +10,7 @@ import { clone, hasOrigin, fetchOrigin, hasCommit, remoteHead, lastChange, sizeA
 import { build } from './lib/build.mjs';
 import { htmlText, isHtml } from './lib/quotes.mjs';
 import { commonEnds, lineOps } from './lib/diff.mjs';
-import { dueIds, nextEvery } from './lib/refresh-schedule.mjs';
+import { dueIds, nextEvery, isDue } from './lib/refresh-schedule.mjs';
 
 const USAGE = 'usage: node tools/refresh.mjs [--all]: checks the sources due, or with --all every source';
 // Set in main, so a config that can't be read fails the run as any other error does.
@@ -474,7 +474,7 @@ export async function refresh(all) {
         }
         sources[id] = r.result === 'failed'
           ? { ...w, tried: day, result: 'failed', why: r.why }
-          : { ...w, checked: day, every: nextEvery(w, r.result), result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
+          : { ...w, checked: day, every: nextEvery(w, r.result, isDue(w, day)), result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
       }
       return { ...derived, sources };
     },
