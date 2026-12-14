@@ -152,13 +152,15 @@ function ranges(old) {
     const ss = seqs.filter(s => s.kind === kind);
     if (!ss.length) continue;
     const [title] = KINDS[kind];
-    const rows = ss.reduce((a, s) => a + s.rows.length, 0);
+    // Rows and files as the kind's sheet counts them, copies included; the ranges below count each sequence once.
+    const all = lines.filter(s => s.kind === kind);
+    const rows = all.reduce((a, s) => a + s.rows.length, 0);
     const m = ss.map(s => s.m);
     const first = {};
     for (const x of m) tally(first, SHORT[x.lead[0]]);
     const eases = {};
     for (const x of m) for (const [k, v] of Object.entries(x.eases)) tally(eases, k, v);
-    const files = [...new Set(ss.map(s => s.file))];
+    const files = [...new Set(all.map(s => s.file))];
     const dated = files.map(f => madeOf.get(f)).filter(Boolean).sort();
     const marked = ss.filter(s => s.m.events.some(e => !e.keyframe));
     const hits = ss.flatMap(s => s.m.events.filter(e => !e.keyframe && HIT.test(e.name)).map(e => ({ s, e, d: e.t - nearest(e.t, s.m.beats), dp: e.t - s.m.peak })));

@@ -106,7 +106,7 @@ function block(files) {
     const x = facts.get(file);
     if (!x.rows) { lines.push(`- **${tick(file)}**: no catalog rows, so its age and uses are unread.`); continue; }
     const dep = [...[...x.deprecated.keys()].map(s => tick(/(?:makes |^)([\w.]+)/.exec(s)[1])), ...(x.calls ?? []).map(g => tick(`${g.name}()`))];
-    lines.push(`- **${tick(file)}**: ${x.made ? `last saved ${x.made}` : 'undated'}${dep.length ? `; uses deprecated ${dep.join(', ')}` : ''}${x.flipbook.length ? `; flipbooks on ${x.flipbook.length} of ${x.emitters} emitters` : ''}${x.calls === null ? '; its scripts could not be read' : ''}.`);
+    lines.push(`- **${tick(file)}**: ${x.made ? `last saved ${x.made}` : 'undated'}${dep.length ? `; uses deprecated ${dep.join(', ')}` : ''}${x.flipbook.length ? `; flipbooks on ${x.flipbook.length} of the whole file's ${x.emitters} emitters` : ''}${x.calls === null ? '; its scripts could not be read' : ''}.`);
     lines.push(x.made ? `  - Last saved ${x.made}; in the vault since ${x.added}.` : `  - Undated: the file carries no save date, so how old its build is is unknown; in the vault since ${x.added}.`);
     for (const [s, ids] of x.deprecated) lines.push(`  - Deprecated: ${deprecatedLine(s)} (${ranges(ids)}).`);
     if (!x.calls) lines.push('  - Its scripts could not be read, so deprecated calls in them are unchecked.');
