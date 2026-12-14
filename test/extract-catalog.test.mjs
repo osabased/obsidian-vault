@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVault, sha256 } from './fixture.mjs';
@@ -232,6 +233,23 @@ test('the Roblox rows say what the file holds, keep only the meshes an effect us
   assert.throws(() => rowsFrom('bad.rbxm', [{ kind: 'file', ok: false, error: 'not a model' }]), /Lune couldn't read it: not a model/);
 });
 
+test('the Roblox extractor\'s version changes with its Luau text and not with its line endings', async t => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-rbxver-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const src = fileURLToPath(new URL('../tools/ext/extractors', import.meta.url));
+  const luau = fs.readFileSync(path.join(src, 'roblox.luau'), 'utf8').replace(/\r\n/g, '\n');
+  const versionWith = async (name, text) => {
+    const dir = path.join(work, name);
+    fs.mkdirSync(dir);
+    fs.copyFileSync(path.join(src, 'roblox.mjs'), path.join(dir, 'roblox.mjs'));
+    fs.writeFileSync(path.join(dir, 'roblox.luau'), text);
+    return (await import(pathToFileURL(path.join(dir, 'roblox.mjs')).href)).version;
+  };
+  const lf = await versionWith('lf', luau);
+  assert.equal(await versionWith('crlf', luau.replace(/\n/g, '\r\n')), lf);
+  assert.notEqual(await versionWith('edited', luau + '-- one more line\n'), lf);
+});
+
 const lune = spawnSync('lune', ['--version'], { encoding: 'utf8', windowsHide: true });
 
 test('the Roblox extractor reads a model through Lune into the catalog', { skip: lune.status !== 0 && 'Lune is not on PATH' }, t => {
@@ -282,7 +300,7 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
   v.write(rel, fs.readFileSync(out));
   const r = v.run('extract.mjs', [rel]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 3, 6 rows\)\n$/);
+  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 4-[0-9a-f]{8}, 6 rows\)\n$/);
   const rows = catalogRows(v);
   assert.deepEqual(rows.map(x => `${x.part_class} ${x.name}`).sort(), ['Beam Link', 'ModuleScript Run', 'ParticleEmitter Spark1', 'ParticleEmitter Spark2', 'ParticleEmitter Spark3', 'Script Play']);
   // A script's timing and an emitter's place are read from the file; the script's source itself never reaches a row.
