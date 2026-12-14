@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { makeVault, ruleNote, pageNote as page, sourcePage, denied, sessionId, editFile as edit, prompt, lintFound } from './fixture.mjs';
 import { questionsIn, sectionsOf, rankSections } from '../tools/lib/excerpts.mjs';
 
@@ -225,8 +227,8 @@ test('excerpts keep the prompt hook\'s output within its budget however long the
   assert.ok(out.length <= 8000, `${out.length} characters`);
 });
 
-const lookup = (v, prompt, { type = 'obsidian-vault:vault-lookup', tool = 'Agent', env } = {}) => v.hook('lookup-call', {
-  session_id: sessionId(), cwd: v.project, hook_event_name: 'PreToolUse', tool_name: tool,
+const lookup = (v, prompt, { type = 'obsidian-vault:vault-lookup', tool = 'Agent', env, cwd = v.project } = {}) => v.hook('lookup-call', {
+  session_id: sessionId(), cwd, hook_event_name: 'PreToolUse', tool_name: tool,
   tool_input: { subagent_type: type, description: 'vault lookup', prompt },
 }, { env });
 
@@ -480,6 +482,22 @@ test('with lookupSeed on, a call to the lookup agent runs it with the passages t
   assert.match(out.updatedInput.prompt, /^1\. How does strict mode treat an implicit any\?\n\n---\n\nThe vault already ran your searches/);
   assert.match(out.updatedInput.prompt, /### zq types \(glim\/zq-types, concept page\)\n#### Strict mode\nStrict mode rejects/);
   assert.doesNotMatch(out.updatedInput.prompt, /raw: true/, 'a seed with no source passage says nothing of raw files');
+});
+
+test("with lookupSeed on, a lookup from the canary's scratch project is still refused, since its run has no search tool for the agent", async t => {
+  const v = makeVault(t, seeding);
+  v.write('wiki/glim/code/zq-types.md', pushed({ body: ['## Strict mode', 'Strict mode rejects an implicit any; turn it on with the zq strict flag.'] }));
+  const scratch = (await v.import('lib/canary.mjs')).scratchDir();
+  // The hook runs in its call's folder, so both exist, with the marker that puts them in the page's domain.
+  for (const d of [path.join(scratch, 'sub'), `${scratch}-other`]) {
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'glim.project'), '');
+  }
+  t.after(() => { for (const d of [scratch, `${scratch}-other`]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }); });
+  const out = lookup(v, '1. How does strict mode treat an implicit any?', { cwd: path.join(scratch, 'sub') })?.hookSpecificOutput;
+  assert.equal(out?.permissionDecision, 'deny');
+  assert.match(out.permissionDecisionReason, /### zq types \(glim\/zq-types, concept page\)\n#### Strict mode\nStrict mode rejects/);
+  assert.equal(lookup(v, '1. How does strict mode treat an implicit any?', { cwd: `${scratch}-other` })?.hookSpecificOutput?.permissionDecision, 'allow', 'a folder that only shares the name\'s start is a project');
 });
 
 test('lookup passages show links as their labels, drop link citations and a title heading, and leave out sections that only link onward', t => {
