@@ -159,7 +159,9 @@ function filesOf(rows) {
 // The rows search and upkeep read. A catalog from before rows were dated may still hold a file's rows under its bare
 // name beside the dated ones extract writes under raw/; extract never rewrites those, so the dated copy stands for them.
 function liveRows(text) {
-  const rows = rowsOf(text);
+  return liveOf(rowsOf(text));
+}
+export function liveOf(rows) {
   const dated = new Set(rows.filter(r => r.added).map(r => path.posix.basename(r.source_file)));
   return rows.filter(r => r.added || !dated.has(r.source_file));
 }

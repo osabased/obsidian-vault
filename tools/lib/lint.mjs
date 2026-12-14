@@ -21,6 +21,7 @@ import { NAMESPACE_NAME, validGlob } from './glob.mjs';
 import { EXTENSION_NAME, hasExtension, extensionRel, extension } from './ext.mjs';
 import { SCHEMES } from './versions.mjs';
 import { build } from './build.mjs';
+import { lintRowCites } from './row-cites.mjs';
 import { newerOfFamily } from './model.mjs';
 import { modelsSeen } from './canary.mjs';
 import { trackedFacts, contradictions, staleStamps } from './facts.mjs';
@@ -156,6 +157,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
   lintTopicPages(notes, add);
   lintSourcePages(notes, chains, add);
   lintFacts(notes, add);
+  lintRowCites(notes, add);
   lintOrphans(notes, resolve, add);
   lintTldrMarkers(notes, add);
   lintDuplicates(notes.filter(n => n.type === 'page'), shape.duplicateShare, add);
