@@ -14,6 +14,12 @@ export const RESTATE = /^(Position|Orientation|Rotation|Axis|SecondaryAxis)$|^Wo
 // Bookkeeping a plugin stamps on every instance (_lemonadeUniqueId on every instance of one file).
 export const ATTR_NOISE = /^RBX|^OldId$|^recolorable$|^_lemonadeUniqueId$/;
 
+// A bundle path a page cites. A name may hold a parenthesis ("name (1).rbxl"), so only the extension ends it.
+export const FILE = new RegExp(`${BUNDLE}/([^\\]#·\\n|]+?\\.rbx[lm]x?)\\b`, 'g');
+export const filesCited = text => [...new Set([...text.matchAll(FILE)].map(m => m[1]))].sort();
+// A catalog row's number in its file, from its id ("<folder>/<file>#<n>").
+export const numOf = r => +r.id.slice(r.id.lastIndexOf('#') + 1);
+
 // The catalog rows of the files named. Rows from before rows were dated name their file bare, so its full path finds only
 // the live ones. Lines are picked by their text before parsing, since the catalog runs to tens of MB.
 export function rowsOf(vault, ...files) {
