@@ -94,11 +94,13 @@ const words = s => String(s ?? '')
 // splitter can't part. A prefix matches far more ("ray": 160 rows whole, 964 as a prefix), so it ranks after whole words.
 const quoted = (t, prefix) => `"${t.replace(/"/g, '""')}"${prefix ? '*' : ''}`;
 
-// Some plugins keep a curve as a binary string attribute (3,904 values such as Size_Curve in the 2026-12 catalog), which
-// prints as noise; the reader learns only that the curve exists and its size.
+// Some plugins keep a curve as a binary string attribute (3,904 values such as Size_Curve in the 2026-12 catalog). The
+// Roblox extractor writes one as its bytes in hex and, when they divide into them, as float32s, which is how such curves
+// are stored, so a search shows the numbers. Binary text from another extractor would print as noise; it shows its size.
 // oxlint-disable-next-line no-control-regex
 const BINARY = /[\u0000-\u0008\u000E-\u001F�]/;
-const readable = x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === 'string' && BINARY.test(v) ? `(binary, ${v.length} chars)` : v]));
+const shown = v => (v?.binary_len === undefined ? v : `(binary, ${v.binary_len} bytes) ${v.f32 ? `float32s ${v.f32.join('/')}` : `hex ${v.hex}`}`);
+const readable = x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === 'string' && BINARY.test(v) ? `(binary, ${v.length} chars)` : shown(v)]));
 
 // What a part is, apart from where it sits: derived's children, depth and place (at, to) put it in its file.
 const content = r => {

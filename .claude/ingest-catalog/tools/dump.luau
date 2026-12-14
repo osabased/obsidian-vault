@@ -84,27 +84,30 @@ end
 local function hex(c)
 	return string.format("#%02x%02x%02x", byte(c.R), byte(c.G), byte(c.B))
 end
-local BINARY = "[%z\1-\8\14-\31\128-\255]"
+-- Binary strings as the catalog extractor (tools/ext/extractors/roblox.luau) writes them, so a sheet and the rows it
+-- cites agree: whole, as hex, and as little-endian float32s when the length divides into them.
+local BINARY = "[%z\1-\8\14-\31]"
 local function binaryDecode(s)
 	local hx = {}
-	for i = 1, math.min(#s, 96) do
-		table.insert(hx, string.format("%02x", string.byte(s, i)))
+	for i = 1, #s do
+		hx[i] = string.format("%02x", string.byte(s, i))
 	end
-	local floats = {}
+	local out = { binary_len = #s, hex = table.concat(hx) }
 	if #s % 4 == 0 then
-		local b = buffer.fromstring(s)
-		for i = 0, math.min(#s, 256) - 4, 4 do
+		local b, floats = buffer.fromstring(s), {}
+		for i = 0, #s - 4, 4 do
 			table.insert(floats, num(buffer.readf32(b, i)))
 		end
+		out.f32 = floats
 	end
-	return { binary_len = #s, hex = table.concat(hx), f32 = floats }
+	return out
 end
 local function ser(v)
 	local t = typeof(v)
 	if t == "number" then
 		return num(v)
 	elseif t == "string" then
-		if string.find(v, BINARY) and not utf8.len(v) then
+		if string.find(v, BINARY) or not utf8.len(v) then
 			return binaryDecode(v)
 		end
 		return san(v)
