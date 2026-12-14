@@ -75,7 +75,7 @@ At each `due`, landed changes from the last 7 days are checked: replay of all ex
 
 ## Trigger
 
-Windows Task Scheduler runs `node tools/improve.mjs nightly` (a refresh of the sources due, then the `due` step, then a round only if it is due). It runs no model to decide; only a red reason starts `claude -p`. A desktop scheduled task was not chosen because it starts a model session every night. The permission entries for the nightly run are proposed as a diff.
+Since 2026-12-14 the gate runs on demand: `/lint` runs `node tools/improve.mjs due` after its refresh, and the user or an agent can run it any time. The 3am Windows task `vault-improve-nightly` that ran it from 2026-12-13 was deleted. It runs no model.
 
 ## Revised after review (2026-12-13, Opus xhigh)
 
@@ -94,7 +94,7 @@ A. Source-exam headroom experiment (paid, ≤ $3). B. Free gate `due`, the repla
 
 ## The free gate, as built
 
-`tools/improve.mjs` (`due`, `nightly`; its usage says what each does) and `tools/lib/improve/replay.mjs`. The reasons are the `CHANGES` and `ALARMS` tables in `improve.mjs`, the exam kinds the `KINDS` table in `replay.mjs`; an entry without its function throws at load, naming itself. `test/improve.test.mjs` is the check.
+`tools/improve.mjs due` (its usage says what it does) and `tools/lib/improve/replay.mjs`. The reasons are the `CHANGES` and `ALARMS` tables in `improve.mjs`, the exam kinds the `KINDS` table in `replay.mjs`; an entry without its function throws at load, naming itself. `test/improve.test.mjs` is the check.
 - Choices the code doesn't show:
   - The code input is the `.live` tree `toolsTree()` names, and a hash of the files when the run is from the working `tools/`, where `toolsTree()` is always `working`.
   - The replay asks from the vault folder, so it reads every domain, and its usage rows are marked as the vault's, which the unused-pages list leaves out.
@@ -102,15 +102,6 @@ A. Source-exam headroom experiment (paid, ≤ $3). B. Free gate `due`, the repla
   - A drop is an exam id that passed in the last recorded replay and fails now. The last recorded replay is the baseline even when it was red, so a drop is reported once.
   - Must-not tokens are judged in the answer's window, since raw/ keeps a source's older copies.
 - Measured 2026-12-13 on a copy of the vault (524 pages, 33,076 files in raw/refs, the 50 re-check probes as exams), worktree tools: a quiet `due` took 0.4-0.6 s wall; a `due` with changed inputs replayed 45/50 at about 20k characters and 0.8-1.2 s a question, 40-62 s in all.
-- Not built: the round (a red reason under `nightly` records `round not built`), revert, spend.
+- Not built: the round, revert, spend.
 
-Trigger, registered on 2026-12-13 as `vault-improve-nightly`, with node's full path. From PowerShell, with `<vault>` the vault folder and `node` on the task user's PATH (give its full path otherwise):
-
-```powershell
-$a = New-ScheduledTaskAction -Execute 'node' -Argument '"<vault>\tools\improve.mjs" nightly' -WorkingDirectory '<vault>'
-$t = New-ScheduledTaskTrigger -Daily -At 3am
-$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1)
-Register-ScheduledTask -TaskName 'vault-improve-nightly' -Action $a -Trigger $t -Settings $s
-```
-
-`-StartWhenAvailable` runs a night the machine slept through once it wakes. `-MultipleInstances IgnoreNew` skips a start while the last run goes on, and the run lock in `.state/improve/` skips one started any other way.
+The run lock in `.state/improve/` skips a run started while another goes on.

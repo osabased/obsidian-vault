@@ -24,8 +24,8 @@ export const nextEvery = (w, result, wasDue = true) =>
     : result === 'unchanged' && wasDue ? Math.min(MAX_DAYS, every(w) * 2)
       : every(w);
 
-// A source its notes cite is overdue once it is this many days past its due date. The nightly refresh checks a due source
-// within a day, so an overdue one means that refresh isn't running. Only checked counts, so a source that only fails
+// A source its notes cite is overdue once it is this many days past its due date. Only /lint and upkeep refresh, so an
+// overdue one means neither has run since it fell due. Only checked counts, so a source that only fails
 // stays overdue until a check goes through.
 export const GRACE_DAYS = 2;
 export const overdue = (w, day) => !w?.checked || daysBetween(w.checked, day) > every(w) + GRACE_DAYS;

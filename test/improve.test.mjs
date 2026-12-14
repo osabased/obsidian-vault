@@ -55,9 +55,6 @@ test('pages added or edited outside the loop are a reason, and the replay runs o
   assert.match(pages?.detail ?? '', /^3 added, 1 edited: /, JSON.stringify(d.reasons));
   assert.doesNotMatch(pages.detail, /saves/);
   assert.equal(d.replay?.metrics.n, 1, JSON.stringify(d));
-  const night = improve(v, ['nightly']);
-  assert.equal(night.action, 'quiet');
-  assert.match(night.refresh, /^0 sources: /, 'nightly refreshes the sources due first');
 });
 
 test('a replay that drops an exam that passed is a red reason, and spends nothing', t => {
@@ -70,11 +67,11 @@ test('a replay that drops an exam that passed is a red reason, and spends nothin
   const first = improve(v, ['due']).replay;
   assert.deepEqual([first.per.e1.pass, first.per.e2.pass], [true, false], 'a must-not token beside the answer fails its exam');
   page(v, 'ledger', ['The ledger flushes often.']);
-  const r = improve(v, ['nightly']);
+  const r = improve(v, ['due']);
   const drop = r.reasons.find(x => x.name === 'exam-drop');
   assert.ok(drop?.red, JSON.stringify(r.reasons));
   assert.match(drop.detail, /e1/);
-  assert.equal(r.action, 'round not built');
+  assert.equal(r.action, 'replayed');
   assert.equal(spent(v), '');
 });
 
