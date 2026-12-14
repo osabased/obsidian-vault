@@ -135,7 +135,8 @@ const t3 = (kp, i) => {
 };
 const digitsOf = s => String(s).match(/(\d+)\s*$/)?.[1] ?? '';
 // Text that would break a "Key value, Key value" list or the table goes in JSON quotes, with those characters escaped.
-const quote = s => JSON.stringify(s).replace(/,/g, '\\u002c').replace(/;/g, '\\u003b').replace(/\|/g, '\\u007c');
+// The page's reader splits settings at ", " and attributes off at "; ", and a table cell ends at "|", so only those are escaped.
+const quote = s => JSON.stringify(s).replace(/, /g, '\\u002c ').replace(/; /g, '\\u003b ').replace(/\|/g, '\\u007c');
 function fmt(v) {
   if (typeof v === 'number') return String(r(v));
   if (typeof v === 'boolean') return String(v);

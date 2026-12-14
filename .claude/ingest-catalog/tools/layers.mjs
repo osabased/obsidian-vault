@@ -33,7 +33,7 @@ for (const b of blocks) {
     n++;
     const tag = `${fn}${n}`;
     const part = chunks.length > 1 ? ` (${i + 1} of ${chunks.length})` : '';
-    out.push(`## ${effect} layers: ${b.where}${part}\n\nLayers and parts under \`${b.where}\`, with the settings that differ from a new instance's, then after \`;\` their attributes (Pos is the part's place in the file, or the attachment's offset from its part); \`a→b@t→c\` is a sequence passing b at time t of the life, \`±\` its spread, and \`still\` a speed under 0.05.[^${tag}]\n\n${HEAD}\n${c.join('\n')}\n\n[^${tag}]: measured ${date} · Lune read, read-only, of raw/refs/vfx-open-source-refs/${file}\n`);
+    out.push(`## ${effect} layers: ${b.where}${part}\n\nLayers and parts under \`${b.where}\`: settings that differ from a new instance's, then after \`;\` attributes. Pos: a part's place in the file, an attachment's offset from its part; \`a→b@t→c\`: a sequence passing b at time t of the life, \`±\` its spread; \`still\`: speed under 0.05.[^${tag}]\n\n${HEAD}\n${c.join('\n')}\n\n[^${tag}]: measured ${date} · Lune read, read-only, of raw/refs/vfx-open-source-refs/${file}\n`);
   });
 }
 if (!out.length) { console.error(`layers.mjs: no layer lines in ${file}; pass the output of sheet.mjs --page`); process.exit(1); }
