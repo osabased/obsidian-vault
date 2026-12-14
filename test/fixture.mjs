@@ -322,8 +322,8 @@ export const editFile = (v, sid, rel, { tool = 'Edit', text = 'set x to 1', abs,
   file_path: abs ?? path.join(v.project, ...rel.split('/')), ...(tool === 'Write' ? { content: text } : { old_string: 'a', new_string: text }),
 }, { cwd, agent, timeout, transcript });
 export const editVault = (v, sid, rel, tool, input, cwd = v.root) => v.edit(sid, tool, { file_path: v.at(...rel.split('/')), ...input }, { cwd });
-// The notes a prompt delivered, or null for none. Every typed prompt in a domain session also ends with the lookup
-// nudge, which delivery.test.mjs checks through v.hook.
+// The notes a prompt delivered, or null for none. A typed prompt of three words or more in a domain session also ends
+// with the lookup nudge, which delivery.test.mjs checks through v.hook.
 const NUDGE = /(?:^|\n\n)Vault: if this request touches one of the vault's topics, [^\n]*$/;
 export function prompt(v, sid, text, { cwd = v.project, transcript } = {}) {
   const out = v.hook('prompt', { session_id: sid, cwd, prompt: text, hook_event_name: 'UserPromptSubmit', ...(transcript ? { transcript_path: transcript } : {}) });

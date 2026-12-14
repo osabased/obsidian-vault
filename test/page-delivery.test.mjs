@@ -299,6 +299,25 @@ test('the passages of a lookup show its best page in depth and at most two secti
   assert.match(why, /### zq spin [^\n]*\n#### Spin/);
 });
 
+test("the pages after a lookup's best page take at most 0.3 of a question's share, so what a short best page leaves goes unspent", t => {
+  const v = makeVault(t, { config: { delivery: { lookupExcerpts: 3000, lookupSeed: false } } });
+  v.write('wiki/glim/code/zq-rotate.md', pushed({ body: ['## Rotate', 'Widget rotation turns the frame clockwise.'] }));
+  for (let i = 0; i < 8; i++) v.write(`wiki/glim/code/zq-other-${i}.md`, pushed({ body: [`## Part ${i}a`, `A widget frame ${'holds a note. '.repeat(26)}`, `## Part ${i}b`, `A widget frame ${'holds a note. '.repeat(26)}`] }));
+  const why = passages(lookup(v, 'how does widget rotation turn the frame?'));
+  assert.match(why, /#### Rotate\nWidget rotation turns/);
+  assert.equal(why.match(/#### Part/g)?.length, 2, why);
+});
+
+test("in a lookup of many questions the pages after the best still take 0.1 of the budget, so a section longer than 0.3 of a question's share still shows", t => {
+  const v = makeVault(t, { config: { delivery: { lookupExcerpts: 12000, lookupSeed: false } } });
+  v.write('wiki/glim/code/zq-rotate.md', pushed({ body: ['## Rotate', 'Widget rotation turns the frame clockwise.'] }));
+  for (let i = 0; i < 8; i++) v.write(`wiki/glim/code/zq-other-${i}.md`, pushed({ body: [`## Part ${i}a`, `A widget frame ${'holds a note. '.repeat(70)}`] }));
+  const asked = ['how does widget rotation turn the frame?', 'what colour is the evening sky?', 'how tall is the stone tower?', 'where does the river run?', 'who keeps the lighthouse lit?'];
+  const first = passages(lookup(v, asked.join('\n'))).split(/^## /m)[1];
+  assert.match(first, /#### Rotate\nWidget rotation turns/);
+  assert.equal(first.match(/#### Part/g)?.length, 1, first);
+});
+
 const INDEXED = { VAULT_INDEX: '1' };
 const indexed = (v, prompt) => {
   v.run('index-watch.mjs', ['--build'], { env: INDEXED });

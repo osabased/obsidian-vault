@@ -40,13 +40,20 @@ function pointers(event, reach, pageNotes, said) {
   };
 }
 
+// /ingest and /lint write the vault, and their skills say what to read, so a lookup there only spends a subagent.
+const UPKEEP = /^\s*\/(?:[\w-]+:)?(?:ingest|lint)\b/;
+// A prompt the user typed that the vault may answer. One of fewer than three words past the stopwords ("merge it",
+// "continue") matches pages on chance and rarely starts a lookup, unless it asks a question: the stopwords take how and
+// what, so "what is a Trail?" has one.
+const asks = (event, said) => event.typed !== false && !UPKEEP.test(said) && (said.includes('?') || words(said).length >= 3);
+
 // The passages of the vault that best match a typed prompt, so the agent answers from them rather than spend a lookup
-// subagent and a second call of its own. The vault folder's sessions work on the vault itself, and a prompt of a word or
-// two matches on chance. Each section comes once a session; compaction clears the marks with the context they were in.
+// subagent and a second call of its own. The vault folder's sessions work on the vault itself. Each section comes once a
+// session; compaction clears the marks with the context they were in.
 async function passages(event, agent, notes, said, hidden) {
   const sid = event.session;
   const budget = config().delivery.promptExcerpts;
-  if (!budget || event.typed === false || UPKEEP.test(said) || inVaultFolder(event.cwd) || words(said).length < 3) return null;
+  if (!budget || !asks(event, said) || inVaultFolder(event.cwd)) return null;
   await warmIndex();
   const found = guarded('prompt excerpts', () => promptExcerpts(notes, said, { budget, seen: m => marked('excerpts', sid, m), hidden }), []);
   if (!found.length) return null;
@@ -62,13 +69,10 @@ async function passages(event, agent, notes, said, hidden) {
   };
 }
 
-// /ingest and /lint write the vault, and their skills say what to read, so a lookup there only spends a subagent.
-const UPKEEP = /^\s*\/(?:[\w-]+:)?(?:ingest|lint)\b/;
-
-// Page pointers, where they fit, already say what to read, and two instructions would compete.
-function nudge(event, agent, reach, notes) {
+// A prompt with no text, an image alone, may still ask, so it keeps the nudge.
+function nudge(event, agent, reach, notes, said) {
   const lookup = agent.capabilities?.lookupAgent;
-  if (!lookup || event.typed === false || UPKEEP.test(String(event.text ?? ''))) return '';
+  if (!lookup || event.typed === false || (said.trim() && !asks(event, said))) return '';
   return guarded('lookup nudge', () => hasScopeTopics(reach.readable, notes), false) ? lookupNudge(lookup) : '';
 }
 
@@ -80,11 +84,11 @@ export async function promptContext(event, agent, { reach, notes, rules, pages }
   const found = await passages(event, agent, notes, said, hidden);
   // Excerpts come from the best pages, so pointers to read them would only send the agent to what it holds.
   const sections = [late(event.session, reach, rules), excerpts(event.session, reach, rules, said), found ?? pointers(event, reach, pages, said)];
-  // Page pointers or excerpts that fit take the nudge's place. Without them it goes as the tail, which always fits, after
-  // anything the budget left out.
-  const tail = nudge(event, agent, reach, notes);
+  // Excerpts that fit stand in for the lookup, so they take the nudge's place. Otherwise it goes as the tail, which always
+  // fits, after anything the budget left out. Page pointers don't take its place, since a page keyword can match on chance.
+  const tail = nudge(event, agent, reach, notes, said);
   let { text: context, kept } = fitContext(sections);
-  if (tail && !kept[2]) ({ text: context, kept } = fitContext(sections, { tail }));
+  if (tail && !(found && kept[2])) ({ text: context, kept } = fitContext(sections, { tail }));
   return { context, sections, kept, excerpted: Boolean(found), reaches: sections[2].reaches.slice(0, kept[2]) };
 }
 
