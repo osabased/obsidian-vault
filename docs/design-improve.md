@@ -28,7 +28,7 @@ These reverse four lines of `docs/decisions.md`: no automatic commits, upkeep no
 
 ## Evaluator: the free exam replay (audited 2026-12-13)
 
-Each exam `{q, a}` goes through the vault's own `lookupCall`. It passes when every must-have token of `a` (anything with a digit, `_` or an inner capital), and at least half of its other content words, sit in one 600-character window of the passages.
+Each exam `{q, a}` goes through the vault's own `lookupCall`. It passes when every must-have token of `a` (anything with a digit, `_` or an inner capital), and at least half of its other content words, sit in one 600-character window of the passages. Words shorter than three letters don't count, and a paraphrase does: a number up to twenty as its word, `Grid8x8` as `8x8` or `8×8`, a dotted name as its parts, a word with a plain ending changed (`widths`, `width`), and a decimal as the text rounds it to two significant digits or more. A number of up to five digits after `#` is a settings sheet's row id, not a value (`.claude/improve/vfx-exams/`).
 - On the 50 re-check probes (20 pages) over a copy of the real vault: null 0/50, oracle (the page's own text) 48/50, lookup 45/50, at 0.8 s and about 20k characters per question. It is deterministic.
 - Headroom on page probes is 4 of 50. Page probes are therefore a **guard** (must not drop). The score comes from exams that test what pages don't yet carry: source exams and miss cases.
 - Guards beside it: passage characters ≤ 1.05 × baseline, since a longer seed raises the score for free; ms per lookup ≤ 2 × baseline (five replays spread 1.58×); no new `errors.log` lines; the test suite passes.
@@ -101,6 +101,7 @@ A. Source-exam headroom experiment (paid, ≤ $3). B. Free gate `due`, the repla
   - It builds this version's index first, since saved sources reach a lookup through the index alone.
   - A drop is an exam id that passed in the last recorded replay and fails now. The last recorded replay is the baseline even when it was red, so a drop is reported once.
   - Must-not tokens are judged in the answer's window, since raw/ keeps a source's older copies.
+  - Exams replay on a pool of worker threads, up to 8 and half the cores, since a lookup is CPU-bound: the 78 exams gave the same result and passage length each way, 65 s in one thread and 12 s in the pool (2026-12-14, on a copy).
 - Measured 2026-12-13 on a copy of the vault (524 pages, 33,076 files in raw/refs, the 50 re-check probes as exams), worktree tools: a quiet `due` took 0.4-0.6 s wall; a `due` with changed inputs replayed 45/50 at about 20k characters and 0.8-1.2 s a question, 40-62 s in all.
 - Not built: the round, revert, spend.
 
