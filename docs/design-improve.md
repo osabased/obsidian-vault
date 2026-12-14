@@ -77,6 +77,17 @@ At each `due`, landed changes from the last 7 days are checked: replay of all ex
 
 Windows Task Scheduler runs `node tools/improve.mjs nightly` (the `due` step, then a round only if it is due). It runs no model to decide; only a red reason starts `claude -p`. A desktop scheduled task was not chosen because it starts a model session every night. The permission entries for the nightly run are proposed as a diff.
 
+## Revised after review (2026-12-13, Opus xhigh)
+
+The review found 11 problems; its citations were checked (vault.mjs:8-15, .gitignore:10, status.md:70, changes.mjs:186-189, canary.mjs:118-144). It replaces the plan above with this:
+- **Gate:** the free `due` hashes its inputs (each page by `pageHash`, the tools tree, the source list). When they changed, it runs the free replay as a regression alarm, and the digest reports it. Page mtimes aren't a reason: 5-194 pages a day were touched on 8 of 9 days, against 3 journal files. "Real miss" isn't a reason yet: 1 lacking fact in 29.
+- **One paid round kind:** a refreshed source a page cites contradicts the page. Each exam is tied to its evidence (the source copy) and holds must and must-not tokens (the stale value). It is never rewritten from a page. The fixer edits `wiki/` only, in a copy where `raw/**` is write-denied and isolated as the canary is. Pages land through the journal.
+- **Code:** a free cost climb. The score is passage characters and ms per lookup; the guard is replay pass rate and the suite. Merging into `main` follows only after it has shown gains. When it does: main is merged into the branch, the suite and a hook smoke test run there, then `merge --ff-only`, only while the shared checkout is on `main`, with the post-land check in the same run. Code rounds never read `raw/refs` and never edit consent, propose's quote check, undo, the journal, `call.mjs`, the evaluator or `test/`.
+- **Revert:** only when undoing the change in a scratch copy restores green. A refused undo is listed in the digest.
+- **Spend:** the canary's month-capped ledger pattern, plus a per-night cap. This also reverses the status.md:70 line "every paid run needs the user's yes".
+- `hc` is used for the code climb only. Gitignored page edits are tracked by the change journal.
+- **Order:** the source-exam headroom experiment runs first. Rounds are built only if the baseline leaves headroom.
+
 ## Parts, in parallel
 
-A. Exams and replay evaluator. B. Reason gate and spend ledger. C. Land and revert. D. Round orchestrator and fixer brief (on A to C's interfaces). E. Skills learn loop (osaskills, own session).
+A. Source-exam headroom experiment (paid, ≤ $3). B. Free gate `due`, the replay module, `rounds.jsonl`, lock, task XML. C. Cost-climb headroom (free). Then, on A's result: D. Page round. E. Skills learn loop (osaskills, own session).
