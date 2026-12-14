@@ -271,6 +271,91 @@ local function createdBy(src)
 	return if #out > 0 then out else nil
 end
 
+-- What a script does over time, in order: its waits, delays, tweens and Emit calls with their literal numbers, and the name
+-- an Emit is called on. Rows never hold the source, which can carry keys; this holds only numbers and instance names.
+local TIMELINE_MAX = 40
+local function timelineOf(src)
+	local out, n = {}, 0
+	local pos = 1
+	while n < TIMELINE_MAX do
+		local best, stop, kind, cap1, cap2
+		for _, pat in {
+			{ "wait", "task%.wait%s*%(%s*([%d%.]+)" },
+			{ "wait", "[^%.%w_]wait%s*%(%s*([%d%.]+)" },
+			{ "delay", "delay%s*%(%s*([%d%.]+)" },
+			{ "tween", "TweenInfo%.new%s*%(%s*([%d%.]+)" },
+			{ "emit", "([%w_]+)%s*[%]\"']?%s*:%s*Emit%s*%(%s*([%w_%.]*)" },
+		} do
+			local s, e, a, b = string.find(src, pat[2], pos)
+			if s and (not best or s < best) then
+				best, stop, kind, cap1, cap2 = s, e, pat[1], a, b
+			end
+		end
+		if not best then
+			break
+		end
+		local item = kind
+		if kind == "emit" then
+			item = "emit " .. san(cap1) .. (cap2 and cap2 ~= "" and " " .. san(cap2) or "")
+		else
+			item = kind .. " " .. cap1
+		end
+		table.insert(out, item)
+		n += 1
+		pos = stop + 1
+	end
+	return if #out > 0 then out else nil
+end
+
+-- Where an effect emits from: its Attachment's place on the part, or the part's centre, in studs from the first part of
+-- the file's root, since world coordinates say nothing on their own. Lune has no Attachment.Position; CFrame carries it.
+local function firstPart(root)
+	if root:IsA("BasePart") then
+		return root
+	end
+	for _, d in root:GetDescendants() do
+		if d:IsA("BasePart") then
+			return d
+		end
+	end
+	return nil
+end
+local function positionOf(inst, anchor)
+	local p = inst.Parent
+	local ok, at = pcall(function()
+		local world
+		if p and p.ClassName == "Attachment" and p.Parent and p.Parent:IsA("BasePart") then
+			world = (p.Parent.CFrame * p.CFrame).Position
+		elseif p and p:IsA("BasePart") then
+			world = p.CFrame.Position
+		end
+		return world and anchor and world - anchor.CFrame.Position
+	end)
+	if ok and at then
+		return { num(math.round(at.X * 100) / 100), num(math.round(at.Y * 100) / 100), num(math.round(at.Z * 100) / 100) }
+	end
+	return nil
+end
+
+-- An animation's markers, the named moments a game script hooks an effect to, by time.
+local function markersOf(seq)
+	local out = {}
+	for _, kf in seq:GetChildren() do
+		for _, m in kf:GetChildren() do
+			if m.ClassName == "KeyframeMarker" and #out < TIMELINE_MAX then
+				local okt, t = pcall(function()
+					return kf.Time
+				end)
+				table.insert(out, { num(okt and t or 0), san(m.Name) })
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		return a[1] < b[1]
+	end)
+	return if #out > 0 then out else nil
+end
+
 -- Roblox puts a default TextChatService into every place; it is not the file's content, so it is not counted.
 for _, r in parsed do
 	if r.ClassName == "TextChatService" then
@@ -278,6 +363,7 @@ for _, r in parsed do
 	end
 	local list = r:GetDescendants()
 	table.insert(list, r)
+	local anchor = firstPart(r)
 	for _, d in list do
 		total += 1
 		stamp(d)
@@ -313,11 +399,14 @@ for _, r in parsed do
 						end
 					end
 				end
-				derived = { keyframes = #kfs, poses = poses, length = num(tmax), pose_names = names }
+				derived = { keyframes = #kfs, poses = poses, length = num(tmax), pose_names = names, markers = markersOf(d) }
 			elseif g == "code" then
 				local src = d.Source
 				local _, lines = string.gsub(src, "\n", "")
-				derived = { source_bytes = #src, lines = lines + (#src > 0 and 1 or 0), uses_require = string.find(src, "require", 1, true) ~= nil, creates = createdBy(src) }
+				derived = { source_bytes = #src, lines = lines + (#src > 0 and 1 or 0), uses_require = string.find(src, "require", 1, true) ~= nil, creates = createdBy(src), timeline = timelineOf(src) }
+			elseif c == "ParticleEmitter" or c == "Beam" or c == "Trail" then
+				local at = positionOf(d, anchor)
+				derived = if at then { at = at } else nil
 			elseif g == "ui" then
 				derived = { depth = uiDepth(d), children = #d:GetChildren() }
 			end
