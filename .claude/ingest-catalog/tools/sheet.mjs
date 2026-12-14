@@ -19,15 +19,27 @@ const inst = out.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(
 const rows = fs.readFileSync(`${VAULT}/catalog/ref.jsonl`, 'utf8').split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
 const dated = new Set(rows.filter(r => r.added).map(r => path.posix.basename(r.source_file)));
 const mine = rows.filter(r => (r.added || !dated.has(r.source_file)) && r.source_file === `${BUNDLE}/${name}`);
-// Rows cap paths at 12 levels; match on path and class, in file order, which both reads share.
+// Rows cap paths at 12 levels; match on path and class, in file order, which both reads share. The catalog leaves some
+// instances out (a mesh part that isn't an emitter, in a file that isn't a model), so an instance takes the first row
+// of its path and class whose values it shares, not simply the next one. References and CFrames are written
+// differently by the two reads, so they aren't compared. Both reads keep every attribute, so one the row has and the
+// instance lacks marks another instance too.
 const queue = new Map();
 for (const r of mine) {
   const k = `${r.path}\n${r.part_class}`;
   if (!queue.has(k)) queue.set(k, []);
-  queue.get(k).push(r.id.replace(/^.*#/, '#'));
+  queue.get(k).push(r);
 }
 const cap = p => p.split('/').slice(-12).join('/');
-const idOf = x => queue.get(`${cap(x.path)}\n${x.class}`)?.shift() ?? '';
+const plain = v => typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && !v.startsWith('ref:')) || (Array.isArray(v) && v.every(e => typeof e === 'number' || Array.isArray(e)));
+const norm5 = v => JSON.stringify(v, (k, n) => (typeof n === 'number' ? +n.toPrecision(5) : n));
+const comparable = (x, bag, k, v) => k !== 'Parent' && plain(v) && (plain(x[bag]?.[k]) || (bag === 'attrs' && x.attrs?.[k] === undefined));
+const agrees = (x, r) => ['props', 'attrs'].every(bag => Object.entries(r[bag] ?? {}).every(([k, v]) => !comparable(x, bag, k, v) || norm5(v) === norm5(x[bag]?.[k])));
+function idOf(x) {
+  const q = queue.get(`${cap(x.path)}\n${x.class}`) ?? [];
+  const i = q.findIndex(r => agrees(x, r));
+  return i < 0 ? '' : q.splice(i, 1)[0].id.replace(/^.*#/, '#');
+}
 
 if (flag === '--json') {
   for (const x of inst) console.log(JSON.stringify({ id: idOf(x), ...x }));
