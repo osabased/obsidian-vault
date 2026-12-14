@@ -17,7 +17,7 @@ export const HTML_EXTRACTOR = {
     extract: file => {
       const html = pageHtml(file, parse(fs.readFileSync(file, 'utf8')).body) ?? '';
       const body = htmlBody(html);
-      const data = body.split(/\s+/).length < SHELL_WORDS ? pageData(html) : '';
+      const data = (body.match(/\S+/g) ?? []).length < SHELL_WORDS ? pageData(html) : '';
       return { kind: 'web', parts: [{ text: `${body}${data ? `\n\n## Page data\n\n${data}` : ''}`.replace(/^(?=\[(?:p\.|t=))/gm, '\\') }] };
     },
   },

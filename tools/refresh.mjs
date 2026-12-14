@@ -339,7 +339,7 @@ async function checkUrl(id, chain, chains, { got, sent, html }, { data, body }, 
     after: latest, hash, ext,
     text: got.text,
     fields: {
-      url: data.url, fetched: today(), etag: got.etag, last_modified: got.lastModified, sha256: hash, replaces: latest, ...(result === 'baseline' ? { baseline: true } : {}),
+      ...fetchedFields(data.url, got, hash), replaces: latest, ...(result === 'baseline' ? { baseline: true } : {}),
     },
   };
   let detail = '';
@@ -426,6 +426,7 @@ async function inPool(items, n, f) {
 // a series that skips a number stops there. Each page that answers is saved as a new source beside that highest one,
 // named for it with the number changed. A template no saved page matches has nothing to count from.
 const AHEAD = 5;
+const fetchedFields = (url, got, hash) => ({ url, fetched: today(), etag: got.etag, last_modified: got.lastModified, sha256: hash });
 async function probeSeries(chains, copies) {
   const found = [];
   const failed = [];
@@ -446,14 +447,15 @@ async function probeSeries(chains, copies) {
       continue;
     }
     const top = numbered[0];
-    const stem = copyStem(chains.chains.get(top.id)[0]);
-    const dir = path.posix.dirname(chains.chains.get(top.id)[0]);
+    const first = chains.chains.get(top.id)[0];
+    const stem = copyStem(first);
+    const at = stem.lastIndexOf(top.digits);
+    const nameOf = n => (at < 0 ? `${stem}-${n}` : `${stem.slice(0, at)}${n}${stem.slice(at + top.digits.length)}`);
     for (let n = top.n + 1; n <= top.n + AHEAD; n++) {
       const url = `${head}${n}${tail}`;
       const got = await guarded(() => fetchText(url, {}));
       if (got.result === 'failed' || got.text === undefined) break;
-      const name = stem.includes(top.digits) ? stem.replace(new RegExp(`${top.digits}(?!.*${top.digits})`), String(n)) : `${stem}-${n}`;
-      found.push({ url, rel: `${dir}/${name}.md`, text: got.text, fields: { url, fetched: today(), etag: got.etag, last_modified: got.lastModified, sha256: sha256(got.text) } });
+      found.push({ url, rel: `${path.posix.dirname(first)}/${nameOf(n)}.md`, text: got.text, fields: fetchedFields(url, got, sha256(got.text)) });
     }
   }
   return { found, failed };
@@ -479,6 +481,7 @@ async function refresh(all) {
   const results = new Map();
   for (const id of ids.filter(isGit)) results.set(id, await guarded(() => checkGit(chains.chains.get(id), copies.get(id))));
   const urls = ids.filter(id => !isGit(id));
+  const probing = probeSeries(chains, copies);
   const fetched = await inPool(urls, 8, id => guarded(() => fetchUrl(chains.chains.get(id), before.sources?.[id], copies.get(id))));
   const sameOnSite = onlySiteWideChanges(urls.flatMap((id, i) => fetched[i].got?.text
     ? [{ url: copies.get(id).data.url, before: copies.get(id).body, after: fetched[i].got.text, html: fetched[i].html }]
@@ -487,7 +490,7 @@ async function refresh(all) {
   const checked = await inPool([...urls.keys()], 8, i => (fetched[i].result === 'failed' ? fetched[i]
     : guarded(() => checkUrl(urls[i], chains.chains.get(urls[i]), chains, fetched[i], copies.get(urls[i]), sameOnSite))));
   for (const [i, id] of urls.entries()) results.set(id, checked[i]);
-  const series = await probeSeries(chains, copies);
+  const series = await probing;
 
   // The copies are written under build.lock, where their names are taken, and before build reads raw/refs/ for the chains.
   // A copy another refresh or an /ingest saved since the check read the chain would fork it, so the chain is read again
@@ -524,9 +527,10 @@ async function refresh(all) {
     },
   });
   const after = readDerived() ?? {};
+  const added = series.found.filter(f => f.saved);
   // An agent reads a changed page through its text version: a page saved as HTML is mostly markup.
   const texts = new Map();
-  for (const { copy } of [...results.values(), ...series.found.filter(f => f.saved).map(f => ({ copy: f }))]) {
+  for (const { copy } of [...results.values(), ...added.map(f => ({ copy: f }))]) {
     if (!copy?.rel) continue;
     let line;
     try { line = await extractOne(copy.rel, [], false, new Map()); } catch (e) { line = `failed ${copy.rel}: ${e.message}`; }
@@ -543,7 +547,6 @@ async function refresh(all) {
     return `${r.result} ${id}: ${shown}${r.detail ?? ''}${texts.get(r.copy.rel) ?? ''}`;
   });
   const unverified = Object.keys(after.unverified ?? {}).length;
-  const added = series.found.filter(f => f.saved);
   return [
     ...lines,
     ...series.failed,
