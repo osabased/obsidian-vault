@@ -238,7 +238,7 @@ test('refresh reports a config it cannot read as a failure, and arguments as a u
   assert.match(r.stderr, /^refresh failed: /);
   r = v.run('refresh.mjs', ['--every']);
   assert.equal(r.code, 2);
-  assert.equal(r.stderr, 'usage: node tools/refresh.mjs [--all]: checks the sources due, or with --all every source\n');
+  assert.equal(r.stderr, "usage: node tools/refresh.mjs [--all | --radar]: checks the sources due, or with --all every source; --radar, as the radar's check runs it, also records the sources it found new or changed in .state/radar.json\n");
 });
 
 test('refresh reads a corrupt derived.json as empty, logs it by name, and the build after it rewrites the file', async t => {

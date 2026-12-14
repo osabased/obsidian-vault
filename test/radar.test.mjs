@@ -47,12 +47,35 @@ test('refresh saves the next pages of a numbered series as new sources, once', a
   assert.ok(!again.stdout.split('\n').some(l => l.startsWith('new ')), `a second run took a page in again:\n${again.stdout}`);
 });
 
-test('the first session of the day starts the radar when a series is watched, though /lint is not overdue', t => {
-  const v = makeVault(t, { config: { refresh: { series: ['https://example.com/notes/release-{n}'] } } });
+// The check runs as a process of its own; this waits for its record.
+async function checked(v) {
+  for (let i = 0; i < 300 && !v.exists('.state/radar.json'); i++) await new Promise(r => setTimeout(r, 100));
+  assert.ok(v.exists('.state/radar.json'), 'the radar check never wrote its record');
+}
+
+test('the first session of the day checks a watched series without a model, and the next starts the radar only on what it found', async t => {
+  const page = n => `Release notes for ${n}: adds Thing${n}.`;
+  const server = await serve(t, { '/notes/release-1': { body: page(1) }, '/notes/release-2': { body: page(2) } });
+  const v = makeVault(t, { config: { refresh: { series: [server.url('/notes/release-{n}')] } } });
+  v.write('raw/refs/notes-release-1.md', withFields({ url: server.url('/notes/release-1'), fetched: '2026-10-01', sha256: sha256(page(1)) }, page(1)));
   v.write('.state/lint.json', `${JSON.stringify({ at: new Date(Date.now() - DAY).toISOString(), errors: 0 })}\n`);
-  const context = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
-  assert.match(context, /Start the vault's radar now in a background subagent/, context);
-  assert.match(context, /Radar in `[^`]+\/\.claude\/skills\/lint\/SKILL\.md`/, context);
+  const first = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
+  assert.doesNotMatch(first, /radar/, 'the first session started an agent before the check found anything');
+  await checked(v);
+  const next = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
+  assert.match(next, /Start the vault's radar now in a background subagent/, next);
+  assert.match(next, /Radar in `[^`]+\/\.claude\/skills\/lint\/SKILL\.md`/, next);
+  assert.ok(next.includes(`new ${server.url('/notes/release-2')}: raw/refs/notes-release-2.md`), next);
   const later = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
-  assert.doesNotMatch(later, /radar/, 'the radar started twice in a day');
+  assert.doesNotMatch(later, /radar/, 'the radar started twice for one find');
+});
+
+test('a radar check that finds nothing starts no agent', async t => {
+  const server = await serve(t, { '/notes/release-1': { body: 'Release notes for 1.' } });
+  const v = makeVault(t, { config: { refresh: { series: [server.url('/notes/release-{n}')] } } });
+  v.write('raw/refs/notes-release-1.md', withFields({ url: server.url('/notes/release-1'), fetched: '2026-10-01', sha256: sha256('Release notes for 1.') }, 'Release notes for 1.'));
+  v.startSession(sessionId());
+  await checked(v);
+  const next = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
+  assert.doesNotMatch(next, /radar/, next);
 });

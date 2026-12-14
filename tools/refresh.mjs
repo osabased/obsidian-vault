@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { config, vaultPath, writeText, today, plural, toPosix, shortHash, removeDir } from './lib/vault.mjs';
+import { config, vaultPath, writeText, today, plural, toPosix, shortHash, removeDir, logError, leaseCopy, toolsPath } from './lib/vault.mjs';
 import { isUrl, normUrl, cmp, readDerived, parsedFile } from './lib/rules.mjs';
 import { yamlQuote } from './lib/frontmatter.mjs';
 import { sourceChains, copyStem, sourceProblems, sha256, webTextOf } from './lib/sources.mjs';
@@ -10,8 +10,9 @@ import { build } from './lib/build.mjs';
 import { htmlText, isHtml } from './lib/quotes.mjs';
 import { commonEnds, lineOps } from './lib/diff.mjs';
 import { dueIds, nextEvery, isDue } from './lib/refresh-schedule.mjs';
+import { recordFound } from './lib/radar.mjs';
 
-const USAGE = 'usage: node tools/refresh.mjs [--all]: checks the sources due, or with --all every source';
+const USAGE = 'usage: node tools/refresh.mjs [--all | --radar]: checks the sources due, or with --all every source; --radar, as the radar\'s check runs it, also records the sources it found new or changed in .state/radar.json';
 // Set in main, so a config that can't be read fails the run as any other error does.
 let timeoutSeconds, maxBytes, timeout;
 
@@ -564,13 +565,23 @@ async function refresh(all) {
 }
 
 const args = process.argv.slice(2);
-if (args.length > 1 || (args.length && args[0] !== '--all')) {
+if (args.length > 1 || (args.length && !['--all', '--radar'].includes(args[0]))) {
   console.error(USAGE);
   process.exitCode = 2;
 } else {
   try {
-    console.log((await refresh(args[0] === '--all')).join('\n'));
+    // The check runs from a session's copy of tools/, which the lease keeps from being cleared while it runs.
+    if (args[0] === '--radar') leaseCopy(toolsPath());
+    const lines = await refresh(args[0] === '--all');
+    if (args[0] === '--radar') {
+      recordFound(lines.filter(l => /^(?:new|changed) /.test(l)));
+      // A series that stopped answering would otherwise go quiet, as no one reads this output; the error log reaches /lint.
+      for (const l of lines.filter(l => l.startsWith('failed series'))) logError('radar check', l);
+    }
+    console.log(lines.join('\n'));
   } catch (e) {
+    // The radar's check runs with no one reading its output.
+    if (args[0] === '--radar') logError('radar check', e);
     console.error(`refresh failed: ${e.message}`);
     process.exitCode = 1;
   }

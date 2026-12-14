@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, configView, plural, clock, today, skipIfLocked, rulesOn, statePath, writeText, isManual, isMap, writesAtOnce } from '../vault.mjs';
+import { sessionReach, isQuiet, vaultPath, toPosix, guarded, config, configView, plural, clock, today, skipIfLocked, rulesOn, statePath, writeText, isManual, isMap, writesAtOnce, logError } from '../vault.mjs';
 import { statusLine } from '../status.mjs';
 import { alwaysContext, alwaysIn, fitContext, indexNote, scopeTopics, loadNotesAsync, settledNotes, deliveryFor, readDerived, clip, undelivered, knownDomain, joinList, isRetired } from '../rules.mjs';
 import { build } from '../build.mjs';
@@ -13,6 +13,7 @@ import { heldOffers, allOffersAsync } from '../offers.mjs';
 import { sweep } from '../queue.mjs';
 import { failures, failureLine, shown as canaryShown } from '../canary.mjs';
 import { arrivalsDue, arrivalLine, arrivalsShown } from '../arrivals.mjs';
+import { startCheck, foundWaiting, handOff } from '../radar.mjs';
 
 function errorsNote() {
   const errors = errorsSinceLint();
@@ -39,34 +40,21 @@ function undeliveredNote(scope, vaultFolder, notes) {
 // The notes walked were stat'ed already, so others holds the times of the notes in the other folders.
 // The first overdue session of the day outside the vault folder starts upkeep, which runs /lint's fixes and drafts in a
 // background subagent for the session's domains; a session in the vault folder can run /lint with the user instead.
-// Otherwise the first session of the day, in any folder, starts the radar when refresh.series names a series to watch:
-// refresh, and taking in what it found new or changed, which no one runs with the user, as no one asks for a source
-// that doesn't exist yet. It gives the reminder, and the line that starts upkeep or the radar where this session may,
-// which the caller claims, as claim, only once the line fits its output.
+// It gives the reminder, and the upkeep line where this session may start upkeep, which the caller claims only once the
+// line fits its output.
 function lintNote(notes, others, { doms, vaultFolder, registered }) {
   const { days, changed, lintDays, upkeepDays } = sinceLint([...notes.map(n => n.saved), ...others]);
   const { remindAfterDays, remindAfterNotes, upkeep } = config().lint;
-  const vault = toPosix(vaultPath());
-  const watching = registered && upkeep !== false && [].concat(config().refresh.series ?? []).length > 0;
-  const radar = () => (watching && !upkeepClaimed('radar') ? [
-    "Vault: Start the vault's radar now in a background subagent, on a model you pick, and tell the user in a line that it runs:",
-    `brief it to follow Radar in \`${vault}/.claude/skills/lint/SKILL.md\`, and to report what it found and changed.`,
-  ].join(' ') : '');
-  if (!changed || (days !== null && days < remindAfterDays && changed < remindAfterNotes)) {
-    const line = radar();
-    return line ? { remind: '', upkeep: line, claim: 'radar' } : null;
-  }
+  if (!changed || (days !== null && days < remindAfterDays && changed < remindAfterNotes)) return null;
   const ago = d => (d ? `${plural(d, 'day')} ago` : 'today');
   const notesSince = `${plural(changed, 'note')} changed since`;
   const lint = lintDays === null ? "hasn't run yet" : `last ran ${ago(lintDays)}`;
   const ran = days === null ? `hasn't run yet, and the vault has ${plural(changed, 'note')}`
     : `${lint}${upkeepDays === null ? '' : `, upkeep ${ago(upkeepDays)}`}, and ${notesSince}`;
+  const vault = toPosix(vaultPath());
   const to = `the user to run /lint in \`${vault}\`.`;
   const remind = `Vault: /lint ${ran}. Remind ${to}`;
-  if (vaultFolder || !registered || upkeep === false || upkeepClaimed()) {
-    const line = radar();
-    return { remind, upkeep: line && `${remind}\n${line}`, claim: 'radar' };
-  }
+  if (vaultFolder || !registered || upkeep === false || upkeepClaimed()) return { remind, upkeep: '' };
   const scope = [...new Set([...doms, 'global'])];
   const drafts = scope.filter(d => !writesAtOnce(d, 'upkeep'));
   const how = drafts.length ? `, drafting every change for ${joinList(drafts, 'and')} into the review queue` : '';
@@ -74,7 +62,18 @@ function lintNote(notes, others, { doms, vaultFolder, registered }) {
     `Vault: /lint ${ran}. Start upkeep now in a background subagent, on a model you pick, and tell the user in a line that it runs:`,
     `brief it to follow Upkeep in \`${vault}/.claude/skills/lint/SKILL.md\` for ${joinList(scope, 'and')}${how}, and to report what it changed, queued and found.`,
     `If you can't start a background subagent, remind ${to}`,
-  ].join(' '), claim: 'upkeep' };
+  ].join(' ') };
+}
+
+// What the radar's check found, for an agent to take in. A few lines name the find; the agent reads the rest from refresh.
+const RADAR_LINES = 10;
+function radarNote(found) {
+  if (!found.length) return '';
+  const more = found.length > RADAR_LINES ? `\n…and ${found.length - RADAR_LINES} more` : '';
+  return [
+    `Vault: Start the vault's radar now in a background subagent, on a model you pick, and tell the user in a line that it runs:`,
+    `brief it to follow Radar in \`${toPosix(vaultPath())}/.claude/skills/lint/SKILL.md\` for these sources its check found, and to report what it changed:`,
+  ].join(' ') + `\n${found.slice(0, RADAR_LINES).join('\n')}${more}`;
 }
 
 function sourcesNote(scope, derived) {
@@ -223,6 +222,8 @@ export async function start(event, agent) {
   const canaryAt = lead.push(broken.map(failureLine).join('\n')) - 1;
   const lost = again || unattended ? [] : guarded('arrivals', arrivalsDue, []);
   const lostAt = lead.push(lost.map(arrivalLine).join('\n')) - 1;
+  const found = again || unattended || !registered ? [] : guarded('radar', foundWaiting, []);
+  const radarAt = lead.push(radarNote(found)) - 1;
   // Errors rank first, then the line for a folder no domain reaches, the always rules, the instructions for proposing
   // and recording, and the topics.
   // A build rewrites pages' TL;DRs, so the other notes' times read before it are read again, all at once, since one stat
@@ -240,10 +241,17 @@ export async function start(event, agent) {
     sources,
   ];
   const lintAt = lead.length + 4;
-  let { text: context, kept } = fitContext(sections(lint?.upkeep || lint?.remind || ''));
+  let lintShown = lint?.upkeep || lint?.remind || '';
+  let { text: context, kept } = fitContext(sections(lintShown));
   // Upkeep is claimed only once its line fits, so a session that never shows it leaves it to the next one; a session that
   // lost the claim to another shows the reminder instead.
-  if (lint?.upkeep && kept[lintAt] && !guarded('upkeep claim', () => claimUpkeep(lint.claim), false)) ({ text: context, kept } = fitContext(sections(lint.remind)));
+  if (lint?.upkeep && kept[lintAt] && !guarded('upkeep claim', claimUpkeep, false)) ({ text: context, kept } = fitContext(sections(lintShown = lint.remind)));
+  // A find another session handed on first is left out here.
+  if (found.length && kept[radarAt] && !guarded('radar hand-off', handOff, false)) {
+    lead[radarAt] = '';
+    ({ text: context, kept } = fitContext(sections(lintShown)));
+  }
+  if (!again && !unattended && registered) await startCheck(agent).catch(e => logError('radar check', e));
   // Only the rules in the block count as shown, but those the block cut for size are marked too, since it points to
   // active.md for them. A block the output budget left out marks nothing, so the next prompt brings its rules.
   if (told && kept[toldAt]) guarded('default note', markTold);
