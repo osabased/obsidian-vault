@@ -8,7 +8,8 @@ import { checkTable, readExams, replay, examsFile } from './lib/improve/replay.m
 const USAGE = `usage: node tools/improve.mjs due|nightly [--json]
 due hashes the vault's inputs (each page's text, the tools, the list of saved sources, the exams) and compares them with
 the last run's. When they changed, it replays the exams through the vault's own lookup, for free, and reports a drop
-against the last replay as red. nightly runs due, then a round only when a reason is red. Each run appends a row to
+against the last replay as red. nightly first refreshes the saved sources due (tools/refresh.mjs), then runs due, then
+a round only when a reason is red. Each run appends a row to
 .state/improve/rounds.jsonl. Neither runs a model or spends anything.`;
 
 // The change journal's kind for a page the loop itself lands, which is never a reason to run again.
@@ -161,9 +162,21 @@ const finish = (row, code = 0) => {
   process.exitCode = code;
 };
 
+// The sources due are checked first, so a copy refresh saves tonight is a reason tonight. A refresh that fails is recorded
+// and the run goes on: the gate still has the pages and tools to look at. refresh is loaded here, so due doesn't load it.
+async function refreshDue() {
+  try {
+    const { refresh } = await import('./refresh.mjs');
+    return (await refresh(false)).at(-1);
+  } catch (e) {
+    return `failed: ${e?.message ?? e}`;
+  }
+}
+
 try {
   await withLockAsync(LOCK(), async () => {
-    const d = await due();
+    const refreshed = cmd === 'nightly' ? { refresh: await refreshDue() } : {};
+    const d = { ...refreshed, ...await due() };
     const red = d.reasons.some(r => r.red);
     const action = !d.reasons.length ? 'quiet' : red && cmd === 'nightly' ? 'round not built' : d.replay ? 'replayed' : 'recorded the inputs';
     finish({ ...d, action });

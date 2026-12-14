@@ -15,7 +15,7 @@ import { today } from '../tools/lib/vault.mjs';
 const derived = v => JSON.parse(v.read('.state/derived.json'));
 const lines = r => r.stdout.trimEnd().split('\n');
 const refresh = async (v, opts) => {
-  const r = await v.runAsync('refresh.mjs', [], opts);
+  const r = await v.runAsync('refresh.mjs', opts?.args ?? ['--all'], opts);
   assert.equal(r.code, 0, `refresh exited ${r.code}: ${r.stderr}`);
   return r;
 };
@@ -236,9 +236,9 @@ test('refresh reports a config it cannot read as a failure, and arguments as a u
   let r = v.run('refresh.mjs');
   assert.equal(r.code, 1);
   assert.match(r.stderr, /^refresh failed: /);
-  r = v.run('refresh.mjs', ['--all']);
+  r = v.run('refresh.mjs', ['--every']);
   assert.equal(r.code, 2);
-  assert.equal(r.stderr, 'usage: node tools/refresh.mjs\n');
+  assert.equal(r.stderr, 'usage: node tools/refresh.mjs [--all]: checks the sources due, or with --all every source\n');
 });
 
 test('refresh reads a corrupt derived.json as empty, logs it by name, and the build after it rewrites the file', async t => {
@@ -533,23 +533,23 @@ test('review status names a source page in another domain whose source is a late
   assert.match(newer.join('\n'), /^- almanac\/ledger-v3, as of \d{4}-\d\d-\d\d: glim\/source-ledger-news \(a later copy\)$/m);
 });
 
-test('sessions hear how many cited sources are past checkAfterDays until a refresh checks them', async t => {
+test('sessions hear how many cited sources are overdue for a check until a refresh checks them', async t => {
   const server = await serve(t, { '/ledger': { body: LEDGER_GUIDE, etag: '"ledger-1"' } });
   const repo = gitRepo(t, { 'docs/ledger.md': 'openLedger returns the ledger it opened.\n' });
   const v = makeVault(t, { presets: ['almanac'], sources: { url: server.url('/ledger'), repo: repo.dir, commit: repo.commit } });
   const cwd = v.projects.almanac;
   const context = source => v.startSession(sessionId(), { cwd, source })?.hookSpecificOutput.additionalContext ?? '';
-  const line = `Vault: 2 sources the almanac notes cite haven't been checked in 14 days. Remind the user to run /lint in \`${v.root.replace(/\\/g, '/')}\`, which refreshes them.`;
+  const line = `Vault: 2 sources the almanac notes cite are overdue for a check. Remind the user to run /lint in \`${v.root.replace(/\\/g, '/')}\`, which refreshes them.`;
   assert.ok(context('startup').split('\n').includes(line), context('startup'));
-  assert.doesNotMatch(context('compact'), /haven't been checked/);
+  assert.doesNotMatch(context('compact'), /overdue for a check/);
   await refresh(v);
-  assert.doesNotMatch(context('startup'), /haven't been checked/);
+  assert.doesNotMatch(context('startup'), /overdue for a check/);
 });
 
 test('a session in the vault folder, which hears every domain, hears of their stale sources too', t => {
   const v = makeVault(t, { presets: ['almanac'] });
   const context = v.startSession(sessionId(), { cwd: v.root })?.hookSpecificOutput.additionalContext ?? '';
-  assert.match(context, /^Vault: 2 sources the almanac notes cite haven't been checked in 14 days\./m);
+  assert.match(context, /^Vault: 2 sources the almanac notes cite are overdue for a check\./m);
 });
 
 test("a domain's knowledge settings override the vault's, and a check that goes through keeps a rule from going stale", async t => {
@@ -562,10 +562,8 @@ test("a domain's knowledge settings override the vault's, and a check that goes 
   assert.match(stale(strict)[0], /as_of is 30 days old/);
   await refresh(strict);
   assert.deepEqual(stale(strict), [], 'the rule is stale though every source it cites was checked today');
-  const lenient = makeVault(t, { presets: ['almanac'], sources, config: { knowledge: { staleAfterDays: 10 } }, domains: { almanac: { knowledge: { staleAfterDays: 60, checkAfterDays: 60 } } } });
+  const lenient = makeVault(t, { presets: ['almanac'], sources, config: { knowledge: { staleAfterDays: 10 } }, domains: { almanac: { knowledge: { staleAfterDays: 60 } } } });
   assert.deepEqual(stale(lenient), []);
-  const ctx = lenient.startSession(sessionId(), { cwd: lenient.projects.almanac })?.hookSpecificOutput.additionalContext ?? '';
-  assert.doesNotMatch(ctx, /haven't been checked/);
 });
 
 test('lint warns on a replaces that names no copy, a copy of another source or a copy another file replaces, and on a baseline not true', t => {
@@ -591,13 +589,6 @@ test('lint warns on a replaces that names no copy, a copy of another source or a
 test("lint warns that a domain's feeds do nothing yet", t => {
   const v = makeVault(t, { domains: { glim: { feeds: [{ url: 'https://pkg.invalid/feed.xml', parser: 'atom' }] } } });
   assert.ok(v.run('lint.mjs').stdout.split('\n').includes('warn vault.config.json: glim.feeds does nothing yet: no feed parser ships, so refresh reads no feeds'));
-});
-
-test('refresh takes no arguments', t => {
-  const v = makeVault(t);
-  const r = v.run('refresh.mjs', ['--all']);
-  assert.equal(r.code, 2);
-  assert.equal(r.stderr, 'usage: node tools/refresh.mjs\n');
 });
 
 test('a copy another program holds fails the refresh as unreadable, whether or not the chains cached it before', async t => {
@@ -755,4 +746,42 @@ test('a body is read as UTF-8 when it is UTF-8, else in the charset its Content-
   for (const name of ['typed', 'meta', 'junk', 'mislabeled', 'quoted']) assert.ok(lines(r).includes(`unchanged ${server.url(`/${name}`)}`), r.stdout);
   assert.ok(lines(r).includes(`failed ${server.url('/odd')}: body's charset x-klingon isn't one refresh reads`), r.stdout);
   assert.equal(v.read(`raw/refs/enc.${now.slice(0, 8)}.md`).split('\n---\n').slice(1).join('\n---\n'), `${quoted}More.\n`);
+});
+
+test('a plain refresh checks only the sources due, each on an interval its own checks set', async t => {
+  const pages = ['a', 'b', 'c', 'd', 'e'];
+  const server = await serve(t, Object.fromEntries(pages.map(p => [`/${p}`, { body: `Page ${p}.\n` }])));
+  const v = makeVault(t);
+  for (const p of pages) saved(v, `raw/refs/${p}.md`, { url: server.url(`/${p}`), fetched: '2026-10-01', sha256: sha256(`Page ${p}.\n`) }, `Page ${p}.\n`);
+  await refresh(v);
+  assert.deepEqual(pages.map(p => derived(v).sources[server.url(`/${p}`)].every), pages.map(() => 14), 'an unchanged check doubles the starting 7 days');
+  const hits = () => pages.reduce((n, p) => n + server.hits(`/${p}`), 0);
+  const was = hits();
+  let r = await refresh(v, { args: [] });
+  assert.equal(lines(r).at(-1), '0 sources: 0 unchanged, 0 changed, 0 baseline, 0 failed; 5 not due. 0 notes unverified.');
+  assert.equal(hits(), was, 'a source not due was fetched');
+  // One source last checked 20 days ago is due, and brings two more of its site along to compare its chrome against.
+  const d = derived(v);
+  d.sources[server.url('/c')].checked = '2026-01-01';
+  v.write('.state/derived.json', JSON.stringify(d));
+  server.set('/c', { body: 'Page c, edited.\n' });
+  r = await refresh(v, { args: [] });
+  assert.match(lines(r).at(-1), /^3 sources: 2 unchanged, 1 changed, 0 baseline, 0 failed; 2 not due\./);
+  assert.equal(derived(v).sources[server.url('/c')].every, 7, 'a change halves the interval');
+  v.run('build.mjs');
+  assert.equal(derived(v).sources[server.url('/c')].every, 7, 'a build kept the interval');
+});
+
+test('a source\'s interval stays within its bounds, a failed check is retried the next day, and an early check doesn\'t lengthen it', async () => {
+  const { nextEvery, dueIds, MIN_DAYS, MAX_DAYS } = await import('../tools/lib/refresh-schedule.mjs');
+  assert.equal(nextEvery({ every: MAX_DAYS }, 'unchanged'), MAX_DAYS);
+  assert.equal(nextEvery({ every: MIN_DAYS }, 'changed'), MIN_DAYS);
+  assert.equal(nextEvery({ every: 10 }, 'failed'), 10);
+  assert.equal(nextEvery({ every: 14 }, 'unchanged', false), 14, 'a site companion checked before it was due keeps its interval');
+  assert.equal(nextEvery({ every: 14 }, 'changed', false), 7, 'and a change found early still halves it');
+  const due = (w, day) => dueIds(['x'], { x: w }, day, () => null).length === 1;
+  const failed = { checked: '2025-11-01', tried: '2026-01-10', every: MAX_DAYS };
+  assert.deepEqual([due(failed, '2026-01-10'), due(failed, '2026-01-11')], [false, true], 'a failed check is tried again a day later, whatever the interval');
+  const recovered = { checked: '2026-01-10', tried: '2026-01-05', every: 7 };
+  assert.deepEqual([due(recovered, '2026-01-16'), due(recovered, '2026-01-17')], [false, true], 'a check that went through after a failure counts from itself');
 });

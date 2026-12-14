@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { config, vaultPath, writeText, today, plural, toPosix, shortHash, removeDir } from './lib/vault.mjs';
 import { isUrl, normUrl, cmp, readDerived, parsedFile } from './lib/rules.mjs';
 import { yamlQuote } from './lib/frontmatter.mjs';
@@ -9,8 +10,9 @@ import { clone, hasOrigin, fetchOrigin, hasCommit, remoteHead, lastChange, sizeA
 import { build } from './lib/build.mjs';
 import { htmlText, isHtml } from './lib/quotes.mjs';
 import { commonEnds, lineOps } from './lib/diff.mjs';
+import { dueIds, nextEvery, isDue } from './lib/refresh-schedule.mjs';
 
-const USAGE = 'usage: node tools/refresh.mjs';
+const USAGE = 'usage: node tools/refresh.mjs [--all]: checks the sources due, or with --all every source';
 // Set in main, so a config that can't be read fails the run as any other error does.
 let timeoutSeconds, maxBytes, timeout;
 
@@ -420,18 +422,22 @@ async function inPool(items, n, f) {
   return out;
 }
 
-async function main() {
+// Checks the sources due, or with all every source, and returns the lines refresh prints, the tally last.
+export async function refresh(all) {
   ({ timeoutSeconds, maxBytes } = config().refresh);
   timeout = timeoutSeconds * 1000;
   const chains = sourceChains();
   const before = readDerived() ?? {};
-  const ids = [...chains.chains.keys()].sort(cmp);
+  const every = [...chains.chains.keys()].sort(cmp);
+  const day = today();
   // The chains hold each copy's frontmatter from a cache that doesn't open the file while its size and mtime hold, so the
   // latest copy of each source is read here, once, for the frontmatter and the text its check goes by.
   const latestOf = id => chains.chains.get(id).at(-1);
-  const copies = new Map(ids.map(id => [id, parsedFile(latestOf(id))]));
-  const unreadable = [...chains.unreadable, ...ids.filter(id => !copies.get(id)).map(latestOf)];
+  const copies = new Map(every.map(id => [id, parsedFile(latestOf(id))]));
+  const unreadable = [...chains.unreadable, ...every.filter(id => !copies.get(id)).map(latestOf)];
   if (unreadable.length) throw new Error(`can't read ${unreadable.join(', ')}`);
+  const site = id => (isUrl(copies.get(id).data.url) ? URL.parse(copies.get(id).data.url)?.host ?? null : null);
+  const ids = all ? every : dueIds(every, before.sources ?? {}, day, site);
   const isGit = id => !isUrl(copies.get(id).data.url);
   const results = new Map();
   for (const id of ids.filter(isGit)) results.set(id, await guarded(() => checkGit(chains.chains.get(id), copies.get(id))));
@@ -445,7 +451,6 @@ async function main() {
     : guarded(() => checkUrl(urls[i], chains.chains.get(urls[i]), chains, fetched[i], copies.get(urls[i]), sameOnSite))));
   for (const [i, id] of urls.entries()) results.set(id, checked[i]);
 
-  const day = today();
   // The copies are written under build.lock, where their names are taken, and before build reads raw/refs/ for the chains.
   // A copy another refresh or an /ingest saved since the check read the chain would fork it, so the chain is read again
   // there, and a check whose copy no longer follows the latest one isn't saved.
@@ -468,8 +473,8 @@ async function main() {
           writeText(vaultPath(...r.copy.rel.split('/')), `${frontmatter(r.copy.fields)}${r.copy.text}`);
         }
         sources[id] = r.result === 'failed'
-          ? { ...w, result: 'failed', why: r.why }
-          : { ...w, checked: day, result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
+          ? { ...w, tried: day, result: 'failed', why: r.why }
+          : { ...w, checked: day, every: nextEvery(w, r.result, isDue(w, day)), result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
       }
       return { ...derived, sources };
     },
@@ -494,18 +499,23 @@ async function main() {
     return `${r.result} ${id}: ${shown}${r.detail ?? ''}${texts.get(r.copy.rel) ?? ''}`;
   });
   const unverified = Object.keys(after.unverified ?? {}).length;
-  console.log([
+  return [
     ...lines,
-    `${plural(ids.length, 'source')}: ${Object.entries(tally).map(([k, n]) => `${n} ${k}`).join(', ')}. ${plural(unverified, 'note')} unverified.`,
-  ].join('\n'));
+    `${plural(ids.length, 'source')}: ${Object.entries(tally).map(([k, n]) => `${n} ${k}`).join(', ')}${every.length > ids.length ? `; ${every.length - ids.length} not due` : ''}. ${plural(unverified, 'note')} unverified.`,
+  ];
 }
 
-if (process.argv.length > 2) {
+const args = process.argv.slice(2);
+// improve.mjs nightly imports refresh; the test fixture's workers run this file with process.argv set, where
+// import.meta.main is false.
+if (!process.argv[1] || pathToFileURL(process.argv[1]).href !== import.meta.url) {
+  // imported, not run
+} else if (args.length > 1 || (args.length && args[0] !== '--all')) {
   console.error(USAGE);
   process.exitCode = 2;
 } else {
   try {
-    await main();
+    console.log((await refresh(args[0] === '--all')).join('\n'));
   } catch (e) {
     console.error(`refresh failed: ${e.message}`);
     process.exitCode = 1;

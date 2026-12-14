@@ -455,6 +455,9 @@ export function derive(notes, old = {}, chains = sourceChains()) {
       chain,
       checked: [w.checked, fetched].filter(validDay).sort().at(-1) ?? null,
       result: w.result ?? null, why: w.why ?? null, etag: w.etag ?? null, lastModified: w.lastModified ?? null,
+      // refresh's schedule for the source (refresh-schedule.mjs): its interval in days and the day a check last failed.
+      every: Number.isInteger(w.every) && w.every > 0 ? w.every : null,
+      tried: validDay(w.tried) ? w.tried : null,
     };
   }
   const cites = noteCitations(notes, chains);
@@ -484,6 +487,6 @@ export function derive(notes, old = {}, chains = sourceChains()) {
 export function knowledgeDays(domain) {
   const own = config().domains[domain]?.knowledge;
   const out = { ...config().knowledge };
-  for (const k of ['staleAfterDays', 'checkAfterDays']) if (isMap(own) && Number.isFinite(own[k])) out[k] = own[k];
+  for (const k of ['staleAfterDays']) if (isMap(own) && Number.isFinite(own[k])) out[k] = own[k];
   return out;
 }

@@ -75,7 +75,7 @@ At each `due`, landed changes from the last 7 days are checked: replay of all ex
 
 ## Trigger
 
-Windows Task Scheduler runs `node tools/improve.mjs nightly` (the `due` step, then a round only if it is due). It runs no model to decide; only a red reason starts `claude -p`. A desktop scheduled task was not chosen because it starts a model session every night. The permission entries for the nightly run are proposed as a diff.
+Windows Task Scheduler runs `node tools/improve.mjs nightly` (a refresh of the sources due, then the `due` step, then a round only if it is due). It runs no model to decide; only a red reason starts `claude -p`. A desktop scheduled task was not chosen because it starts a model session every night. The permission entries for the nightly run are proposed as a diff.
 
 ## Revised after review (2026-12-13, Opus xhigh)
 

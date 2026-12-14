@@ -34,7 +34,7 @@ test('refresh labels a rule unverified once the URL source it cites has changed'
   assert.doesNotMatch(ledgerEdit(v, first), /source changed on/);
 
   server.set('/ledger', { body: LEDGER_GUIDE.replace('takes a path and', 'takes a path or a URL and'), etag: '"ledger-2"' });
-  r = await v.runAsync('refresh.mjs');
+  r = await v.runAsync('refresh.mjs', ['--all']);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^changed http:\/\/127\.0\.0\.1:\d+\/ledger: raw\/refs\/ledger-guide\.[0-9a-f]{8}\.md$/m);
   const unverified = sectionOf(v.run('review.mjs', ['status'], { cwd }).stdout, 'Notes a changed source has left unverified') ?? [];

@@ -55,7 +55,9 @@ test('pages added or edited outside the loop are a reason, and the replay runs o
   assert.match(pages?.detail ?? '', /^3 added, 1 edited: /, JSON.stringify(d.reasons));
   assert.doesNotMatch(pages.detail, /saves/);
   assert.equal(d.replay?.metrics.n, 1, JSON.stringify(d));
-  assert.equal(improve(v, ['nightly']).action, 'quiet');
+  const night = improve(v, ['nightly']);
+  assert.equal(night.action, 'quiet');
+  assert.match(night.refresh, /^0 sources: /, 'nightly refreshes the sources due first');
 });
 
 test('a replay that drops an exam that passed is a red reason, and spends nothing', t => {
