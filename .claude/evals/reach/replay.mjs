@@ -1,7 +1,7 @@
 // Free replay of real typed prompts through the session-start and prompt hooks of a tools tree, on a copy of the vault,
 // from a Roblox project folder (a default.project.json puts it in roblox-dev and game-design). Each prompt gets a fresh
 // session, so no earlier prompt's markers hide a page.
-// usage: node .claude/evals/reach/replay.mjs <prompts.json> [--vault <dir>=C:/Users/Lowle/vaults/vault] [--tools <dir>=this tree's tools] [--repeat <n>=3]
+// usage: node .claude/evals/reach/replay.mjs <prompts.json> <vault> [--tools <dir>=this tree's tools] [--repeat <n>=3]
 // prompts.json: [{ text, onTopic, expect }], expect a regex over the wiki path a pointer must name to hold what the prompt
 // needed. Prompts hold transcript text, so keep that file out of git.
 // Prints, for on-topic prompts, how many got the nudge, any pointer, and a pointer matching expect; for off-topic ones,
@@ -17,17 +17,17 @@ import { fileURLToPath } from 'node:url';
 const run = promisify(execFile);
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const tree = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const promptsFile = process.argv[2];
-if (!promptsFile || promptsFile.startsWith('--')) { console.error('usage: node replay.mjs <prompts.json> [--vault <dir>] [--tools <dir>] [--repeat <n>]'); process.exit(2); }
-const vault = arg('--vault', 'C:/Users/Lowle/vaults/vault');
+const [promptsFile, vault] = process.argv.slice(2);
+if (!promptsFile || !vault || vault.startsWith('--')) { console.error('usage: node replay.mjs <prompts.json> <vault> [--tools <dir>] [--repeat <n>]'); process.exit(2); }
 const tools = path.resolve(arg('--tools', path.join(tree, 'tools')));
 const repeat = Number(arg('--repeat', 3));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'reach-replay-'));
 
 const SKIP = new Set(['tools', '.git', '.live', '.state', 'raw', 'derived', 'catalog', 'docs', 'bench', 'test', '.claude', 'node_modules']);
 const root = path.join(work, 'vault');
-for (const e of fs.readdirSync(vault)) if (!SKIP.has(e)) fs.cpSync(path.join(vault, e), path.join(root, e), { recursive: true });
-fs.cpSync(tools, path.join(root, 'tools'), { recursive: true });
+// Pages written less than about a minute before are left out (.claude/improve/stable/README.md), so a copy keeps mtimes.
+for (const e of fs.readdirSync(vault)) if (!SKIP.has(e)) fs.cpSync(path.join(vault, e), path.join(root, e), { recursive: true, preserveTimestamps: true });
+fs.cpSync(tools, path.join(root, 'tools'), { recursive: true, preserveTimestamps: true });
 const proj = path.join(work, 'proj');
 fs.mkdirSync(proj);
 fs.writeFileSync(path.join(proj, 'default.project.json'), '{}');
