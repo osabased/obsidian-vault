@@ -83,9 +83,10 @@ export function rowsFrom(file, [head, ...parts]) {
 }
 
 // The engine's API reference as Roblox's creator-docs publish it, a page per class saved under raw/refs/ as
-// reference--engine--classes--<Class>.md: the class it inherits from, then a section per member, each with its tags. A
-// page is read when a row asks for its class, as raw/refs/ holds tens of thousands of files.
-const PAGE = /^reference--engine--classes--(.+)\.md$/;
+// reference--engine--classes--<Class>.md, a later copy with .<8 hex> before the .md: the class it inherits from, then a
+// section per member, each with its tags. A page is read when a row asks for its class, as raw/refs/ holds tens of
+// thousands of files.
+const PAGE = /^reference--engine--classes--(\w+)(?:\.[0-9a-f]{8}(?:-\d+)?)?\.md$/;
 const references = new Map();
 function apiOf(refs) {
   if (!references.has(refs)) {

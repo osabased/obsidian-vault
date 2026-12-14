@@ -98,33 +98,61 @@ test('among parts that match every word, a newer file comes first, and a file da
   assert.match(r.stdout, /^ {3}id b#1 · Model\/Glow Beam Trail\n {3}added 2026-12-10\n {3}settings/m);
   const later = withCatalog(t, [dated('a#1', 'First.rbxm', 'Glow Beam', { added: '2026-11-01' }), dated('b#1', 'Second.rbxm', 'Glow Beam Trail', { added: '2026-12-01' })]);
   assert.deepEqual(names(catalog(later, { words: 'glow beam' })), ['Glow Beam Trail', 'Glow Beam'], 'of two files dated by arrival alone, the later one');
+  assert.deepEqual(names(catalog(later, { words: 'glow beam smoke' })), ['Glow Beam Trail', 'Glow Beam'], 'and so among parts that match the same words of a longer query');
+  const shared = withCatalog(t, [
+    dated('a#1', 'Kit.rbxl', 'Glow Beam', { added: '2026-12-10', made: '2024-01-01' }),
+    dated('a#2', 'Kit.rbxl', 'Glow Beam Trail', { added: '2026-12-10', made: '2024-01-01' }),
+    dated('a#3', 'Kit.rbxl', 'Glow Beam Trail Tip', { added: '2026-12-10', made: '2024-01-01' }),
+    dated('b#1', 'Later.rbxl', 'Glow Beam Trail Tip', { added: '2026-12-10', made: '2026-10-01' }),
+  ]);
+  assert.deepEqual(names(catalog(shared, { words: 'glow beam' })), ['Glow Beam', 'Glow Beam Trail'],
+    "a file's best parts on words stand for it, though another file dates one of its others later");
 });
 
-test('a newer file of the same kind and class replaces an older one: its parts stay found, labelled and ranked after the rest', t => {
+test('a newer file of the same kind replaces a part it holds one of the same class and kind of: the part stays found, labelled, and ranked after the dated rest', t => {
   const v = withCatalog(t, [
     dated('o#1', 'slash old.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2024-01-01' }),
     row('o#2', 'slash old.rbxl', 'ModuleScript', 'Edge Beam Driver', {}, { file_type: 'rbxl', file_class: 'effect', added: '2026-12-01', made: '2024-01-01' }),
     dated('n#1', 'slash new.rbxl', 'Edge Beam Trail Tip', { added: '2026-12-01', made: '2026-10-01' }),
     dated('f#1', 'fancyslash.rbxl', 'Edge Beam Trail', { added: '2026-12-01', made: '2023-01-01' }),
     dated('u#1', 'slash ui.rbxm', 'Edge Beam Trail Ends', { added: '2026-12-01', made: '2023-01-01', file_class: 'ui' }),
+    dated('l#1', 'Legacy.rbxm', 'Edge Beam Trail Tip Ends Old', {}),
   ]);
-  const r = catalog(v, { words: 'edge beam', limit: 5 });
+  const r = catalog(v, { words: 'edge beam', limit: 6 });
   assert.equal(r.code, 0, r.stderr);
-  assert.deepEqual(names(r), ['Edge Beam Trail Tip', 'Edge Beam Driver', 'Edge Beam Trail', 'Edge Beam Trail Ends', 'Edge Beam']);
-  assert.match(r.stdout, /^5\. Edge Beam · Beam · slash old\.rbxl\n {3}id o#1 · Model\/Edge Beam\n {3}made 2024-01-01, added 2026-12-01\n {3}replaced by slash new\.rbxl, a newer slash reference \(made 2026-10-01\)$/m);
-  assert.equal([...r.stdout.matchAll(/replaced by/g)].length, 1,
+  assert.deepEqual(names(r), ['Edge Beam Trail Tip', 'Edge Beam Driver', 'Edge Beam Trail', 'Edge Beam Trail Ends', 'Edge Beam', 'Edge Beam Trail Tip Ends Old'],
+    'never below the undated part, whose age is unknown');
+  assert.match(r.stdout, /^5\. Edge Beam · Beam · slash old\.rbxl\n {3}id o#1 · Model\/Edge Beam\n {3}made 2024-01-01, added 2026-12-01\n {3}newer beam reference: slash new\.rbxl \(made 2026-10-01\)$/m);
+  assert.equal([...r.stdout.matchAll(/reference: /g)].length, 1,
     'not the script, as the newer file holds none; not fancyslash, which no word names a slash; not the UI file, another class');
   const both = withCatalog(t, [
     dated('o#1', 'slash old.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2024-01-01' }),
     dated('n#1', 'slash new.rbxl', 'Edge Beam Tip', { added: '2026-12-01', made: '2026-10-01' }),
     dated('k#1', 'Kept.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2023-01-01' }),
   ]);
-  assert.doesNotMatch(catalog(both, { words: 'edge beam' }).stdout, /replaced by/, 'a part another file holds too is replaced only if that file is');
+  assert.doesNotMatch(catalog(both, { words: 'edge beam' }).stdout, /reference: /, 'a part another file holds too is replaced only if that file is');
   const kinds = withCatalog(t, [
     dated('o#1', 'fire beam old.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2024-01-01' }),
     dated('s#1', 'fire slash.rbxl', 'Edge Beam Tip', { added: '2026-12-01', made: '2026-10-01' }),
   ]);
-  assert.doesNotMatch(catalog(kinds, { words: 'edge beam' }).stdout, /replaced by/, 'a newer file replaces only one that names no kind it lacks');
+  assert.doesNotMatch(catalog(kinds, { words: 'edge beam' }).stdout, /reference: /, 'a newer file replaces only one that names no kind it lacks');
+  const parts = withCatalog(t, [
+    dated('o#1', 'slash old.rbxl', 'Edge Splash', { added: '2026-12-01', made: '2024-01-01' }),
+    dated('o#2', 'slash old.rbxl', 'Edge Glow', { added: '2026-12-01', made: '2024-01-01' }),
+    dated('n#1', 'slash new.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2026-10-01' }),
+  ]);
+  assert.doesNotMatch(catalog(parts, { words: 'edge' }).stdout, /reference: /,
+    'not a splash, which the newer slash holds no part of, nor a glow, whose name says no kind');
+  const two = withCatalog(t, [
+    dated('o#1', 'slash old.rbxl', 'Edge Beam', { added: '2026-12-01', made: '2024-01-01' }),
+    dated('o#2', 'slash old.rbxl', 'Edge Splash', { added: '2026-12-01', made: '2024-01-01' }),
+    dated('n#1', 'slash new.rbxl', 'Edge Beam Tip', { added: '2026-12-01', made: '2026-10-01' }),
+    dated('m#1', 'slash mid.rbxl', 'Edge Splash Tip', { added: '2026-12-01', made: '2025-06-01' }),
+  ]);
+  assert.deepEqual(sectionOf(two.run('review.mjs', ['status']).stdout, 'Catalog parts a newer reference of the same kind replaced, by file'), [
+    '- slash old.rbxl (made 2024-01-01): 1 part, by slash mid.rbxl, a newer slash reference (made 2025-06-01)',
+    '- slash old.rbxl (made 2024-01-01): 1 part, by slash new.rbxl, a newer slash reference (made 2026-10-01)',
+  ], '/lint names each newer file with the parts it replaced');
 });
 
 test('a part listed under its bare file name, from before rows were dated, gives way to the dated copy of that file', t => {
@@ -175,4 +203,6 @@ test("a catalog part shows what it uses that the engine's API reference deprecat
     "- Driver.rbxl: 2 parts: Beam.Bogus isn't in the API reference; makes BodyVelocity, which is deprecated: use LinearVelocity",
     '- Mover.rbxl: 2 parts: BodyVelocity is deprecated: use LinearVelocity; ParticleEmitter.VelocitySpread is deprecated: use ParticleEmitter.SpreadAngle',
   ]);
+  v.write(`${docs}Beam.0a1b2c3d.md`, classPage('Beam', 'Inherits: Instance\n\n## Beam.Bogus (propertie)').replace('2026-12-09', '2026-12-12'));
+  assert.doesNotMatch(catalog(v, { words: 'push', limit: 4 }).stdout, /Beam\.Bogus isn't/, 'a later saved copy of a page is the one read');
 });

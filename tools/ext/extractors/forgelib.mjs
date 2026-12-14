@@ -52,7 +52,7 @@ export function rowsFrom(buf) {
     for (const f of folder?.folders ?? []) walk(f, `${at}/${f.name}`);
   };
   walk(index.root, name);
-  // Each asset carries saved_at, in seconds, so the newest is when the library was last saved.
-  const saved = rows.map(r => r.props.saved_at).filter(Number.isFinite);
+  // Each asset carries saved_at, in seconds, so the newest is when the library was last saved; a 0 dates nothing.
+  const saved = rows.map(r => r.props.saved_at).filter(s => Number.isFinite(s) && s > 0);
   return { kind: 'catalog', rows, made: saved.length ? new Date(Math.max(...saved) * 1000).toISOString() : undefined };
 }

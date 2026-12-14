@@ -77,7 +77,8 @@ function checkedRows(name, { parts, rows, made }, rel, added) {
 // reverse, so the earlier of the two is the nearer.
 function arrived(rel) {
   const st = fs.statSync(vaultPath(...rel.split('/')));
-  return today(new Date(Math.min(...[st.mtimeMs, st.birthtimeMs].filter(ms => ms > 0))));
+  const stamps = [st.mtimeMs, st.birthtimeMs].filter(ms => ms > 0);
+  return today(stamps.length ? new Date(Math.min(...stamps)) : new Date());
 }
 
 // A catalog source's rows as derived/ keeps them, stamped again with this path and its dates, since two files of the same

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { vaultPath, config, toPosix, writeText, withLock, statePath } from './vault.mjs';
 import { Refused } from './input.mjs';
 import { loadExtractor } from './extractors.mjs';
+import { cmp } from './rules.mjs';
 
 // The parts catalog is one JSON row per part (emitter, beam, animation, script, texture…) pulled out of a structured
 // source, with its settings, so an agent can start from a real part instead of guessing values. It is searched in its own
@@ -111,33 +112,45 @@ export const catalogFile = () => vaultPath(...String(config().catalog?.file || '
 // came into the vault. The day a batch was downloaded says nothing of which of its files is newer.
 const newerThan = (a, b) => (a.made && b.made ? a.made > b.made : Boolean(a.added && b.added) && a.added > b.added);
 
-// The kinds of effect a file's name says it holds, as the synonym groups name them. A name is matched by whole words, so
+// The kinds of effect a text names, as the synonym groups name them. It is matched by whole words, so
 // "cutsceneopensource" isn't a cut.
-const kindsOf = file => {
-  const ws = new Set(words(path.posix.basename(file).replace(/\.[^.]*$/, '')).toLowerCase().split(' '));
+const kindsIn = text => {
+  const ws = new Set(words(text).toLowerCase().split(' '));
   return SYNONYMS.filter(g => g.some(w => ws.has(w))).map(g => g[0]);
 };
+const kindsOf = file => kindsIn(path.posix.basename(file).replace(/\.[^.]*$/, ''));
+// What a part's own name and the folders it sits in say it is: "InkSlash/GroundEffects/Slash/InkDust/Water Splash 7" is a
+// slash's water splash.
+// Kept per row, since filing a file and weighing each entry both ask it.
+const partKindsOf = new WeakMap();
+const partKinds = r => {
+  if (!partKindsOf.has(r)) partKindsOf.set(r, kindsIn(`${r.name ?? ''} ${r.path ?? ''}`));
+  return partKindsOf.get(r);
+};
+const partKey = r => `${r.part_group}\n${r.part_class}`;
 
-// For each file, the newer files of the same kind that replace it, newest first: same file_class, and every kind its
-// name says, so a fire slash doesn't replace a fire beam. A file stays searchable; the label tells a reader a newer
-// reference of its kind exists.
+// For each file, the newer files of the same kind that may replace its parts, newest first as a search ranks them: same
+// file_class, and every kind its name says, so a fire slash doesn't replace a fire beam.
 function replacements(files) {
   const out = new Map();
   for (const [file, a] of files) {
     if (!a.kinds.length) continue;
-    const by = [...files].filter(([f, b]) => f !== file && b.file_class === a.file_class && newerThan(b, a) && a.kinds.every(k => b.kinds.includes(k)))
-      .map(([f, b]) => ({ file: f, kind: a.kinds.join(' '), added: b.added, made: b.made, groups: b.groups }))
-      .sort((x, y) => cmpDesc(x.made ?? x.added, y.made ?? y.added) || (x.file < y.file ? -1 : 1));
+    const newer = [...files].filter(([f, b]) => f !== file && b.file_class === a.file_class && newerThan(b, a) && a.kinds.every(k => b.kinds.includes(k)))
+      .map(([f, b]) => ({ file: f, kind: a.kinds.join(' '), added: b.added, made: b.made, parts: b.parts }))
+      .sort((x, y) => cmp(x.file, y.file));
+    const by = keyedFirst(keyedFirst(newer, x => x.added), x => x.made);
     if (by.length) out.set(file, by);
   }
   return out;
 }
-// Each source file's class, kinds, dates and the groups of the parts it holds.
+// Each source file's class, kinds, dates, and for each group and class of part it holds, the kinds those parts name.
 function filesOf(rows) {
   const files = new Map();
   for (const r of rows) {
-    const f = files.get(r.source_file) ?? { file_class: r.file_class ?? null, kinds: kindsOf(r.source_file), added: r.added, made: r.made, groups: new Set() };
-    f.groups.add(r.part_group);
+    const f = files.get(r.source_file) ?? { file_class: r.file_class ?? null, kinds: kindsOf(r.source_file), added: r.added, made: r.made, parts: new Map() };
+    const named = f.parts.get(partKey(r)) ?? new Set();
+    named.add(partKinds(r).join(' '));
+    f.parts.set(partKey(r), named);
     files.set(r.source_file, f);
   }
   return files;
@@ -151,24 +164,30 @@ function liveRows(text) {
   return rows.filter(r => r.added || !dated.has(r.source_file));
 }
 
-// A part a replaced file holds is replaced only by a file that holds parts of its group too.
+// A part is replaced by a newer file of its file's kind that holds a part of the same group and class naming every kind
+// the part names, so a slash file's water splash isn't replaced by a newer slash without one. A part that names no kind
+// isn't replaced: nothing says what it is. The label names the part's kinds; the part stays searchable.
 function replacerIn(files) {
   const replaced = replacements(files);
-  return (file, group) => replaced.get(file)?.find(b => b.groups.has(group));
+  return (file, r) => {
+    const kinds = partKinds(r);
+    if (!kinds.length) return undefined;
+    const by = replaced.get(file)?.find(b => [...(b.parts.get(partKey(r)) ?? [])].some(n => kinds.every(k => n.split(' ').includes(k))));
+    return by && { file: by.file, kind: kinds.join(' '), added: by.added, made: by.made };
+  };
 }
 
-const cmpDesc = (a, b) => (a === b ? 0 : a === undefined ? 1 : b === undefined ? -1 : a < b ? 1 : -1);
-
-// The items with a key move among the slots such items hold, newest first; the rest keep their places, since an item
-// without a date can't be placed against one with.
-function keyedFirst(xs, key) {
-  const sorted = xs.filter(x => key(x)).map((x, i) => [x, i]).sort(([a, i], [b, j]) => cmpDesc(key(a), key(b)) || i - j).map(([x]) => x);
+// The items has picks move among the slots such items hold, in arrange's order; the rest keep their places.
+function slotted(xs, has, arrange) {
+  const moved = arrange(xs.filter(has));
   let i = 0;
-  return xs.map(x => (key(x) ? sorted[i++] : x));
+  return xs.map(x => (has(x) ? moved[i++] : x));
 }
+// Newest first among the items with a key, since an item without a date can't be placed against one with.
+const keyedFirst = (xs, key) => slotted(xs, key, ys => [...ys].sort((a, b) => cmp(key(b), key(a))));
 
-// Among the best matches of one tier, newer parts come first and replaced ones last. Only the first WINDOW move, so a
-// part a search showed before stays within its first WINDOW results.
+// Among the best matches of one tier, newer parts come first. Only the first WINDOW move, so a part a search showed
+// before stays within its first WINDOW results.
 const WINDOW = 20;
 
 export function openCatalog(file = catalogFile()) {
@@ -198,6 +217,7 @@ export function openCatalog(file = catalogFile()) {
   const putText = db.prepare('insert into parts(rowid, name, source, path, kind) values (?, ?, ?, ?, ?)');
   const putRow = db.prepare('insert into rows(id, json, files, grp) values (?, ?, ?, ?)');
   const dates = [];
+  const sources = [];
   db.exec('begin');
   let id = 0;
   for (const { row: r, files: holders, names } of byShape.values()) {
@@ -206,8 +226,9 @@ export function openCatalog(file = catalogFile()) {
     putRow.run(id, JSON.stringify(r), JSON.stringify(holders), r.part_group ?? null);
     const newest = k => holders.map(f => files.get(f)[k]).filter(Boolean).sort().at(-1);
     // An entry is replaced only if every file that holds it is.
-    const by = holders.map(f => replacerOf(f, r.part_group));
+    const by = holders.map(f => replacerOf(f, r));
     dates[id] = { added: newest('added'), made: newest('made'), replaced_by: by.every(Boolean) ? by[0] : undefined };
+    sources[id] = r.source_file;
   }
   db.exec('commit');
 
@@ -215,9 +236,18 @@ export function openCatalog(file = catalogFile()) {
     where parts match ? and (?2 is null or rows.grp = ?2) order by bm25(parts, 4, 3, 1, 1) limit 400`);
   const rowOf = db.prepare('select json, files from rows where id = ?');
   const synonymsOf = w => SYNONYMS.find(g => g.includes(w)) ?? [w];
-  const newestFirst = ids => {
-    const ordered = keyedFirst(keyedFirst(ids, x => dates[x].added), x => dates[x].made);
-    return [...ordered.filter(x => !dates[x].replaced_by), ...ordered.filter(x => dates[x].replaced_by)];
+  // A replaced part goes after the parts that aren't among those dated on its clock, made days or arrival alone, so it
+  // never passes a part it can't be placed against, such as an undated one.
+  const sink = (ids, has) => slotted(ids, has, ys => [...ys.filter(x => !dates[x].replaced_by), ...ys.filter(x => dates[x].replaced_by)]);
+  const newestFirst = ids => sink(sink(keyedFirst(keyedFirst(ids, x => dates[x].added), x => dates[x].made), x => dates[x].made),
+    x => dates[x].added && !dates[x].made);
+  // Parts that match the same words of a query are alike enough to put the newest first; a part that matches one of
+  // its words isn't like one that matches another.
+  const matchIn = db.prepare('select rowid from parts where parts match ? and rowid in (select value from json_each(?))');
+  const alikeNewestFirst = (ids, words) => {
+    const sets = words.map(q => new Set(matchIn.all(q, JSON.stringify(ids)).map(h => h.rowid)));
+    const alike = new Map(ids.map(x => [x, sets.map(s => +s.has(x)).join('')]));
+    return [...new Set(alike.values())].reduce((xs, k) => slotted(xs, x => alike.get(x) === k, newestFirst), ids);
   };
 
   // At most perFile parts from one source file, so one big file can't fill the list.
@@ -228,40 +258,40 @@ export function openCatalog(file = catalogFile()) {
     const any = prefix => w => `(${synonymsOf(w).map(s => quoted(s, prefix)).join(' OR ')})`;
     // Every word whole and as typed; then with synonyms; then as prefixes; then any one word. Each tier ranks below the last.
     const tiers = [
-      terms.map(one(false)).join(' AND '), terms.map(any(false)).join(' AND '),
-      terms.map(one(true)).join(' AND '), terms.map(any(true)).join(' AND '),
-      terms.map(any(false)).join(' OR '), terms.map(any(true)).join(' OR '),
+      ...[one(false), any(false), one(true), any(true)].map(form => ({ q: terms.map(form).join(' AND ') })),
+      ...[any(false), any(true)].map(form => ({ q: terms.map(form).join(' OR '), form })),
     ];
-    // Parts that match every word are alike enough to put the newest first; a part that matches one word isn't like one
-    // that matches all.
-    const every = new Set(tiers.slice(0, 4));
+    const asked = new Set();
     const seen = new Set();
     const ranked = [];
-    for (const q of new Set(tiers)) {
+    const byWords = [];
+    for (const { q, form } of tiers) {
+      if (asked.has(q)) continue;
+      asked.add(q);
       const fresh = match.all(q, group).map(h => h.rowid).filter(x => !seen.has(x));
       for (const x of fresh) seen.add(x);
-      ranked.push(...(every.has(q) ? [...newestFirst(fresh.slice(0, WINDOW)), ...fresh.slice(WINDOW)] : fresh));
+      byWords.push(...fresh);
+      const head = fresh.slice(0, WINDOW);
+      ranked.push(...(form ? alikeNewestFirst(head, terms.map(form)) : newestFirst(head)), ...fresh.slice(WINDOW));
       if (ranked.length >= top * 4) break;
     }
+    // Which parts stand for a file goes by words alone: a file's parts share its dates, and one is newer only through
+    // another file that holds it too.
     const perSource = new Map();
-    const out = [];
-    for (const rowid of ranked) {
-      const { json, files: holders } = rowOf.get(rowid);
-      const r = JSON.parse(json);
-      const n = perSource.get(r.source_file) ?? 0;
+    const shown = new Set();
+    for (const rowid of byWords) {
+      const n = perSource.get(sources[rowid]) ?? 0;
       if (n >= perFile) continue;
-      perSource.set(r.source_file, n + 1);
-      const { added, made, replaced_by } = dates[rowid];
-      out.push({
-        id: r.id, source_file: r.source_file, also_in: JSON.parse(holders).slice(1), part_class: r.part_class, name: r.name, path: r.path,
-        props: readable(r.props ?? {}), attrs: readable(r.attrs ?? {}), holds: content(r), added, made,
-        replaced_by: replaced_by && { file: replaced_by.file, kind: replaced_by.kind, added: replaced_by.added, made: replaced_by.made },
-        row: r,
-      });
-      if (out.length >= top) break;
+      perSource.set(sources[rowid], n + 1);
+      shown.add(rowid);
     }
-    const uses = outdatedUses(out.map(h => h.row));
-    return out.map(({ row, ...h }, i) => ({ ...h, outdated: uses[i] }));
+    const picked = ranked.filter(x => shown.has(x)).slice(0, top).map(x => ({ ...rowOf.get(x), id: x }));
+    const parts = picked.map(p => JSON.parse(p.json));
+    const uses = outdatedUses(parts);
+    return parts.map((r, i) => ({
+      id: r.id, source_file: r.source_file, also_in: JSON.parse(picked[i].files).slice(1), part_class: r.part_class, name: r.name, path: r.path,
+      props: readable(r.props ?? {}), attrs: readable(r.attrs ?? {}), holds: content(r), ...dates[picked[i].id], outdated: uses[i],
+    }));
   }
   return { search, unique: id, close: () => db.close() };
 }
@@ -271,12 +301,11 @@ export function openCatalog(file = catalogFile()) {
 // extracting again. A reference an extractor can't read flags nothing rather than fail the search.
 export function outdatedUses(rows) {
   const out = rows.map(() => []);
-  const done = new Set();
-  for (const name of config().extractors ?? []) {
-    const { mod } = loadExtractor(name);
-    if (!mod) continue;
-    const at = rows.map((r, i) => [r, i]).filter(([r]) => !done.has(r.file_type) && mod.extensions.includes(`.${r.file_type}`));
-    for (const x of mod.extensions) done.add(x.slice(1));
+  const loaded = (config().extractors ?? []).map(loadExtractor).filter(x => x.mod);
+  // A file's extractor is the first listed that reads its extension, as extract.mjs picks it.
+  const readerOf = r => loaded.find(x => x.mod.extensions.includes(`.${r.file_type}`))?.mod;
+  for (const { mod } of loaded) {
+    const at = rows.map((r, i) => [r, i]).filter(([r]) => readerOf(r) === mod);
     if (typeof mod.outdated !== 'function' || !at.length) continue;
     let found;
     try {
@@ -289,8 +318,11 @@ export function outdatedUses(rows) {
   return out;
 }
 
-// For /lint: the catalog's files a newer one of the same kind replaced, with the parts replaced, and the files whose parts
-// use what their format's reference marks deprecated, with each use once. Empty with no catalog.
+// How a file's age reads: the day it was made where its format stamps one, else the day it came into the vault.
+export const age = x => (x.made ? `made ${x.made}` : `added ${x.added}`);
+
+// For /lint: the catalog's files a newer one of the same kind replaced, with the parts each newer file replaced, and the
+// files whose parts use what their format's reference marks deprecated, with each use once. Empty with no catalog.
 export function catalogAges(file = catalogFile()) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return { replaced: [], outdated: [] }; }
@@ -299,11 +331,12 @@ export function catalogAges(file = catalogFile()) {
   const replacerOf = replacerIn(files);
   const replaced = new Map();
   for (const r of rows) {
-    const by = replacerOf(r.source_file, r.part_group);
+    const by = replacerOf(r.source_file, r);
     if (!by) continue;
-    const x = replaced.get(r.source_file) ?? { file: r.source_file, added: r.added, made: r.made, by, parts: 0 };
+    const key = `${r.source_file}\n${by.file}`;
+    const x = replaced.get(key) ?? { file: r.source_file, added: r.added, made: r.made, by: { ...by, kind: kindsOf(r.source_file).join(' ') }, parts: 0 };
     x.parts++;
-    replaced.set(r.source_file, x);
+    replaced.set(key, x);
   }
   const outdated = new Map();
   outdatedUses(rows).forEach((uses, i) => {
@@ -313,6 +346,6 @@ export function catalogAges(file = catalogFile()) {
     for (const u of uses) x.uses.add(u);
     outdated.set(rows[i].source_file, x);
   });
-  const byFile = (a, b) => (a.file < b.file ? -1 : 1);
-  return { replaced: [...replaced.values()].sort(byFile), outdated: [...outdated.values()].map(x => ({ ...x, uses: [...x.uses].sort() })).sort(byFile) };
+  const byFile = (a, b) => cmp(a.file, b.file);
+  return { replaced: [...replaced.values()].sort((a, b) => byFile(a, b) || cmp(a.by.file, b.by.file)), outdated: [...outdated.values()].map(x => ({ ...x, uses: [...x.uses].sort() })).sort(byFile) };
 }

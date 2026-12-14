@@ -8,7 +8,7 @@ import { loadNotes, undelivered, isRetired, markBy, clip, joinList, PAGE_KINDS, 
 import { tokens, inTldr } from './lib/tldr.mjs';
 import { KINDS, words, label, rankNotes } from './lib/search.mjs';
 import { UsageError, failure, readInput, schemaOf, schemaArg, refuse } from './lib/input.mjs';
-import { openCatalog, catalogFile, GROUPS } from './lib/catalog.mjs';
+import { openCatalog, catalogFile, GROUPS, age } from './lib/catalog.mjs';
 import { warmIndex } from './lib/index.mjs';
 
 const USAGE = `usage: node tools/search.mjs "<words>" [--domain <domain>] [--kind <kind>] [--topic <topic>] [--raw] [--limit <n>]
@@ -246,7 +246,7 @@ function searchCatalog(query, o) {
     `${i + 1}. ${h.name} · ${h.part_class} · ${h.source_file}${h.also_in.length ? ` (also in ${h.also_in.join(', ')})` : ''}`,
     `   id ${h.id} · ${h.path}`,
     ...(h.added ? [`   ${h.made ? `made ${h.made}, ` : ''}added ${h.added}`] : []),
-    ...(h.replaced_by ? [`   replaced by ${h.replaced_by.file}, a newer ${h.replaced_by.kind} reference (${h.replaced_by.made ? `made ${h.replaced_by.made}` : `added ${h.replaced_by.added}`})`] : []),
+    ...(h.replaced_by ? [`   newer ${h.replaced_by.kind} reference: ${h.replaced_by.file} (${age(h.replaced_by)})`] : []),
     ...(h.outdated.length ? [`   outdated: ${h.outdated.join('; ')}`] : []),
     ...(Object.keys(h.props).length ? [`   settings ${json(h.props)}`] : []),
     ...(Object.keys(h.attrs).length ? [`   attributes ${json(h.attrs)}`] : []),
