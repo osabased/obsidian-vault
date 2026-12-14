@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { config, vaultPath, writeText, today, plural, toPosix, shortHash, removeDir, logError } from './lib/vault.mjs';
+import { config, vaultPath, writeText, today, plural, toPosix, shortHash, removeDir, logError, leaseCopy, toolsPath } from './lib/vault.mjs';
 import { isUrl, normUrl, cmp, readDerived, parsedFile } from './lib/rules.mjs';
 import { yamlQuote } from './lib/frontmatter.mjs';
 import { sourceChains, copyStem, sourceProblems, sha256, webTextOf } from './lib/sources.mjs';
@@ -570,6 +570,8 @@ if (args.length > 1 || (args.length && !['--all', '--radar'].includes(args[0])))
   process.exitCode = 2;
 } else {
   try {
+    // The check runs from a session's copy of tools/, which the lease keeps from being cleared while it runs.
+    if (args[0] === '--radar') leaseCopy(toolsPath());
     const lines = await refresh(args[0] === '--all');
     if (args[0] === '--radar') {
       recordFound(lines.filter(l => /^(?:new|changed) /.test(l)));

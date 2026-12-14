@@ -241,14 +241,15 @@ export async function start(event, agent) {
     sources,
   ];
   const lintAt = lead.length + 4;
-  let { text: context, kept } = fitContext(sections(lint?.upkeep || lint?.remind || ''));
+  let lintShown = lint?.upkeep || lint?.remind || '';
+  let { text: context, kept } = fitContext(sections(lintShown));
   // Upkeep is claimed only once its line fits, so a session that never shows it leaves it to the next one; a session that
   // lost the claim to another shows the reminder instead.
-  if (lint?.upkeep && kept[lintAt] && !guarded('upkeep claim', claimUpkeep, false)) ({ text: context, kept } = fitContext(sections(lint.remind)));
+  if (lint?.upkeep && kept[lintAt] && !guarded('upkeep claim', claimUpkeep, false)) ({ text: context, kept } = fitContext(sections(lintShown = lint.remind)));
   // A find another session handed on first is left out here.
   if (found.length && kept[radarAt] && !guarded('radar hand-off', handOff, false)) {
     lead[radarAt] = '';
-    ({ text: context, kept } = fitContext(sections(lint?.upkeep || lint?.remind || '')));
+    ({ text: context, kept } = fitContext(sections(lintShown)));
   }
   if (!again && !unattended && registered) await startCheck(agent).catch(e => logError('radar check', e));
   // Only the rules in the block count as shown, but those the block cut for size are marked too, since it points to
