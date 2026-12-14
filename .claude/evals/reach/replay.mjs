@@ -55,6 +55,7 @@ async function pool(items, f, width) {
   await Promise.all(Array.from({ length: width }, async () => { while (next < items.length) { const i = next++; out[i] = await f(items[i]); } }));
   return out;
 }
+// Headings the hooks print (tools/lib/rules.mjs lookupNudge, tools/lib/handlers/prompt.mjs): a reworded one reads as 0.
 const NUDGE = 'Vault: if this request touches';
 const POINTERS = 'Vault pages on this request';
 const EXCERPTS = 'Vault excerpts for this request';
@@ -64,6 +65,9 @@ const seen = new Set();
 const items = JSON.parse(fs.readFileSync(promptsFile, 'utf8')).filter(x => { const k = x.text.trim(); if (seen.has(k)) return false; seen.add(k); return true; });
 await hook('warm up the note cache');
 const res = await pool(items, async x => ({ ...x, ...(await hook(x.text)) }), 4);
+
+fs.writeFileSync(path.join(work, 'result.json'), JSON.stringify(res, null, 1));
+console.log('contexts in', path.join(work, 'result.json'));
 
 const on = res.filter(r => r.onTopic);
 const off = res.filter(r => !r.onTopic);
@@ -79,5 +83,3 @@ const times = [];
 for (let i = 0; i < repeat; i++) for (const r of timed) times.push((await hook(r.text)).ms);
 times.sort((a, b) => a - b);
 console.log(`prompt hook: median ${times[times.length >> 1].toFixed(0)} ms over ${times.length} runs`);
-fs.writeFileSync(path.join(work, 'result.json'), JSON.stringify(res, null, 1));
-console.log('contexts in', path.join(work, 'result.json'));
