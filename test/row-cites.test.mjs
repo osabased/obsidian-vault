@@ -7,16 +7,16 @@ const row = (n, name, props = {}, file = FILE) => JSON.stringify({
   id: `fx/Slash.rbxm#${n}`, source_file: file, creator: null, part_group: 'effect', part_class: 'ParticleEmitter', name, props, added: '2026-12-01',
 });
 const catalog = (...rows) => `${rows.join('\n')}\n`;
-const page = (...lines) => pageNote({ body: [
-  'Rows (#n) are this file\'s rows in `catalog/ref.jsonl`.[^a1]', '', ...lines, '',
-  `[^a1]: measured 2026-12-14 · Lune read, read-only, of ${FILE}`,
+const page = (text, file = FILE) => pageNote({ body: [
+  'Rows (#n) are this file\'s rows in `catalog/ref.jsonl`.[^a1]', '', text, '',
+  `[^a1]: measured 2026-12-14 · Lune read, read-only, of ${file}`,
 ] });
 const ROW = /catalog|row/i;
 
-function vaultWith(t, text, rows) {
+function vaultWith(t, text, rows, file) {
   const v = makeVault(t);
   v.write('catalog/ref.jsonl', rows);
-  v.write('wiki/glim/code/slash.md', page(text));
+  v.write('wiki/glim/code/slash.md', page(text, file));
   return v;
 }
 
@@ -28,6 +28,14 @@ test('a page citing a row the catalog no longer holds is warned, naming the page
   assert.equal(found[0].file, 'wiki/glim/code/slash.md');
   assert.match(found[0].msg, /#5\b.*Slash\.rbxm|Slash\.rbxm.*#5\b/);
   assert.doesNotMatch(found[0].msg, /#1\b|#000000/);
+});
+
+test('a file whose name holds brackets or an apostrophe is checked like any other', async t => {
+  const file = "raw/refs/fx/Axel's Slash (1).rbxm";
+  const v = vaultWith(t, 'Core is #1, tail is #5.', catalog(row(1, 'core', {}, file)), file);
+  const found = await lintFound(v, ROW);
+  assert.equal(found.length, 1, JSON.stringify(found));
+  assert.match(found[0].msg, /#5\b/);
 });
 
 test('a range of rows is checked row by row', async t => {
