@@ -728,18 +728,22 @@ export const cwdOf = input => input.cwd || process.cwd();
 export async function runHook(name, agent, handler) {
   if (agent.disabled(process.env)) return;
   armDeadline();
+  let input = null;
+  let out = null;
   try {
-    const input = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
+    input = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
     markPhase('input');
     const results = [];
     for (const event of agent.events(name, input)) results.push(await handler(event, agent));
-    const out = agent.output(name, results);
+    out = agent.output(name, results);
     if (out) process.stdout.write(JSON.stringify(out));
   } catch (e) {
     logError(name, e);
     const why = String(e?.message ?? e).replace(/\s+/g, ' ').trim();
     process.stderr.write(`vault ${name} failed: ${why}; see .state/errors.log\n`);
     process.exitCode = 1;
+  } finally {
+    if (input && agent.trace) recordSent(name, agent, input, out);
   }
   // VAULT_TRACE=1 prints when each step of the hook finished, to find where its time goes.
   if (process.env.VAULT_TRACE === '1') {
@@ -749,6 +753,38 @@ export async function runHook(name, agent, handler) {
 }
 
 export const shortHash = s => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 16);
+
+// What a hook sent, as the Stop-time check in lib/arrivals.mjs compares it with what the transcript shows arrived: the
+// text's length and hash, and the hash of its start, which a copy cut short still begins with. The host's cut keeps
+// 2,000 chars of a context and 10,000 of a refusal; a start shorter than either would match another context that only
+// begins the same, as a compaction's start context does a startup's.
+export const SENT_HEAD = 1000;
+export const sentHash = text => shortHash(lf(text));
+export function sentPart(kind, text) {
+  const s = lf(text);
+  return { kind, len: s.length, hash: shortHash(s), head: shortHash(s.slice(0, SENT_HEAD)) };
+}
+
+// What the vault's hooks sent in a session, a row a run, which lib/arrivals.mjs judges at Stop. Every run is recorded, one
+// that sent nothing or failed too, so the check can tell a hook that stopped firing from one that had nothing to say. The
+// record is a hint: a failure to write it is logged and costs the hook nothing. It is written here, not through
+// sessions.mjs, since loading that module cost the read hook about 9 ms a run (2026-12-13).
+export const sentFile = (sid, name) => vaultPath('.state', 'sent', safeId(sid), name);
+function recordSent(hook, agent, input, out) {
+  try {
+    const t = agent.trace(hook, input);
+    if (!t?.session) return;
+    const file = t.file ?? t.transcript ?? null;
+    const size = typeof file === 'string' && file ? fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0 : 0;
+    const sent = out && t.checkable !== false ? agent.sentParts(out).map(p => sentPart(p.kind, p.text)) : [];
+    appendJsonl(sentFile(t.session, 'runs.jsonl'), [{
+      at: Date.now(), hook, agent: t.agent ?? null, call: t.call ?? null, transcript: t.transcript ?? null, file, size, sent,
+      ...(t.prompt && { prompt: { hash: sentHash(t.prompt.text), typed: t.prompt.typed } }),
+    }]);
+  } catch (e) {
+    logError(`${hook} sent record`, e);
+  }
+}
 // A hash of files of tools/lib/, so a cache names the code that wrote it. Each file is read once a process. Line endings
 // don't count: with core.autocrlf, git checks the .live copy out with CRLF while an editor may save tools/ with LF, and
 // the two would rebuild each other's caches on every switch.

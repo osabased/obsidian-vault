@@ -32,6 +32,20 @@ const read = () => {
   const s = readJsonSafe(FILE());
   return { runs: Array.isArray(s?.runs) ? s.runs.filter(r => r && typeof r.key === 'string') : [] };
 };
+const MODELS = () => statePath('models.json');
+const readModels = () => {
+  const m = readJsonSafe(MODELS())?.models;
+  return Array.isArray(m) ? m.filter(x => typeof x === 'string') : [];
+};
+// The models this machine's sessions and canary runs ran on, which lint compares recheck.model with.
+export const modelsSeen = () => [...new Set([...read().runs.map(r => r.model).filter(m => typeof m === 'string'), ...readModels()])];
+function noteModel(model) {
+  if (readModels().includes(model)) return;
+  withLock(`${MODELS()}.lock`, () => {
+    const models = readModels();
+    if (!models.includes(model)) writeJson(MODELS(), { models: [...models, model].slice(-KEEP) });
+  });
+}
 const save = s => writeJson(FILE(), { runs: s.runs.slice(-KEEP) });
 
 // The copy of tools/ this code runs from: .live/<tree>/ names its tree in .tree; the working tools/ has none.
@@ -132,12 +146,15 @@ export function prepareScratch(entry) {
 }
 
 // Called as a turn ends. An unattended session (a script's, or this canary's own) never asks, as it may run on any model.
-// Off unless the config sets canary.on: a run spends the account of whoever installed the plugin.
+// Its model is noted either way; a run is off unless the config sets canary.on, as it spends the account of whoever
+// installed the plugin.
 export async function observe(event, agent) {
-  if (event.unattended || configView().merged.canary?.on !== true || !agent.sessionFacts || !agent.launchCanary) return;
-  if (event.session) heard(event.session);
+  if (event.unattended || !agent.sessionFacts) return;
   const facts = agent.sessionFacts(event.transcript) ?? {};
   const model = facts.model ?? (typeof event.model === 'string' && event.model ? event.model : null);
+  if (model) noteModel(model);
+  if (configView().merged.canary?.on !== true || !agent.launchCanary) return;
+  if (event.session) heard(event.session);
   const version = facts.version ?? null;
   if (!model || !version) {
     const unknown = keyOf(version ?? 'unknown', model ?? 'unknown', toolsTree());

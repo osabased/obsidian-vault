@@ -276,6 +276,16 @@ test('the server refuses a call it cannot bind, and runs nothing', async t => {
   assert.deepEqual(JSON.parse(textOf(await call(codex, 'propose', {}, { callId: 'call_c2', threadId: 'subagent-thread' }))).args, [sid, 'call_c2'], "a subagent's thread is its own");
   const unknown = await c.request('tools/call', { name: 'nope', arguments: {}, _meta: ccMeta('toolu_r1') });
   assert.equal(unknown.error.code, -32602);
+  // A client that stops sending its call id has every call refused, so the log hears each kind once a day per client.
+  await refused('status', undefined, NO_ID);
+  await (await open(t, v, CC)).request('tools/call', { name: 'propose', arguments: {} });
+  const logged = v.read('.state/errors.log').trim().split('\n');
+  assert.deepEqual(logged.map(l => l.replace(/^\S+ /, '')), [
+    'vault mcp: refused a propose call from claude-code 2.1.309: no call id (logged once a day for each refusal and client version)',
+    'vault mcp: refused a propose call from claude-code 2.1.309: no record of the call from the vault-call hook (logged once a day for each refusal and client version)',
+    'vault mcp: refused a keep call from claude-code 2.1.309: its record is for another tool or session (logged once a day for each refusal and client version)',
+    'vault mcp: refused a propose call from codex-mcp-client 0.153.4: its record is for another tool or session (logged once a day for each refusal and client version)',
+  ]);
 });
 
 test('the server answers only the clients vault.config.json lists, at their minimum version', async t => {
@@ -294,6 +304,9 @@ test('the server answers only the clients vault.config.json lists, at their mini
   const none = await open(t, v, { name: 'claude-code' });
   assert.match(textOf(await call(none, 'propose', {}, ccMeta('toolu_o1'))), /^`claude-code` `` is older than `2\.1\.295`/);
   assert.deepEqual(runs(v), []);
+  assert.deepEqual(v.read('.state/errors.log').trim().split('\n').map(l => l.replace(/^.*?: refused a propose call from /, '').replace(/ \(logged.*$/, '')), [
+    'codex-mcp-client 0.153.4: its client is not listed in vault.config.json', 'claude-code 2.1.200: its client is older than 2.1.295', 'claude-code ?: its client is older than 2.1.295',
+  ]);
 });
 
 test('a marked tool this connection never listed with its marker is refused, runs nothing and stays unallowed', async t => {

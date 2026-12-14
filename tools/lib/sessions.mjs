@@ -430,7 +430,7 @@ export function errorsSinceLint() {
   return size > seen ? hookErrors(errorsLog(), seen) : [...hookErrors(errorsLog('.1'), seen), ...hookErrors()];
 }
 
-const KINDS = ['gate', 'notes', 'excerpts', 'pages', 'repeats', 'delivered', 'turns'];
+const KINDS = ['gate', 'notes', 'excerpts', 'pages', 'repeats', 'delivered', 'turns', 'sent'];
 
 // Removes up to `room` marker files of a session, then its folders, and returns how many files it removed. The registry
 // goes last, and only once every folder is gone, so a session left half pruned is tried again next time. Removing files
