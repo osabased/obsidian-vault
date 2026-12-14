@@ -428,8 +428,9 @@ export function markPending(rel) {
   } catch {}
 }
 
-// What a vault tool last left each note at, its mtime and size, or null for both when it moved or deleted it, so the note cache tells a note a tool wrote from one a
-// shell command or an editor saved. A file per note, rewritten by each write, so no two writers lose each other's mark.
+// What a vault tool last left each note at, its mtime and size, or, when it moved or deleted the note, null for both
+// and when, so the note cache tells a note a tool wrote from one a shell command or an editor saved. A file per note,
+// rewritten by each write, so no two writers lose each other's mark.
 const wroteMark = rel => path.join(ROOT, '.state', 'wrote', shortHash(rel.toLowerCase()));
 function markWrote(file) {
   const rel = relOf(file);
@@ -437,7 +438,7 @@ function markWrote(file) {
   try {
     const st = fs.statSync(file, { throwIfNoEntry: false });
     fs.mkdirSync(path.dirname(wroteMark(rel)), { recursive: true });
-    fs.writeFileSync(wroteMark(rel), JSON.stringify(st ? { m: st.mtimeMs, s: st.size } : { m: null, s: null }));
+    fs.writeFileSync(wroteMark(rel), JSON.stringify(st ? { m: st.mtimeMs, s: st.size } : { m: null, s: null, at: Date.now() }));
   } catch {}
 }
 export const toolWrite = rel => readJsonSafe(wroteMark(rel));

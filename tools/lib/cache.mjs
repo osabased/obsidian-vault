@@ -294,7 +294,8 @@ export async function noteStats(buckets, stamp, warm) {
 // write is journaled by the tool, and a note first read into a new cache was never seen before, so neither is kept.
 function replaced(rel, e, text, st, now) {
   const mark = toolWrite(rel);
-  if (mark && (st ? mark.m === st.mtimeMs && mark.s === st.size : mark.m === null)) return null;
+  // A note gone since a tool removed it is the tool's, but not once the cache has read it again since.
+  if (mark && (st ? mark.m === st.mtimeMs && mark.s === st.size : mark.m === null && mark.at >= (e?.at ?? 0))) return null;
   const body = e ? entryBody(e) : null;
   const was = e && body !== null ? { h: e.h, at: e.at, note: e.note, body } : null;
   return { id: `${now}-${newId('r')}`, rel, at: now, ...(e ? { was, wasHash: e.h } : {}), text };

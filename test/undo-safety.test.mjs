@@ -188,6 +188,15 @@ test("a note the vault's own tools moved or deleted is no shell save", async t =
   removeFile(v.at('wiki', 'glim', 'code', 'other.md'));
   stop(v, sid, v.project);
   assert.deepEqual(rows(v).filter(r => r.kind === 'shell').map(r => r.key ?? r.files?.[0]?.rel), []);
+  // A shell bringing the deleted note back and then removing it again is a save each, whatever the tool's mark says.
+  const other = v.at('wiki', 'glim', 'code', 'other.md');
+  const back = pageNote({ body: ['Back.'] });
+  fs.writeFileSync(other, back);
+  stop(v, sid, v.project);
+  fs.rmSync(other);
+  stop(v, sid, v.project);
+  const saved = rows(v).filter(r => r.kind === 'shell');
+  assert.deepEqual(saved.map(r => [r.files[0]?.before ?? null, r.files[0]?.after ?? null]), [[null, back], [back, null]]);
 });
 
 test('a Stop cut short after a batch of shell saves leaves the rest to the next, each recorded once', t => {
