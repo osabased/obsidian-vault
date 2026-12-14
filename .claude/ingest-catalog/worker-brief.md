@@ -48,7 +48,7 @@ The person launching you fills these in:
 lune run KIT/tools/dump.luau "<VAULT>/raw/refs/vfx-open-source-refs/<file>" tree 3   # the instance tree, classes per container
 lune run KIT/tools/dump.luau "<...file>" src "<path prefix>"                        # every script's Source under the prefix ("" for all)
 node KIT/tools/sheet.mjs <VAULT> "<file>" "<path prefix>" --page > SCRATCH/<slug>.page   # one line per layer, part, decal, light and sound, with row ids
-node KIT/tools/layers.mjs SCRATCH/<slug>.page "<Effect name>" <slug-initials>l "<file>" DATE > SCRATCH/<slug>.layers.md
+node KIT/tools/layers.mjs SCRATCH/<slug>.page "<Effect name>" <initials>l "<file>" DATE > SCRATCH/<slug>.layers.md   # <initials>l: the slug's initials then a literal l, e.g. lsl for lightning-strike; the generated footnotes take it, so your own labels (<initials><n>) never collide
 python KIT/tools/insert-layers.py STAGING/<slug>.md SCRATCH/<slug>.layers.md "## How <Effect name> fires"
 python KIT/tools/split-layers.py STAGING/<slug>.md "<Effect name>" "<file>" DATE     # moves the layer sections to STAGING/<slug>-layers.md
 node KIT/tools/sections.mjs STAGING/<slug>.md                                        # section sizes

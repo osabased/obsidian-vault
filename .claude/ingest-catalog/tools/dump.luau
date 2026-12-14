@@ -275,7 +275,7 @@ elseif mode == "dump" then
 			table.sort(kfs)
 			derived = { keyframe_times = kfs, markers = markers }
 		end
-		local row = { path = pathOf(inst), class = inst.ClassName, props = props(inst), attrs = attrs(inst), derived = derived }
+		local row = { path = pathOf(inst), name = san(inst.Name), class = inst.ClassName, props = props(inst), attrs = attrs(inst), derived = derived }
 		if inst.ClassName == "Keyframe" or inst.ClassName == "Pose" then
 			continue
 		end

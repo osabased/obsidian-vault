@@ -9,6 +9,6 @@ for (const f of process.argv.slice(2)) {
   for (const p of parts) {
     const ids = [...new Set([...p.matchAll(/\[\^([^\]\s]+)\]/g)].map(m => m[1]))];
     const size = p.trim().length + ids.reduce((n, id) => n + (defs.get(id)?.length ?? 0) + 1, 0);
-    console.log(`  ${String(size).padStart(5)}  ${p.trim().split('\n')[0].slice(0, 70)}`);
+    console.log(`  ${String(size).padStart(5)}${size > 1500 ? ' OVER' : '     '}  ${p.trim().split('\n')[0].slice(0, 70)}`);
   }
 }

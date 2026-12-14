@@ -84,9 +84,12 @@ if (flag === '--page') {
     const fields = Object.entries(f).filter(([k, v]) => keep(k, v)).map(([k, v]) => `${k} ${v}`);
     const body = fields.join(', ');
     const a = x.attrs ? Object.entries(x.attrs).filter(([k, v]) => /^Emit|Duration$|^TimeScale_/.test(k) && (v !== 0 || k === 'EmitCount')).map(([k, v]) => `${k} ${Array.isArray(v) ? v.map(r).join('/') : r(v)}`).join(', ') : '';
-    const where = x.path.slice(prefix.length).replace(/^\//, '').split('/').slice(0, -1).join('/') || '(top)';
-    const key = `${where}|${x.class}|${x.name ?? x.path.split('/').at(-1)}|${body}|${a}|${tex(p)}`;
-    if (!groups.has(key)) groups.set(key, { where, name: x.path.split('/').at(-1), cls: x.class, body, fields, a, t: tex(p), ids: [] });
+    // A name may hold a slash ("Images/RealisticSmoke"), so the container is the path less the name, not its last segment.
+    const rel = x.path.slice(prefix.length).replace(/^\//, '');
+    const own = x.name && rel.endsWith(x.name) ? x.name : rel.split('/').at(-1);
+    const where = rel.slice(0, rel.length - own.length).replace(/\/$/, '') || prefix.split('/').at(-1) || '(top)';
+    const key = `${where}|${x.class}|${own}|${body}|${a}|${tex(p)}`;
+    if (!groups.has(key)) groups.set(key, { where, name: own, cls: x.class, body, fields, a, t: tex(p), ids: [] });
     groups.get(key).ids.push(idOf(x));
   }
   // A layer that shares its name and container with an earlier one prints only what differs from that one.
