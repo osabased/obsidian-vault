@@ -15,7 +15,7 @@ The design docs these came from were removed on 2026-12-13. Read them in git at 
 - **Trust labels per claim**, as footnotes: `measured <date> · <how>`, `rule of thumb`, `unverified`. Not chosen: one `trust:` field per page. A label alone backs no rule.
 - **A `guide` page kind** for steps a person or agent follows; skills stay the procedures an agent runs on a trigger.
 - **`/ingest` is knowledge-first**, with no likes-and-dislikes step for any source (the user: "remove the likes/dislikes opinion").
-- **No vector search.** Field-weighted BM25 holds at this size; revisit once a domain passes a few hundred pages.
+- **No vector search.** Field-weighted BM25 holds at this size. Measured 2026-12-13, once game-design passed 300 pages: on the 1,320-page bench vault, bge-small-en-v1.5 embeddings alone ranked worse than the vault's search. Answer-key items were found in the top 3 pages for 0.75 of 77 tuning tasks with passages and 0.65 with whole pages, against 0.85. A hybrid of the two (reciprocal-rank fusion) found the gold page first more often, MRR 0.805 against 0.708 on 40 tasks, but the 95% interval was −0.011 to +0.205. Its top-3 answer coverage was the same, 0.853 against 0.851. A MiniLM reranker added nothing at 16 s a query, and indexing the 2.8M words took 16 min on this CPU; mxbai-embed-large was estimated at 19 h. Rerun with `.claude/evals/search-cmp/` (untracked) when a faster embedder or a larger labeled set comes along.
 
 ## Consent
 
