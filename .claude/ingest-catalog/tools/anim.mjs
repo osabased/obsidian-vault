@@ -162,9 +162,14 @@ function ranges(old) {
     const dated = files.map(f => madeOf.get(f)).filter(Boolean).sort();
     const marked = ss.filter(s => s.m.events.some(e => !e.keyframe));
     const hits = ss.flatMap(s => s.m.events.filter(e => !e.keyframe && HIT.test(e.name)).map(e => ({ s, e, d: e.t - nearest(e.t, s.m.beats), dp: e.t - s.m.peak })));
+    const byLength = [...ss].sort((a, b) => a.m.length - b.m.length || a.file.localeCompare(b.file));
+    const med = median(m.map(x => x.length));
+    const mid = byLength.reduce((b, s) => (Math.abs(s.m.length - med) < Math.abs(b.m.length - med) ? s : b));
+    const cite = s => `\`${s.file}\` #${numOf(s.rows[0])} (${cell(s.row.name)}, ${f2(s.m.length)})`;
     out.push(`## ${title}`, '',
-      `- Sequences: ${ss.length}, in ${rows} rows of ${files.length} files: [[reference-move-timing-${kind}]]. ${!dated.length ? `All ${files.length} undated` : `Files last saved ${dated[0] === dated.at(-1) ? dated[0] : `${dated[0]} to ${dated.at(-1)}`}${dated.length < files.length ? `, ${files.length - dated.length} undated` : ''}`}.`,
+      `- ${title}: ${ss.length} sequences, in ${rows} rows of ${files.length} files: [[reference-move-timing-${kind}]]. ${!dated.length ? `All ${files.length} undated` : `Files last saved ${dated[0] === dated.at(-1) ? dated[0] : `${dated[0]} to ${dated.at(-1)}`}${dated.length < files.length ? `, ${files.length - dated.length} undated` : ''}`}.`,
       `- Length: ${spread(m.map(x => x.length))}.`,
+      `- Shortest, nearest the median and longest: ${[...new Set([byLength[0], mid, byLength.at(-1)])].map(cite).join('; ')}.`,
       `- Fastest moment: ${spread(m.map(x => x.peak))}; as a share of the length, median ${pct(median(m.map(x => x.peak / x.length)), 1)}.`,
       `- Half-speed burst, how long: ${spread(m.map(x => x.burst[1] - x.burst[0]))}.`,
       `- Beats per sequence: median ${median(m.map(x => x.beats.length))}, all ${Math.min(...m.map(x => x.beats.length))}–${Math.max(...m.map(x => x.beats.length))}; per second, median ${f2(median(m.map(x => x.beats.length / x.length)))}.`,

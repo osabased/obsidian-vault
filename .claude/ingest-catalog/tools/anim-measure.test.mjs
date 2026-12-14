@@ -5,7 +5,7 @@ import { measure } from './anim-measure.mjs';
 
 const still = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
 const turned = deg => { const r = (deg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r); return [0, 0, 0, 1, 0, 0, 0, c, -s, 0, s, c]; };
-const pose = (cf, es = 'Linear', ed = 'In') => ({ cf, w: 1, es, ed });
+const pose = (cf, es = 'Linear', ed = 'In') => ({ cf, es, ed });
 const key = (t, arm, es) => ({ t, name: 'Keyframe', markers: [], parts: { Torso: pose(still), Head: pose(still), 'Right Arm': pose(arm, es), 'Left Arm': pose(still) } });
 
 test('a right-arm swing between 0.4 and 0.5 s peaks there, led by the arm', () => {
