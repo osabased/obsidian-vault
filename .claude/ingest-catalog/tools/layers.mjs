@@ -7,7 +7,7 @@ if (!file) { console.error('usage: node layers.mjs <page-lines file> "<Effect na
 const LIMIT = 1050;
 const blocks = [];
 let cur = null;
-for (const line of fs.readFileSync(linesFile, 'utf8').split('\n')) {
+for (const line of fs.readFileSync(linesFile, 'utf8').split(/\r?\n/)) {
   const m = line.match(/^`(.+)`$/);
   if (m) { cur = blocks.find(b => b.where === m[1]) ?? (blocks.push({ where: m[1], items: [] }), blocks.at(-1)); continue; }
   const l = line.match(/^- \*\*(.+?)\*\*(.*?) ?((?:#\d+[ …]*)*)(×\d+)?: (.*?)(?:; tex (\S+))?$/);
@@ -33,4 +33,6 @@ for (const b of blocks) {
     out.push(`## ${effect} layers: ${b.where}${part}\n\nLayers and parts under \`${b.where}\`, with the settings that differ from a new instance's (Pos is the part's place in the file, or the attachment's offset from its part); \`a→b@t→c\` is a sequence passing b at time t of the life, and \`still\` a speed under 0.05.[^${tag}]\n\n${HEAD}\n${c.join('\n')}\n\n[^${tag}]: measured ${date} · Lune read, read-only, of raw/refs/vfx-open-source-refs/${file}\n`);
   });
 }
+if (!out.length) { console.error(`layers.mjs: no layer lines in ${file}; pass the output of sheet.mjs --page`); process.exit(1); }
 console.log(out.join('\n'));
+console.error(`wrote ${out.length} layer sections`);

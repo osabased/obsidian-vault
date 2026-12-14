@@ -39,7 +39,7 @@ The person launching you fills these in:
   - The picks are a proposal. Confirm each one in the file's tree, which you read in step 1.
   - Replace a pick that isn't an effect (an archive copy, a rig, a map) with the file's next best effect. Keep its slug, or add `-2` to it.
   - A file gets at most two effect pages. Each other effect in it gets a line on the source page.
-- **`action` = `check`**: the file has no emitters but has scripts with mesh parts, Highlights or post effects, or is an animation file with effects. Read it as in step 1. If a script drives a visible effect (tweened meshes, a Highlight flash, colour correction), give it a page with the slug `<file base name>`, its plan table holding the meshes and tweens. Otherwise it gets a source line.
+- **`action` = `check`**: the file has no emitters but has scripts with mesh parts, Highlights or post effects, or is an animation file with effects. Read it as in step 1; its container is the folder or model the driving script sits in, or `""` for a file with no such folder. If a script drives a visible effect (tweened meshes, a Highlight flash, colour correction), give it a page with the slug `<file base name>`, its plan table holding the meshes and tweens. Otherwise it gets a source line.
 - **`action` = `source line`**: the file gets one line in `STAGING/source-lines.md`.
 
 ## Commands
@@ -54,11 +54,14 @@ python KIT/tools/split-layers.py STAGING/<slug>.md "<Effect name>" "<file>" DATE
 node KIT/tools/sections.mjs STAGING/<slug>.md                                        # section sizes
 node KIT/tools/checkids.mjs <VAULT> STAGING/<slug>.md STAGING/<slug>-layers.md       # every asset id on the page is in the cited file
 node KIT/tools/coverage.mjs <VAULT> vfx-open-source-refs STAGING                     # which effect rows your pages cite
+node KIT/tools/keywords.mjs <VAULT> STAGING                                          # keywords that would take prompts from existing pages
 ```
 
 - `<file>` is the path under `raw/refs/vfx-open-source-refs/`, as `PLAN` writes it.
 - A path prefix is the instance path from the top, `/`-separated, as the tree prints it. An `.rbxl` path starts with its service, for example `Workspace/Up` or `ReplicatedStorage/Modules/Effects/FireSkill`.
 - An `.rbxm` path starts at its root model.
+- A container that holds several variants beside dummy rigs (a model with a Humanoid): run `sheet.mjs` once per variant's prefix and leave the rigs out.
+- `sheet.mjs` lists emitters, beams, trails, parts, decals, lights and sounds. Take a BillboardGui, an ImageLabel or anything else it leaves out from `dump`.
 
 ## Steps, for each of your files in turn
 
@@ -76,14 +79,14 @@ Finish a file's pages and checks before you open the next file.
 **3. Write the plan page `STAGING/<slug>.md`.** Copy the shape of `KIT/pilot/venti-burst.md`, without its `tldr` block, which the vault's build adds.
 - **Frontmatter.** Use `type: page`, `domain: roblox-dev`, `kind: concept`, `topic: vfx-effects`, `author: agent` and `created`/`updated` DATE.
   - `summary` is one line: the effect, the file, and what you see.
-  - `keywords` is the effect's own name, the file's base name, and one short kind phrase (`fire slash`, `wind ultimate burst`).
+  - `keywords` is the effect's own name, the file's base name, and one short kind phrase (`fire slash`, `wind ultimate burst`). The prompt hook matches each as a whole phrase in the user's prompt, so none may be one plain word (`lightning`, `Healing`), which would match every prompt that uses it, and none may sit inside an existing page's keyword: `keywords.mjs` fails both.
 - **Intro.** What holds the effect (parts, attachments, scripts) and who made it.
   - Say "Row ids below (#n) are this file's rows in `catalog/ref.jsonl`."
   - Then add the line `Every emitter, beam and trail of <Effect>, with its settings: [[<slug>-layers]].` (`split-layers.py` adds it if you leave it out).
   - Link related existing pages under `wiki/roblox-dev/vfx-effects/` by `[[slug]]`. Search their text for the effect's name and the file's name first.
 - **`## <Effect> plan: <beat group>` sections.**
   - Each section is one table: `| Beat | Starts | Lasts | Layer, and where it sits | Job | Value | Texture |`, with one row per layer or layer group.
-    - `Starts` and `Lasts` are seconds from the trigger, taken from the scripts and the `EmitDelay`/`EmitDuration` attributes.
+    - `Starts` and `Lasts` are seconds from the trigger, taken from the scripts and the `EmitDelay`/`EmitDuration` attributes. With no `EmitDuration`, a burst lasts its Lifetime's upper bound, an emitter left Enabled lasts `while enabled` until a script turns it off, and a loop's layer starts `every <n> s`. A module call that emits a whole container (`EmitAll(part)`) times every emitter in it; when the module isn't in the file, say what it most likely does and mark it `(guess)`.
     - `Value` holds what a builder needs: Size, colour, Transparency, Lifetime, Rate or EmitCount, Speed, Orientation, LightEmission.
     - `Texture` holds the texture or mesh id.
     - Name each layer with its row id (`Flash #42`). A part or decal has no row id: name it by its path.
@@ -117,7 +120,7 @@ Finish a file's pages and checks before you open the next file.
 - each `source line` file;
 - each effect you didn't give a page.
 
-Format: `` - `<file>`: <what it is: class, what the tree holds, creator if named>. `` Add a footnote labelled `[^<file slug>-s<n>]` (unique across workers) with the same measured label.
+Format: `` - `<file>`: <what it is: class, what the tree holds, creator if named>. `` Add a footnote labelled `[^<file slug>-s<n>]` (unique across workers) with the same measured label. `<file slug>` is the file's base name without its extension, lower-cased, each run of other characters than a-z and 0-9 made one `-`: `Healing_VFX.rbxm` gives `healing-vfx`.
 
 **One build probe, when PROBE is yes.** For your largest page, spawn one subagent:
 - model `sonnet`, type `general-purpose`, default effort.
