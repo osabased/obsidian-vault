@@ -160,7 +160,8 @@ local function sameValue(a, b)
 	if typeof(a) == "number" then
 		return math.abs(a - b) < 1e-6
 	end
-	return tostring(a) == tostring(b)
+	-- A value's text can leave out parts its row keeps, such as a sequence's envelopes, so the written forms must match too.
+	return tostring(a) == tostring(b) and serde.encode("json", ser(a)) == serde.encode("json", ser(b))
 end
 -- Effect, light and sound classes print every property, defaults included, so a page can state Enabled, Rate and the rest.
 local FULL = { ParticleEmitter = true, Beam = true, Trail = true, PointLight = true, SpotLight = true, SurfaceLight = true, Sound = true }
