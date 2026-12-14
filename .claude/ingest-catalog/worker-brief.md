@@ -112,6 +112,7 @@ Finish a file's pages and checks before you open the next file.
 **5. Check.** Run `sections.mjs`, `checkids.mjs` and `coverage.mjs`. Fix the page and rerun until all of these hold:
 - `checkids` exits 0.
 - Every plan-page section is ≤ 1,500 characters. Generated layer sections may reach 1,600.
+- `sections.mjs` prints no `MISSING` or `UNUSED` line: every footnote cited has its line, the intro's included, and every footnote line is cited.
 - `coverage` lists the file with most of its pick's unique settings covered.
 
 ## After every file
