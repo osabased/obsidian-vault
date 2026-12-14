@@ -100,9 +100,9 @@ const quoted = (t, prefix) => `"${t.replace(/"/g, '""')}"${prefix ? '*' : ''}`;
 const BINARY = /[\u0000-\u0008\u000E-\u001F�]/;
 const readable = x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === 'string' && BINARY.test(v) ? `(binary, ${v.length} chars)` : v]));
 
-// What a part is, apart from where it sits: derived's children and depth place it in its file.
+// What a part is, apart from where it sits: derived's children, depth and place (at, to) put it in its file.
 const content = r => {
-  const { children, depth, ...rest } = r.derived ?? {};
+  const { children, depth, at, to, ...rest } = r.derived ?? {};
   return rest;
 };
 

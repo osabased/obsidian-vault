@@ -271,6 +271,127 @@ local function createdBy(src)
 	return if #out > 0 then out else nil
 end
 
+-- A script's waits, delays, tweens and Emit calls with their literal numbers and the name an Emit is called on, in the
+-- order the source writes them, which is not always the order they run: a delay's callback and a loop's body are listed
+-- flat, and a wait on a variable is left out. Rows never hold the source, which can carry keys; this holds only numbers
+-- and instance names.
+local TIMELINE_MAX = 40
+local function timelineOf(src)
+	-- A newline in front lets a bare wait on the source's first line match the pattern that wants a character before it.
+	src = "\n" .. src
+	local out, n = {}, 0
+	local pos = 1
+	while n < TIMELINE_MAX do
+		local best, stop, kind, cap1, cap2
+		for _, pat in {
+			{ "wait", "task%.wait%s*%(%s*([%d%.]+)" },
+			{ "wait", "[^%.%w_]wait%s*%(%s*([%d%.]+)" },
+			{ "delay", "delay%s*%(%s*([%d%.]+)" },
+			{ "tween", "TweenInfo%.new%s*%(%s*([%d%.]+)" },
+			{ "emit", "([%w_]+)%s*[%]\"']?%s*:%s*Emit%s*%(%s*([%w_%.]*)" },
+			{ "emit", "%[%s*[\"']([^\"']+)[\"']%s*%]%s*:%s*Emit%s*%(%s*([%w_%.]*)" },
+		} do
+			local s, e, a, b = string.find(src, pat[2], pos)
+			if s and (not best or s < best) then
+				best, stop, kind, cap1, cap2 = s, e, pat[1], a, b
+			end
+		end
+		if not best then
+			break
+		end
+		local item = kind
+		if kind == "emit" then
+			item = "emit " .. san(cap1) .. (cap2 and cap2 ~= "" and " " .. san(cap2) or "")
+		else
+			item = kind .. " " .. cap1
+		end
+		table.insert(out, item)
+		n += 1
+		pos = stop + 1
+	end
+	return if #out > 0 then out else nil
+end
+
+-- Where an effect emits from: its Attachment's place on the part, or the part's centre, in studs from its container's
+-- primary part, or its first part, since world coordinates say nothing on their own. A model file's container is its root.
+-- In a place, what sits in Workspace is laid out in the world, so its container is the instance directly under Workspace
+-- and a showcase's parts keep their layout. Elsewhere (ReplicatedStorage, ServerStorage) parts are templates cloned one by
+-- one, whose stored places say nothing about each other, so the container is the outermost instance on the path below
+-- the service that isn't a Folder: ReplicatedStorage/VFX/<effect> is measured from <effect>. Lune has no
+-- Attachment.Position; CFrame carries it.
+local function firstPart(root)
+	if root:IsA("BasePart") then
+		return root
+	end
+	for _, d in root:GetDescendants() do
+		if d:IsA("BasePart") then
+			return d
+		end
+	end
+	return nil
+end
+local anchors = {}
+local function anchorOf(d, root)
+	if root.ClassName ~= "DataModel" then
+		return firstPart(root)
+	end
+	local chain = { d }
+	while chain[#chain].Parent and chain[#chain].Parent.Parent and chain[#chain].Parent.Parent ~= root do
+		table.insert(chain, chain[#chain].Parent)
+	end
+	local top = chain[#chain]
+	for i = #chain, 1, -1 do
+		if top.Parent.ClassName == "Workspace" then
+			break
+		end
+		if chain[i].ClassName ~= "Folder" then
+			top = chain[i]
+			break
+		end
+	end
+	if anchors[top] == nil then
+		local ok, primary = pcall(function()
+			return top:IsA("Model") and top.PrimaryPart
+		end)
+		anchors[top] = (ok and primary) or firstPart(top) or false
+	end
+	return anchors[top] or nil
+end
+local function placeOf(p, anchor)
+	local ok, at = pcall(function()
+		local world
+		if p and p.ClassName == "Attachment" and p.Parent and p.Parent:IsA("BasePart") then
+			world = (p.Parent.CFrame * p.CFrame).Position
+		elseif p and p:IsA("BasePart") then
+			world = p.CFrame.Position
+		end
+		return world and anchor and world - anchor.CFrame.Position
+	end)
+	if ok and at then
+		return { num(math.round(at.X * 100) / 100), num(math.round(at.Y * 100) / 100), num(math.round(at.Z * 100) / 100) }
+	end
+	return nil
+end
+
+-- An animation's markers, the named moments a game script hooks an effect to, by time.
+local function markersOf(seq)
+	local out = {}
+	for _, kf in seq:GetChildren() do
+		for _, m in kf:GetChildren() do
+			if m.ClassName == "KeyframeMarker" and #out < TIMELINE_MAX then
+				local okt, t = pcall(function()
+					return kf.Time
+				end)
+				table.insert(out, { num(okt and t or 0), san(m.Name) })
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		return a[1] < b[1]
+	end)
+	return if #out > 0 then out else nil
+end
+
 -- Roblox puts a default TextChatService into every place; it is not the file's content, so it is not counted.
 for _, r in parsed do
 	if r.ClassName == "TextChatService" then
@@ -313,11 +434,28 @@ for _, r in parsed do
 						end
 					end
 				end
-				derived = { keyframes = #kfs, poses = poses, length = num(tmax), pose_names = names }
+				derived = { keyframes = #kfs, poses = poses, length = num(tmax), pose_names = names, markers = markersOf(d) }
 			elseif g == "code" then
 				local src = d.Source
 				local _, lines = string.gsub(src, "\n", "")
-				derived = { source_bytes = #src, lines = lines + (#src > 0 and 1 or 0), uses_require = string.find(src, "require", 1, true) ~= nil, creates = createdBy(src) }
+				derived = { source_bytes = #src, lines = lines + (#src > 0 and 1 or 0), uses_require = string.find(src, "require", 1, true) ~= nil, creates = createdBy(src), timeline = timelineOf(src) }
+			elseif c == "ParticleEmitter" or c == "Beam" or c == "Trail" then
+				-- A beam or trail runs between its two attachments; an emitter sits on its parent.
+				if c == "ParticleEmitter" then
+					local at = placeOf(d.Parent, anchorOf(d, r))
+					derived = if at then { at = at } else nil
+				else
+					local ok0, a0 = pcall(function()
+						return d.Attachment0
+					end)
+					local ok1, a1 = pcall(function()
+						return d.Attachment1
+					end)
+					local anchor = anchorOf(d, r)
+					local at = ok0 and a0 and placeOf(a0, anchor)
+					local to = ok1 and a1 and placeOf(a1, anchor)
+					derived = if at or to then { at = at or nil, to = to or nil } else nil
+				end
 			elseif g == "ui" then
 				derived = { depth = uiDepth(d), children = #d:GetChildren() }
 			end

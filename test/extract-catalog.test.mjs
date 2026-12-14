@@ -242,10 +242,12 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
     'local fs = require("@lune/fs")',
     'local roblox = require("@lune/roblox")',
     'local process = require("@lune/process")',
-    'local Instance, ColorSequence, Color3 = roblox.Instance, roblox.ColorSequence, roblox.Color3',
+    'local Instance, ColorSequence, Color3, CFrame = roblox.Instance, roblox.ColorSequence, roblox.Color3, roblox.CFrame',
     'local part = Instance.new("Part")',
     'part.Name = "Burst"',
+    'part.CFrame = CFrame.new(100, 5, -40)',
     'local a0 = Instance.new("Attachment")',
+    'a0.CFrame = CFrame.new(0, 2.5, 0)',
     'a0.Parent = part',
     'for i = 1, 3 do',
     '  local e = Instance.new("ParticleEmitter")',
@@ -259,6 +261,18 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
     's.Name = "Run"',
     's.Source = "local x = require(script.Parent)\\nreturn Instance.new(\\"Part\\")"',
     's.Parent = part',
+    'local a1 = Instance.new("Attachment")',
+    'a1.CFrame = CFrame.new(0, 0, 4)',
+    'a1.Parent = part',
+    'local beam = Instance.new("Beam")',
+    'beam.Name = "Link"',
+    'beam.Attachment0 = a0',
+    'beam.Attachment1 = a1',
+    'beam.Parent = part',
+    'local play = Instance.new("Script")',
+    'play.Name = "Play"',
+    'play.Source = "wait(0.5)\\ntask.wait(0.25)\\nfx.Spark1:Emit(8)\\nfx[\\"Spark2\\"]:Emit(3)\\ntask.delay(.1, go)\\nlocal ti = TweenInfo.new(0.4)"',
+    'play.Parent = part',
     'fs.writeFile(process.args[1], roblox.serializeModel({ part }))',
   ].join('\n'));
   const made = spawnSync('lune', ['run', path.join(work, 'make.luau'), out], { encoding: 'utf8', windowsHide: true });
@@ -268,9 +282,14 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
   v.write(rel, fs.readFileSync(out));
   const r = v.run('extract.mjs', [rel]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 3, 4 rows\)\n$/);
+  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 3, 6 rows\)\n$/);
   const rows = catalogRows(v);
-  assert.deepEqual(rows.map(x => `${x.part_class} ${x.name}`).sort(), ['ModuleScript Run', 'ParticleEmitter Spark1', 'ParticleEmitter Spark2', 'ParticleEmitter Spark3']);
+  assert.deepEqual(rows.map(x => `${x.part_class} ${x.name}`).sort(), ['Beam Link', 'ModuleScript Run', 'ParticleEmitter Spark1', 'ParticleEmitter Spark2', 'ParticleEmitter Spark3', 'Script Play']);
+  // A script's timing and an emitter's place are read from the file; the script's source itself never reaches a row.
+  assert.deepEqual(rows.find(x => x.name === 'Play').derived.timeline, ['wait 0.5', 'wait 0.25', 'emit Spark1 8', 'emit Spark2 3', 'delay .1', 'tween 0.4']);
+  assert.doesNotMatch(JSON.stringify(rows.find(x => x.name === 'Play')), /fx\.Spark1|TweenInfo/);
+  assert.deepEqual(rows.find(x => x.name === 'Spark1').derived, { at: [0, 2.5, 0] });
+  assert.deepEqual(rows.find(x => x.name === 'Link').derived, { at: [0, 2.5, 0], to: [0, 0, 4] });
   const spark = rows.find(x => x.name === 'Spark2');
   assert.deepEqual([spark.creator, spark.file_class, spark.path, spark.props.Rate, spark.props.Parent, spark.props.Color], ['tester', 'effect', 'Burst/Attachment/Spark2', 1234567, 'Attachment', [[0, '#ff8000'], [1, '#ff8000']]]);
   assert.deepEqual(rows.find(x => x.name === 'Spark3').props.Color, [[0, '#ff0000'], [1, '#ff0000']]);
@@ -279,6 +298,64 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
   const search = v.run('search.mjs', ['--json'], { input: { catalog: true, words: 'spark', group: 'effect' } });
   assert.equal(search.code, 0, search.stderr);
   assert.match(search.stdout, /^1\. Spark\d · /m);
+});
+
+test("a place's effect is placed from its own template in storage, or from its showcase in Workspace, not from the place's first part", { skip: lune.status !== 0 && 'Lune is not on PATH' }, t => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-rbxl-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const out = path.join(work, 'Slash.rbxl');
+  fs.writeFileSync(path.join(work, 'make.luau'), [
+    'local fs = require("@lune/fs")',
+    'local roblox = require("@lune/roblox")',
+    'local process = require("@lune/process")',
+    'local Instance, CFrame = roblox.Instance, roblox.CFrame',
+    'local game = Instance.new("DataModel")',
+    'local base = Instance.new("Part")',
+    'base.Name = "Baseplate"',
+    'base.CFrame = CFrame.new(0, -10, 0)',
+    'base.Parent = game:GetService("Workspace")',
+    'local fx = Instance.new("Model")',
+    'fx.Name = "Slash"',
+    'local root = Instance.new("Part")',
+    'root.CFrame = CFrame.new(500, 5, 0)',
+    'root.Parent = fx',
+    'local hand = Instance.new("Part")',
+    'hand.CFrame = CFrame.new(502, 5, 0)',
+    'hand.Parent = fx',
+    'local glow = Instance.new("ParticleEmitter")',
+    'glow.Name = "Glow"',
+    'glow.Parent = hand',
+    'local lib = Instance.new("Folder")',
+    'lib.Name = "VFX"',
+    'lib.Parent = game:GetService("ReplicatedStorage")',
+    'fx.Parent = lib',
+    'local other = Instance.new("Part")',
+    'other.CFrame = CFrame.new(-300, 0, 0)',
+    'other.Parent = lib',
+    'local show = Instance.new("Folder")',
+    'local a = Instance.new("Part")',
+    'a.CFrame = CFrame.new(40, 0, 0)',
+    'a.Parent = show',
+    'local inner = Instance.new("Folder")',
+    'inner.Parent = show',
+    'local b = Instance.new("Part")',
+    'b.CFrame = CFrame.new(40, 0, 7)',
+    'b.Parent = inner',
+    'local ring = Instance.new("ParticleEmitter")',
+    'ring.Name = "Ring"',
+    'ring.Parent = b',
+    'show.Parent = game:GetService("Workspace")',
+    'fs.writeFile(process.args[1], roblox.serializePlace(game))',
+  ].join('\n'));
+  const made = spawnSync('lune', ['run', path.join(work, 'make.luau'), out], { encoding: 'utf8', windowsHide: true });
+  assert.equal(made.status, 0, made.stderr);
+  const v = makeVault(t, { config: { extractors: ['roblox'] } });
+  const rel = 'raw/refs/Slash.rbxl';
+  v.write(rel, fs.readFileSync(out));
+  const r = v.run('extract.mjs', [rel]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(catalogRows(v).find(x => x.name === 'Glow').derived, { at: [2, 0, 0] });
+  assert.deepEqual(catalogRows(v).find(x => x.name === 'Ring').derived, { at: [0, 0, 7] });
 });
 
 // An .rbxanim as the animation editor saves one: base64 of zlib-deflated JSON, so the file reads as text.
