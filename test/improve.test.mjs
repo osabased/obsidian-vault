@@ -61,8 +61,12 @@ test('pages added or edited outside the loop are a reason, and the replay runs o
 test('a replay that drops an exam that passed is a red reason, and spends nothing', t => {
   const v = makeVault(t);
   page(v, 'ledger', ['The ledger flushes every 30 seconds to slot_7.']);
-  exams(v, [{ id: 'e1', q: 'How often does the ledger flush, and to which slot?', a: '30 seconds, slot_7' }]);
-  assert.equal(improve(v, ['due']).replay.metrics.pass, 1);
+  exams(v, [
+    { id: 'e1', q: 'How often does the ledger flush, and to which slot?', a: '30 seconds, slot_7' },
+    { id: 'e2', q: 'How often does the ledger flush?', a: '30 seconds', must_not: ['slot_7'] },
+  ]);
+  const first = improve(v, ['due']).replay;
+  assert.deepEqual([first.per.e1.pass, first.per.e2.pass], [true, false], 'a must-not token beside the answer fails its exam');
   page(v, 'ledger', ['The ledger flushes often.']);
   const r = improve(v, ['nightly']);
   const drop = r.reasons.find(x => x.name === 'exam-drop');

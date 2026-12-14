@@ -17,6 +17,8 @@ const SHOWN = 5;
 const GROWTH = { chars: 1.05, ms: 1.5 };
 // Below this many ms a question, a slower lookup is scheduling noise, not a regression.
 const MS_FLOOR = 25;
+// A lock a killed run left is taken over only on the second try, so a start waits briefly before it skips.
+const LOCK_WAIT_MS = 1000;
 
 const fail = (msg, code) => { console.error(msg); process.exit(code); };
 const args = process.argv.slice(2);
@@ -141,7 +143,8 @@ async function due() {
 }
 
 function line(row) {
-  if (!row.reasons.length) return `improve ${row.cmd}: quiet, no input changed since the last run (${row.ms} ms)`;
+  if (row.action === 'quiet') return `improve ${row.cmd}: quiet, no input changed since the last run (${row.ms} ms)`;
+  if (!row.reasons.length) return `improve ${row.cmd}: ${row.action}${row.error ? `: ${row.error}` : ''} (${row.ms} ms)`;
   const why = row.reasons.map(r => `${r.red ? 'RED ' : ''}${r.name} (${r.detail})`).join('; ');
   const m = row.replay?.metrics;
   const replayed = m ? `replay ${m.pass}/${m.n} passed, ${m.chars_per} characters and ${m.ms_per} ms a question` : 'no exams to replay';
@@ -163,7 +166,7 @@ try {
     const red = d.reasons.some(r => r.red);
     const action = !d.reasons.length ? 'quiet' : red && cmd === 'nightly' ? 'round not built' : d.replay ? 'replayed' : 'recorded the inputs';
     finish({ ...d, action });
-  }, { waitMs: 0 });
+  }, { waitMs: LOCK_WAIT_MS });
 } catch (e) {
   if (e?.code === 'ELOCKED') finish({ inputs: null, reasons: [], replay: null, action: 'skipped: another run holds the lock' });
   else {
