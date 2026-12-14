@@ -23,3 +23,6 @@ vault.local.json
 /.claude/backups/
 /bench/sets/
 /bench/runs/
+# Lists of the reference files by name and copies of pages drawn from them: the repo is public.
+/.claude/ingest-catalog/data/*.tsv
+/.claude/ingest-catalog/pilot/
