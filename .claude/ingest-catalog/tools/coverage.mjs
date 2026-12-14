@@ -57,18 +57,25 @@ for (const text of pages) {
     if (isSource && text.includes(f)) listed.add(f);
   }
   if (isSource) continue;
-  // A section's ids belong to the files its footnotes name; a page that names one file gives it every id on the page.
+  // A line's ids belong to the files its own footnotes name, so a list of files with a footnote each credits each file
+  // with its own line. A line with no footnote takes the files its section's footnotes name; a page that names one file
+  // gives it every id on the page.
   const fileOf = new Map();
   for (const m of text.matchAll(/^\[\^([^\]]+)\]:(.*)$/gm)) fileOf.set(m[1], files.filter(f => m[2].includes(`raw/refs/${bundle}/${f}`)));
   const onPage = [...new Set([...fileOf.values()].flat())];
   for (const sec of text.split(/\n(?=## )/)) {
     const body = sec.replace(/^\[\^[^\]]+\]:.*$/gm, '');
-    const refs = [...new Set([...body.matchAll(/\[\^([^\]]+)\]/g)].flatMap(m => fileOf.get(m[1]) ?? []))];
-    const owners = refs.length ? refs : onPage.length === 1 ? onPage : [];
-    // A row id is #n not followed by a hex digit, so colours such as #343eff don't count.
-    for (const m of body.matchAll(/#(\d+)(?![0-9a-fA-F])(?:\s*[–-]\s*#(\d+)(?![0-9a-fA-F]))?/g)) {
-      const a = +m[1], b = m[2] ? +m[2] : a;
-      for (const f of owners) { const s = cited.get(f) ?? new Set(); for (let i = a; i <= b; i++) s.add(i); cited.set(f, s); }
+    const filesIn = t => [...new Set([...t.matchAll(/\[\^([^\]]+)\]/g)].flatMap(m => fileOf.get(m[1]) ?? []))];
+    const refs = filesIn(body);
+    const sectionOwners = refs.length ? refs : onPage.length === 1 ? onPage : [];
+    for (const line of body.split('\n')) {
+      const own = filesIn(line);
+      const owners = own.length ? own : sectionOwners;
+      // A row id is #n not followed by a hex digit, so colours such as #343eff don't count.
+      for (const m of line.matchAll(/#(\d+)(?![0-9a-fA-F])(?:\s*[–-]\s*#(\d+)(?![0-9a-fA-F]))?/g)) {
+        const a = +m[1], b = m[2] ? +m[2] : a;
+        for (const f of owners) { const s = cited.get(f) ?? new Set(); for (let i = a; i <= b; i++) s.add(i); cited.set(f, s); }
+      }
     }
   }
 }
