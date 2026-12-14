@@ -261,6 +261,14 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
     's.Name = "Run"',
     's.Source = "local x = require(script.Parent)\\nreturn Instance.new(\\"Part\\")"',
     's.Parent = part',
+    'local a1 = Instance.new("Attachment")',
+    'a1.CFrame = CFrame.new(0, 0, 4)',
+    'a1.Parent = part',
+    'local beam = Instance.new("Beam")',
+    'beam.Name = "Link"',
+    'beam.Attachment0 = a0',
+    'beam.Attachment1 = a1',
+    'beam.Parent = part',
     'local play = Instance.new("Script")',
     'play.Name = "Play"',
     'play.Source = "task.wait(0.25)\\nfx.Spark1:Emit(8)\\ntask.delay(.1, go)\\nlocal ti = TweenInfo.new(0.4)"',
@@ -274,13 +282,14 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
   v.write(rel, fs.readFileSync(out));
   const r = v.run('extract.mjs', [rel]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 3, 5 rows\)\n$/);
+  assert.match(r.stdout, /^wrote raw\/refs\/BurstBy@tester\.rbxm: derived\/[0-9a-f]{64}\.md \(roblox 3, 6 rows\)\n$/);
   const rows = catalogRows(v);
-  assert.deepEqual(rows.map(x => `${x.part_class} ${x.name}`).sort(), ['ModuleScript Run', 'ParticleEmitter Spark1', 'ParticleEmitter Spark2', 'ParticleEmitter Spark3', 'Script Play']);
+  assert.deepEqual(rows.map(x => `${x.part_class} ${x.name}`).sort(), ['Beam Link', 'ModuleScript Run', 'ParticleEmitter Spark1', 'ParticleEmitter Spark2', 'ParticleEmitter Spark3', 'Script Play']);
   // A script's timing and an emitter's place are read from the file; the script's source itself never reaches a row.
   assert.deepEqual(rows.find(x => x.name === 'Play').derived.timeline, ['wait 0.25', 'emit Spark1 8', 'delay .1', 'tween 0.4']);
   assert.doesNotMatch(JSON.stringify(rows.find(x => x.name === 'Play')), /fx\.Spark1|TweenInfo/);
   assert.deepEqual(rows.find(x => x.name === 'Spark1').derived, { at: [0, 2.5, 0] });
+  assert.deepEqual(rows.find(x => x.name === 'Link').derived, { at: [0, 2.5, 0], to: [0, 0, 4] });
   const spark = rows.find(x => x.name === 'Spark2');
   assert.deepEqual([spark.creator, spark.file_class, spark.path, spark.props.Rate, spark.props.Parent, spark.props.Color], ['tester', 'effect', 'Burst/Attachment/Spark2', 1234567, 'Attachment', [[0, '#ff8000'], [1, '#ff8000']]]);
   assert.deepEqual(rows.find(x => x.name === 'Spark3').props.Color, [[0, '#ff0000'], [1, '#ff0000']]);

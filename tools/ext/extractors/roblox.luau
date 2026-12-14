@@ -271,8 +271,10 @@ local function createdBy(src)
 	return if #out > 0 then out else nil
 end
 
--- What a script does over time, in order: its waits, delays, tweens and Emit calls with their literal numbers, and the name
--- an Emit is called on. Rows never hold the source, which can carry keys; this holds only numbers and instance names.
+-- A script's waits, delays, tweens and Emit calls with their literal numbers and the name an Emit is called on, in the
+-- order the source writes them, which is not always the order they run: a delay's callback and a loop's body are listed
+-- flat, and a wait on a variable is left out. Rows never hold the source, which can carry keys; this holds only numbers
+-- and instance names.
 local TIMELINE_MAX = 40
 local function timelineOf(src)
 	local out, n = {}, 0
@@ -320,8 +322,7 @@ local function firstPart(root)
 	end
 	return nil
 end
-local function positionOf(inst, anchor)
-	local p = inst.Parent
+local function placeOf(p, anchor)
 	local ok, at = pcall(function()
 		local world
 		if p and p.ClassName == "Attachment" and p.Parent and p.Parent:IsA("BasePart") then
@@ -405,8 +406,21 @@ for _, r in parsed do
 				local _, lines = string.gsub(src, "\n", "")
 				derived = { source_bytes = #src, lines = lines + (#src > 0 and 1 or 0), uses_require = string.find(src, "require", 1, true) ~= nil, creates = createdBy(src), timeline = timelineOf(src) }
 			elseif c == "ParticleEmitter" or c == "Beam" or c == "Trail" then
-				local at = positionOf(d, anchor)
-				derived = if at then { at = at } else nil
+				-- A beam or trail runs between its two attachments; an emitter sits on its parent.
+				if c == "ParticleEmitter" then
+					local at = placeOf(d.Parent, anchor)
+					derived = if at then { at = at } else nil
+				else
+					local ok0, a0 = pcall(function()
+						return d.Attachment0
+					end)
+					local ok1, a1 = pcall(function()
+						return d.Attachment1
+					end)
+					local at = ok0 and a0 and placeOf(a0, anchor)
+					local to = ok1 and a1 and placeOf(a1, anchor)
+					derived = if at or to then { at = at or nil, to = to or nil } else nil
+				end
 			elseif g == "ui" then
 				derived = { depth = uiDepth(d), children = #d:GetChildren() }
 			end
