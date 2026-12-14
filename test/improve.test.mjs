@@ -75,6 +75,22 @@ test('a replay that drops an exam that passed is a red reason, and spends nothin
   assert.equal(spent(v), '');
 });
 
+test('the grader takes a paraphrase of the answer, but not a sheet row id for a value', async t => {
+  const { hit } = await makeVault(t).import('lib/improve/replay.mjs');
+  const yes = [
+    ['The splash sheet is 8×8, asset 10000000001.', '8x8 splash, asset id 10000000001'],
+    ['Beam2 is tipped 30 degrees; its Width is 40.', '30 tilt; widths 40'],
+    ['The smoke uses a Grid8x8 flipbook with nine particles.', 'smoke 8x8 flipbook, 9 particles'],
+    ['The smoke flipbook is 8 x 8.', 'smoke Grid8x8 flipbook'],
+    ['Orbit radius 45 studs.', 'orbit radius 44.9979'],
+    ['| Embers | #16 | Color #232323 |', 'Embers #232323'],
+    ['The root is read from Collection.Root.', 'Datatype.Collection.Root'],
+  ];
+  for (const [text, answer] of yes) assert.ok(hit(text, answer), `${answer} in ${text}`);
+  assert.ok(!hit('| Rock | #15 | Embers #16 EmitCount 5 |', 'Embers EmitCount 15'), 'a row id is not a value');
+  assert.ok(!hit('Orbit radius 4 studs.', 'orbit radius 4.4'), 'one significant digit is not a match');
+});
+
 test('a fix that lowers the holdout is not landed', { todo: 'round not built' }, t => {
   const v = makeVault(t);
   page(v, 'ledger', ['The ledger flushes every 30 seconds to slot_7.']);

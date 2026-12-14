@@ -1,9 +1,12 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import { Worker } from 'node:worker_threads';
 import { statePath, vaultPath } from '../vault.mjs';
 import { lookupCall } from '../handlers/lookup-call.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { buildIndex } from '../index.mjs';
 import { RACY_MS } from '../cache.mjs';
+import { escapeRegExp } from '../rules.mjs';
 
 // The free exam replay: each exam's question goes through the vault's own lookup, and it passes when its answer sits in
 // one window of the passages the lookup returns. No model runs, so a replay costs nothing and gives the same result on
@@ -27,28 +30,57 @@ const SHARE = 0.5;
 const STOP = new Set('a an the of and or to in on for with by is are was were be it its as at from that this which what how many who does do did their there'.split(' '));
 // Must-have tokens: anything with a digit, an underscore or an inner capital (ids, numbers, names such as OneShot).
 const isMust = w => /\d|_|[a-z][A-Z]/.test(w);
-const rawWords = s => s.normalize('NFKD').replace(/[^\p{L}\p{N}._-]+/gu, ' ').split(' ').map(w => w.replace(/^[.-]+|[.-]+$/g, '').replace(/^v(?=\d)/, '')).filter(w => w && !STOP.has(w.toLowerCase()));
-function positions(t, w) {
+const NUMBER_WORDS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
+// "4×4" and "4 x 4" are the grid 4x4.
+const flat = s => s.normalize('NFKD').replace(/(\d)\s*[×x]\s*(\d)/g, '$1x$2');
+// A dotted name is its parts, so Datatype.Collection.Root matches a text that writes Collection.Root.
+const rawWords = s => flat(s).replace(/[^\p{L}\p{N}._-]+/gu, ' ').replace(/(?<=\p{L})\.(?=\p{L})/gu, ' ').split(' ').map(w => w.replace(/^[.-]+|[.-]+$/g, '').replace(/^v(?=\d)/, '')).filter(w => w && !STOP.has(w.toLowerCase()));
+function find(t, re) {
   const out = [];
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu');
   let m;
   while ((m = re.exec(t))) out.push(m.index);
   return out;
 }
+// A number of up to five digits after # is a row id in a settings sheet (#15), not a value; six are a colour.
+export const positions = (t, w, tail = '') => find(t, new RegExp(`(?<![\\p{L}\\p{N}${/^[\d.]{1,5}$/.test(w) ? '#' : ''}])${escapeRegExp(w)}${tail}(?![\\p{L}\\p{N}])`, 'gu'));
 
-// A window passes when it holds every must-have token, at least SHARE of the answer's other words, and none of the
-// exam's must-not tokens. Must-not is judged in the window, not the whole text: raw/ keeps a source's older copies,
-// which still hold the stale value a must-not names, and lookups reach them.
+// The ways a text may write a must-have token: a number up to twenty as its word, Grid8x8 as 8x8 and back, and a decimal as the
+// text rounds it, to two significant digits or more (44.9979 as 45 or 45.00).
+function mustAt(t, w) {
+  const at = positions(t, w);
+  if (/^\d+$/.test(w) && Number(w) <= 20) at.push(...positions(t, NUMBER_WORDS[Number(w)]));
+  const grid = /^(grid)?(\d+x\d+)$/.exec(w);
+  if (grid) at.push(...positions(t, grid[1] ? grid[2] : `grid${w}`));
+  if (/^-?\d+\.\d+$/.test(w)) {
+    for (const m of t.matchAll(/(?<![\p{L}\p{N}#.])-?\d+(?:\.\d+)?(?![\p{L}\p{N}]|\.\d)/gu)) {
+      const decimals = m[0].split('.')[1]?.length ?? 0;
+      const sig = m[0].replace(/[-.]/g, '').replace(/^0+/, '').length;
+      if (m[0] !== w && sig >= 2 && Number(Number(w).toFixed(decimals)) === Number(m[0])) at.push(m.index);
+    }
+  }
+  return at;
+}
+// The other words match with a plain ending changed (widths as width, tilt as tilted).
+function restAt(t, w) {
+  const n = NUMBER_WORDS.indexOf(w);
+  if (n >= 0) return [...positions(t, w), ...positions(t, String(n))];
+  const stem = w.length > 4 ? w.replace(/(?:ies|es|s|ing|ed)$/, '') : w;
+  return positions(t, stem, '(?:s|es|ed|ing|ings|ies|y|e|ly)?');
+}
+
+// A window passes when it holds every must-have token, at least SHARE of the answer's other words of three letters or
+// more, and none of the exam's must-not tokens. Must-not is judged in the window, not the whole text: raw/ keeps a
+// source's older copies, which still hold the stale value a must-not names, and lookups reach them.
 export function hit(text, answer, mustNot = []) {
   const all = [...new Set(rawWords(answer))];
   const must = [...new Set(all.filter(isMust).map(w => w.toLowerCase()))];
-  const rest = [...new Set(all.filter(w => !isMust(w)).map(w => w.toLowerCase()))];
-  if (!all.length) return false;
-  const t = text.toLowerCase().normalize('NFKD');
-  const mAt = must.map(w => positions(t, w));
+  const rest = [...new Set(all.filter(w => !isMust(w) && w.length >= 3).map(w => w.toLowerCase()))];
+  if (!must.length && !rest.length) return false;
+  const t = flat(text.toLowerCase());
+  const mAt = must.map(w => mustAt(t, w));
   if (mAt.some(a => !a.length)) return false;
-  const rAt = rest.map(w => positions(t, w));
-  const nAt = mustNot.map(w => positions(t, w.toLowerCase().normalize('NFKD')));
+  const rAt = rest.map(w => restAt(t, w));
+  const nAt = mustNot.map(w => positions(t, flat(w.toLowerCase())));
   const near = (a, start) => a.some(i => Math.abs(i - start) <= WINDOW);
   const anchors = must.length ? mAt[0] : rAt.flat();
   for (const start of anchors) {
@@ -104,22 +136,47 @@ export function readExams(file = examsFile()) {
   });
 }
 
+// One exam's lookup and grade, in this thread or a pool worker's.
+export async function runExam(exam) {
+  const t = performance.now();
+  const kind = KINDS[exam.kind ?? 'lookup'];
+  const text = await kind.passages(exam);
+  return { pass: kind.grade(text, exam), chars: text.length, ms: Math.round(performance.now() - t) };
+}
+
+// A lookup is CPU-bound and runs alone in a thread, so a pool of worker threads replays the exams in parallel: 78 exams
+// took 88 s in one thread and 13 s in eight, with the same result for each.
+const POOL = Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 2)));
+function pooled(exams, size) {
+  return new Promise((resolve, reject) => {
+    const out = {};
+    let next = 0;
+    const workers = Array.from({ length: Math.min(size, exams.length) }, () => new Worker(new URL('./replay-worker.mjs', import.meta.url)));
+    const end = err => { for (const w of workers) w.terminate(); if (err) reject(err); else resolve(out); };
+    for (const w of workers) {
+      const feed = () => { if (next < exams.length) w.postMessage(exams[next++]); };
+      w.on('message', m => {
+        if (m.error) return end(new Error(m.error));
+        out[m.id] = m.result;
+        if (Object.keys(out).length === exams.length) end(); else feed();
+      });
+      w.on('error', end);
+      feed();
+    }
+  });
+}
+
 // per holds each exam's result by id, so a later replay compares the exams both ran even when the set changed.
-export async function replay(exams) {
+export async function replay(exams, { threads = POOL } = {}) {
   for (const kind of new Set(exams.map(e => e.kind ?? 'lookup'))) await KINDS[kind].prepare?.();
-  const per = {};
-  let pass = 0, chars = 0;
   const t0 = performance.now();
-  for (const exam of exams) {
-    const t = performance.now();
-    const kind = KINDS[exam.kind ?? 'lookup'];
-    const text = await kind.passages(exam);
-    const ok = kind.grade(text, exam);
-    per[exam.id] = { pass: ok, chars: text.length, ms: Math.round(performance.now() - t) };
-    chars += text.length;
-    if (ok) pass++;
-  }
+  let per = {};
+  if (threads > 1 && exams.length > 1) per = await pooled(exams, threads);
+  else for (const exam of exams) per[exam.id] = await runExam(exam);
   const n = exams.length;
+  const rows = Object.values(per);
+  const pass = rows.filter(r => r.pass).length;
+  const chars = rows.reduce((a, r) => a + r.chars, 0);
   return {
     score: n ? pass / n : null,
     valid: n > 0,

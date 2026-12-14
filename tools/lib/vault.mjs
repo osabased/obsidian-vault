@@ -454,11 +454,14 @@ export function replacedFiles() {
   try { return fs.readdirSync(REPLACED()).filter(f => f.endsWith('.json')).sort().map(f => path.join(REPLACED(), f)); } catch { return []; }
 }
 
+// The replay's worker threads share a pid, so a temp file's name is random too.
+const tmpOf = file => `${file}.${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`;
+
 export function writeText(file, text, { mark = true } = {}) {
   noteBefore(file);
   markPending(relOf(file));
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = tmpOf(file);
   fs.writeFileSync(tmp, text);
   try {
     retry(() => fs.renameSync(tmp, file));
@@ -501,7 +504,7 @@ export function removeFile(file) {
 // its writes would otherwise read a whole database into its journal.
 export function writeState(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = tmpOf(file);
   fs.writeFileSync(tmp, text);
   try { retry(() => fs.renameSync(tmp, file)); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
 }
