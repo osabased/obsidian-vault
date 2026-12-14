@@ -97,7 +97,7 @@ const cost = E.FAKE_COST_X ? Number(E.FAKE_COST_X) * cap
 log({ kind, slug, arm, part, cost });
 emit({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
 const result = { type: 'result', subtype: failed || 'success', result: text, duration_ms: 50, ...extra };
-if (!(E.FAKE_NO_USAGE && kind === 'work')) result.modelUsage = { [model]: { inputTokens: tokens, outputTokens: 10 } };
+if (!(E.FAKE_NO_USAGE && kind === 'work')) result.modelUsage = { [model]: { inputTokens: tokens, outputTokens: 10, ...(E.FAKE_PRICEY && { costUSD: Number(E.FAKE_PRICEY) * (tokens * 10e-6 + 10 * 25e-6) }) } };
 if (failed) result.is_error = true;
 if (!E.FAKE_NO_COST) result.total_cost_usd = cost;
 emit(result);
@@ -336,6 +336,15 @@ test('spend: a call killed by its timer is charged what its stream shows, and ki
   const charged = hang.spentBy()['glim/zq-applied-a:1:given'];
   assert.ok(charged >= 1 - 1e-9, `charged ${charged}; the stream showed 40,000 output tokens, past the call's $0.80 reserve`);
   assert.equal(hang.verdicts()['zq-applied-a'], 'errored', 'killed twice, the run is recorded errored');
+});
+
+test('a model that reports a higher cost than PRICE puts on its tokens stops the run, naming PRICE and not the budget', t => {
+  const r = rig(t, { 'zq-applied-a': true }, { env: { FAKE_PRICEY: '2' } });
+  const run = r.atWork('--budget', '5');
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /stopped before glim\/zq-applied-a:\S+: PRICE in bench\/call\.mjs is below sonnet's price/);
+  assert.doesNotMatch(run.stdout, /budget/);
+  assert.equal(r.calls().length, 1, 'no call starts after the one that showed it');
 });
 
 test('a call the account refuses stops the run and saves nothing of it, and a rerun makes that call', t => {

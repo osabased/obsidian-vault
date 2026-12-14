@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { vaultPath, toolsPath, readJsonSafe, safeId, inVaultFolder, logError, guarded, reloadConfig } from '../lib/vault.mjs';
+import { vaultPath, toolsPath, readJsonSafe, safeId, inVaultFolder, logError, guarded, reloadConfig, statePath, withLock, writeJson, today } from '../lib/vault.mjs';
 import { registry } from '../lib/sessions.mjs';
 import { agent, hasAgent, listedAgents } from '../lib/agents.mjs';
 import { readCall, allowCall, pruneCalls } from '../lib/calls.mjs';
@@ -51,6 +51,26 @@ function scriptEnv() {
 
 const text = t => ({ type: 'text', text: t });
 const refused = why => ({ content: [text(why)], isError: true });
+
+// A client that stops sending what ties a call to its session has every call refused, and only the model reads the
+// refusal; the log, which session start names, hears each kind once a day for each client and version. The marker is a
+// file, since each session starts its own server.
+const REFUSALS = () => statePath('mcp-refusals.json');
+const field = v => (v == null || v === '' ? '?' : String(v).replace(/\s+/g, ' ').slice(0, 60));
+function logRefusal(tool, info, kind) {
+  try {
+    const client = `${field(info?.name)} ${field(info?.version)}`;
+    const key = `${kind}|${client}`;
+    const fresh = withLock(`${REFUSALS()}.lock`, () => {
+      const s = readJsonSafe(REFUSALS());
+      const keys = s?.day === today() && Array.isArray(s.keys) ? s.keys : [];
+      if (keys.includes(key)) return false;
+      writeJson(REFUSALS(), { day: today(), keys: [...keys, key] });
+      return true;
+    }, { waitMs: 2000 });
+    if (fresh) logError('vault mcp', `refused a ${tool} call from ${client}: ${kind} (logged once a day for each refusal and client version)`);
+  } catch {}
+}
 
 function failed(row, r) {
   const said = r.stderr.trimEnd() || r.stdout.trimEnd();
@@ -124,23 +144,27 @@ export function serve({ input, output, run }) {
   async function callTool(params) {
     const listed = (await rowsOf(currentTools())).toolNamed(params.name);
     if (!listed) throw new RpcError(-32602, `No vault tool is named ${JSON.stringify(params.name)}.`);
+    const refuse = (why, kind) => {
+      logRefusal(listed.name, info, kind);
+      return refused(why);
+    };
     const a = clientOf(info);
-    if (!a) return refused(UNLISTED);
-    if (!atLeast(info.version, a.mcp.minVersion)) return refused(tooOld(info, a.mcp.minVersion));
+    if (!a) return refuse(UNLISTED, 'its client is not listed in vault.config.json');
+    if (!atLeast(info.version, a.mcp.minVersion)) return refuse(tooOld(info, a.mcp.minVersion), `its client is older than ${a.mcp.minVersion}`);
     const call = a.mcp.call(params._meta);
-    if (typeof call !== 'string' || !call) return refused(NO_ID);
+    if (typeof call !== 'string' || !call) return refuse(NO_ID, 'no call id');
     const rec = readCall(call);
-    if (!rec) return refused(NO_RECORD);
+    if (!rec) return refuse(NO_RECORD, 'no record of the call from the vault-call hook');
     // A subagent's thread isn't the session's, so only a call from the session's own thread is checked against it.
     const thread = a.mcp.thread(params._meta);
-    if (rec.tool !== listed.name || (thread != null && rec.subagent == null && rec.session !== thread)) return refused(MISMATCH);
+    if (rec.tool !== listed.name || (thread != null && rec.subagent == null && rec.session !== thread)) return refuse(MISMATCH, 'its record is for another tool or session');
     const entry = readJsonSafe(registry(safeId(rec.session)));
     const dir = inVaultFolder(entry?.cwd) ? vaultPath('tools') : currentTools();
     // The list is the committed one, which has no session to tell, but a call runs its script with that script's own row.
     const row = dir === currentTools() ? listed : (await rowsOf(dir)).toolNamed(params.name) ?? listed;
     // The client ran a marked call only once the user allowed it at its prompt.
     if (row.marked && markerFor(a, info.version)) {
-      if (!sentMarked.has(row.name)) return refused(UNPROMPTED);
+      if (!sentMarked.has(row.name)) return refuse(UNPROMPTED, 'listed on this connection without its permission marker');
       allowCall(call);
     }
     const r = await run(process.execPath, [path.join(dir, row.script), ...row.argv(rec.session, call)], {

@@ -1,7 +1,8 @@
-import { lf, plainText } from '../../lib/vault.mjs';
+import path from 'node:path';
+import { lf, plainText, readJsonSafe } from '../../lib/vault.mjs';
 
 export { typedMessages, transcriptCheck, newestTranscript, sessionFacts } from './transcript.mjs';
-import { sessionModel } from './transcript.mjs';
+import { sessionModel, subagentFile, arrivals as readArrivals } from './transcript.mjs';
 // Loaded when a run is due, so no other hook pays for spawning code.
 export const launchCanary = async entry => (await import('./canary.mjs')).launch(entry);
 
@@ -137,7 +138,8 @@ const EVENT_NAMES = { 'session-start': 'SessionStart', prompt: 'UserPromptSubmit
 
 // Stop's additionalContext continues the turn. The gate markers alone keep it to one continuation per file, so
 // stop_hook_active is not consulted: a file a continuation writes still gets its rules, and Claude Code ends the turn
-// after 8 continuations in a row whatever the hook says. No objection gives no output, since a PreToolUse allow would
+// after CLAUDE_CODE_STOP_HOOK_BLOCK_CAP continuations in a row (default 8; https://code.claude.com/docs/en/env-vars, read
+// 2026-12-13) whatever the hook says. No objection gives no output, since a PreToolUse allow would
 // skip the permission prompt the user's mode shows.
 export function output(hook, results) {
   const denies = results.flatMap(r => (r?.deny ? [r.deny] : []));
@@ -155,6 +157,47 @@ export function output(hook, results) {
     ...(context.length && { hookSpecificOutput: { hookEventName: EVENT_NAMES[hook], additionalContext: context.join('\n\n') } }),
   };
 }
+
+// A SessionStart context row doesn't say which start wrote it, and this machine's 400 newest transcripts held 393 such
+// rows for 377 startups and 62 compactions, resumes and forks (2026-12-13), so only a startup's send is checked. None of
+// the 1,500 newest held a Stop context, so where one lands is unknown and a Stop send isn't checked.
+export function trace(hook, input) {
+  const transcript = typeof input?.transcript_path === 'string' && input.transcript_path ? input.transcript_path : null;
+  const agent = typeof input?.agent_id === 'string' && input.agent_id ? input.agent_id : null;
+  return {
+    session: input?.session_id, agent, call: input?.tool_use_id ?? null, transcript,
+    file: transcript && agent ? subagentFile(transcript, agent) : transcript,
+    checkable: hook === 'session-start' ? input.source === 'startup' : hook !== 'stop',
+    ...(hook === 'prompt' && typeof input.prompt === 'string' && { prompt: { text: input.prompt, typed: typedPrompt(input.prompt) } }),
+  };
+}
+
+export function sentParts(out) {
+  const h = out?.hookSpecificOutput;
+  if (h?.permissionDecision === 'deny' && typeof h.permissionDecisionReason === 'string') return [{ kind: 'deny', text: h.permissionDecisionReason }];
+  return typeof h?.additionalContext === 'string' && h.additionalContext ? [{ kind: 'context', text: h.additionalContext }] : [];
+}
+
+// The hooks hooks.json registers for a tool by these matchers.
+const TOOL_HOOKS = [['edit', SENT], ['vault-call', new RegExp(vaultMatcher)], ['lookup-call', new RegExp(lookupMatcher)], ['read-call', new RegExp(readMatcher)]];
+// Claude Code runs the matchers of the plugin copy it installed, which lags the vault's until the plugin is updated, and
+// exports that copy's folder to every hook (code.claude.com/docs/en/hooks, Exec form and shell form).
+let registered;
+function toolHooks() {
+  if (registered) return registered;
+  const root = process.env.CLAUDE_PLUGIN_ROOT;
+  const entries = root ? readJsonSafe(path.join(root, 'hooks', 'hooks.json'))?.hooks?.PreToolUse : null;
+  registered = !Array.isArray(entries) ? TOOL_HOOKS : entries.flatMap(e => {
+    const hook = e?.hooks?.[0]?.args?.[1];
+    try { return typeof hook === 'string' && typeof e.matcher === 'string' ? [[hook, new RegExp(e.matcher)]] : []; } catch { return []; }
+  });
+  return registered;
+}
+export const hooksFor = tool => toolHooks().filter(([, re]) => re.test(tool)).map(([hook]) => hook);
+
+// Claude Code marks who wrote each prompt in the transcript from this version on.
+export const originSince = '2.1.321';
+export const arrivals = (file, from, max) => readArrivals(file, from, max, EVENT_NAMES);
 
 export const registration = root => ({
   where: 'Run these in a shell to install the plugin with this vault.',

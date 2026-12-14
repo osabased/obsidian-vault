@@ -12,6 +12,7 @@ import { routesFor, viewOf } from '../reach.mjs';
 import { heldOffers, allOffersAsync } from '../offers.mjs';
 import { sweep } from '../queue.mjs';
 import { failures, failureLine, shown as canaryShown } from '../canary.mjs';
+import { arrivalsDue, arrivalLine, arrivalsShown } from '../arrivals.mjs';
 
 function errorsNote() {
   const errors = errorsSinceLint();
@@ -213,6 +214,8 @@ export async function start(event, agent) {
   const unattended = event.unattended === true;
   const broken = again || unattended ? [] : guarded('canary', failures, []);
   const canaryAt = lead.push(broken.map(failureLine).join('\n')) - 1;
+  const lost = again || unattended ? [] : guarded('arrivals', arrivalsDue, []);
+  const lostAt = lead.push(lost.map(arrivalLine).join('\n')) - 1;
   // Errors rank first, then the line for a folder no domain reaches, the always rules, the instructions for proposing
   // and recording, and the topics.
   // A build rewrites pages' TL;DRs, so the other notes' times read before it are read again, all at once, since one stat
@@ -239,6 +242,7 @@ export async function start(event, agent) {
   if (told && kept[toldAt]) guarded('default note', markTold);
   if (toldOff && kept[toldOffAt]) guarded('off note', () => markTold(TOLD_OFF()));
   if (broken.length && kept[canaryAt]) guarded('canary shown', () => canaryShown(event.session, broken.map(r => r.key)));
+  if (lost.length && kept[lostAt]) guarded('arrivals shown', () => arrivalsShown(event.session, lost.map(f => f.key)));
   if (registered && kept[lead.length]) {
     markShown(event.session, always.keys);
     markAlways(event.session, alwaysIn(rules, reach.always));

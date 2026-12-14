@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { makeVault, ruleNote, pageNote as page, sessionId, editFile as edit, prompt, denied, lintFound, withFields, LEDGER_GUIDE } from './fixture.mjs';
+import { payload } from './drivers/claude-code.mjs';
 import { markHash } from '../tools/lib/digest.mjs';
 import { today } from '../tools/lib/vault.mjs';
 
@@ -75,6 +76,36 @@ test('a page applied by the session\'s model leaves its unprompted delivery, and
 
   v.write(rel, v.read(rel).replace('turn it on with', 'turn it on only with'));
   assert.deepEqual(pointed(prompt(v, same.sid, 'turn on strict mode here', { transcript: same.transcript })), ['glim/zq-applied'], 'an edit ends the mark');
+});
+
+test('a model id with a context suffix matches the bare id in a mark, on either side', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/zq-applied.md', page({ kind: 'concept', keywords: ['strict mode'], applies_to: ['src/strict/**'], extra: marked('applied', MODEL, STRICT), body: STRICT }));
+  const long = onModel(v, `${MODEL}[1m]`);
+  assert.deepEqual(pointed(prompt(v, long.sid, 'turn on strict mode here', { transcript: long.transcript })), [], 'a session on the suffixed id applies the bare mark');
+  v.write('wiki/glim/code/zq-applied.md', page({ kind: 'concept', keywords: ['strict mode'], applies_to: ['src/strict/**'], extra: marked('applied', `${MODEL}[1m]`, STRICT), body: STRICT }));
+  const bare = onModel(v, MODEL);
+  assert.deepEqual(pointed(prompt(v, bare.sid, 'turn on strict mode here', { transcript: bare.transcript })), [], 'a suffixed mark holds for the bare session id');
+});
+
+test('lint warns when recheck.model is older than the newest model of its family a session or the canary ran on, and for nothing else', async t => {
+  const drift = async runs => {
+    const v = makeVault(t);
+    if (runs) v.write('.state/canary.json', JSON.stringify({ runs: runs.map((model, i) => ({ key: `9.${i}.0|${model}|working`, version: `9.${i}.0`, model, status: 'passed' })) }));
+    return (await v.import('lib/lint.mjs')).lint().filter(f => /recheck\.model/.test(f.msg));
+  };
+  const [found] = await drift(['claude-opus-5-5', 'claude-opus-5-6[1m]', 'claude-opus-5-10', 'claude-sonnet-6-0']);
+  assert.equal(found.level, 'warn');
+  assert.match(found.msg, /claude-opus-5-5.*claude-opus-5-10/);
+  assert.deepEqual(await drift(null), [], 'no canary records');
+  assert.deepEqual(await drift(['claude-opus-5-5[1m]', 'claude-opus-4-1-20250805', 'claude-sonnet-6-0', 'claude-haiku-6-0']), [], 'the same, an older, or another family is not drift');
+
+  // With the canary off, a session's end notes the model it ran on.
+  const v = makeVault(t);
+  const { sid, transcript } = onModel(v, 'claude-opus-5-10');
+  v.hook('stop', { ...payload.stop(v, sid), transcript_path: transcript });
+  const [seen] = (await v.import('lib/lint.mjs')).lint().filter(f => /recheck\.model/.test(f.msg));
+  assert.match(seen?.msg ?? '', /claude-opus-5-10/);
 });
 
 test('lint takes a mark with its hash on a page, and reports a mark with no model id, no hash, on a rule, or on text edited since', async t => {

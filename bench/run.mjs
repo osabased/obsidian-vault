@@ -96,7 +96,7 @@ function loadSet(file) {
 }
 const purse = new Purse(budget);
 class OverBudget extends Error {}
-// A call that cost nothing and used no tokens ran no model, as at an account's usage limit.
+// A call that cost nothing and used no tokens ran no model, as at an account's usage limit; one not started because PRICE is below a model's price stops the run the same way.
 class NoModel extends Error {}
 let noModel = null;
 const keyOf = (...parts) => crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16);
@@ -106,7 +106,7 @@ const keyOf = (...parts) => crypto.createHash('sha256').update(parts.join('\0'))
 async function claude(prompt, { args, marker, env, bound, ledger, what }) {
   const r = await call(prompt, { model, args, bound, purse, ledger, what, env, files: marker ? { [marker]: marker.endsWith('.json') ? '{}' : '' } : {} });
   if (r.status === 'over') throw new OverBudget();
-  if (r.status === 'refused') throw new NoModel(r.why);
+  if (r.status === 'refused' || r.status === 'underpriced') throw new NoModel(r.why);
   if (r.status === 'error') throw new Error(r.why);
   return { text: r.text, seconds: r.seconds, tokens: r.turn.tokens ?? 0, cost: r.cost, stream: r.stream };
 }

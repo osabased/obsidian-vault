@@ -28,6 +28,18 @@ export const PAGE_MAX = 12000;
 // priced as a cache write. Each is a quarter higher here, so a bound still holds on a model up to that much pricier.
 export const PRICE = { output: 25e-6, write: 10e-6, read: 0.25e-6 };
 
+// The first model whose result-reported cost is above its tokens at PRICE, as a sentence naming the one edit that fixes it,
+// or null. A web search a model ran is billed per request beside its tokens, a cent each, so it is not counted against PRICE.
+export function underpriced(modelUsage) {
+  for (const [name, m] of Object.entries(modelUsage && typeof modelUsage === 'object' ? modelUsage : {})) {
+    if (typeof m?.costUSD !== 'number' || !Number.isFinite(m.costUSD)) continue;
+    const priced = (m.outputTokens ?? 0) * PRICE.output + ((m.inputTokens ?? 0) + (m.cacheCreationInputTokens ?? 0)) * PRICE.write
+      + (m.cacheReadInputTokens ?? 0) * PRICE.read + (m.webSearchRequests ?? 0) * 0.01;
+    if (m.costUSD > priced + 1e-9) return `PRICE in bench/call.mjs is below ${name}'s price: it reported $${m.costUSD.toFixed(4)} for tokens PRICE puts at $${priced.toFixed(4)}, so bound() no longer holds; raise PRICE to ${name}'s rates`;
+  }
+  return null;
+}
+
 // What a stream's model requests cost, read from their usage. claude prints a request's usage once per content block,
 // so a request is counted once by its message id.
 export function streamCost(out) {
@@ -55,6 +67,7 @@ export const bound = ({ reserve, input, seconds }) => ({ reserve, outputTokens: 
 export class Purse {
   constructor(budget, base = 0) { Object.assign(this, { budget, base, spent: 0, reserved: 0 }); }
   get total() { return this.base + this.spent + this.reserved; }
+  halt = null;
   fits(reserve) { return this.base + this.spent + this.reserved + reserve <= this.budget + 1e-9; }
 }
 
@@ -79,9 +92,11 @@ export function killTree(child) {
 // claude, which the tests use so they spend nothing. With a bound and a purse, the call starts only if its reserve fits
 // and is charged to `ledger` under `what`. `inspect(dir, stream)` reads the folder before it is removed. Resolves to
 // { status, cost, stream, turn, text, seconds, why, inspected }: status 'ok', 'over' (not started), 'refused' (no model
-// ran, as at an account's usage limit) or 'error'.
+// ran, as at an account's usage limit), 'underpriced' (not started: an earlier call on its purse showed PRICE is below a
+// model's price, which `why` names) or 'error'.
 export function claude(prompt, { model, args = [], bound: b, purse, ledger, what, env = {}, files = {}, inspect }) {
   const reserve = b?.reserve ?? 0;
+  if (purse?.halt) return Promise.resolve({ status: 'underpriced', cost: 0, why: purse.halt });
   if (purse && b && !purse.fits(reserve)) return Promise.resolve({ status: 'over', cost: 0 });
   const id = crypto.randomUUID();
   const record = row => ledger && fs.appendFileSync(ledger, `${JSON.stringify({ call: id, what, ...row })}\n`);
@@ -134,6 +149,7 @@ export function claude(prompt, { model, args = [], bound: b, purse, ledger, what
       const priced = typeof r.total_cost_usd === 'number' && Number.isFinite(r.total_cost_usd);
       if (!priced && r.tokens === null) return end(worst, { status: 'error', turn: r, text: r.text, why: 'claude\'s result names no cost and no token counts' });
       const cost = priced ? r.total_cost_usd : worst;
+      if (purse) purse.halt ??= underpriced(r.modelUsage);
       // At an account's usage limit claude -p reports success at no cost and no tokens, with the limit notice as its
       // reply (2026-12-13); saved as an answer it would be reused on every rerun.
       if (priced && r.total_cost_usd === 0 && !r.tokens) return end(0, { status: 'refused', turn: r, text: r.text, why: `claude ran no model, likely a usage limit, and replied: ${String(r.text).trim().slice(0, 200)}` });

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { vaultRel, vaultOwn, cwdOf, plainText, pathKey, guarded, logError } from '../vault.mjs';
 import { observe } from '../canary.mjs';
+import { checkArrivals } from '../arrivals.mjs';
 import { refreshChanges } from '../changes.mjs';
 import { loadNotesAsync, settledNotes, liveRules, deliverable, deliveryFor, ruleLine, fitContext } from '../rules.mjs';
 import { changedFiles } from '../git.mjs';
@@ -40,6 +41,7 @@ export async function stop(event, agent) {
     // Another session is planning a run; a later turn asks again.
     if (e?.code !== 'ELOCKED') logError('canary', e);
   }
+  guarded('arrivals', () => checkArrivals(event, agent));
   const sid = event.session;
   const since = sid ? turnStart(sid) : null;
   if (since === null) return null;

@@ -7,6 +7,7 @@ import { config, vaultPath, shortHash, libStamp, toPosix, today, inside, plural,
 import { cachedNotes, cleanFromGit, noteStats, cachedFiles, entryBody } from './cache.mjs';
 import { SEMVER, SCHEMES, fitOf, checkedFit, movedOnFrom, projectVersions, rootOutside, osvPackage, compareFor, comparable, compareSemver } from './versions.mjs';
 import { checkDeadline } from './deadline.mjs';
+import { bareModel } from './model.mjs';
 import { stripTldr } from './tldr.mjs';
 import { FENCES, heading, splitSections, leadPattern, linkSpans, digest, ruleLines, DIGESTED, sectionTargets, markHash } from './digest.mjs';
 
@@ -572,7 +573,10 @@ export const staleMarks = n => (n.type === 'page'
 
 // A page the model in recheck.model answers right with no vault. Upkeep leaves it be; delivery doesn't, since knowing a
 // fact isn't applying it at work.
-export const knownNow = n => markBy(n, 'known') === config().recheck.model;
+export const knownNow = n => {
+  const by = markBy(n, 'known');
+  return by !== null && bareModel(by) === bareModel(config().recheck.model);
+};
 
 // What a session's unprompted delivery leaves out: the pages its model applies at work unprompted. model gives the
 // session's model id, or nothing when it isn't known, which leaves every page in; it is asked only once a page has an
@@ -583,7 +587,7 @@ export function appliedFor(model) {
     const by = markBy(n, 'applied');
     if (!by) return false;
     id ??= (typeof model === 'function' ? model() : model) || '';
-    return by === id;
+    return bareModel(by) === bareModel(id);
   };
 }
 

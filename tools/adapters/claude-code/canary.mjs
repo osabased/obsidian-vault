@@ -5,12 +5,16 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ROOT, toPosix, leaseCopy, toolsPath, logError } from '../../lib/vault.mjs';
 import { entryFor, finish, command, prepareScratch, RUN_USD, TIMEOUT_SECONDS } from '../../lib/canary.mjs';
+import { vaultTool } from './adapter.mjs';
 
 // The canary's run: a headless session in a scratch project of the target's domain, loaded with this vault as an inline
 // plugin as bench/run.mjs's on arm does, so the run exercises this vault's hooks and nothing the user installed.
 const SELF = fileURLToPath(import.meta.url);
 const PLUGIN = 'obsidian-vault@inline';
 const LOOKUP = 'obsidian-vault:vault-lookup';
+// --strict-mcp-config skips a plugin's MCP servers (https://code.claude.com/docs/en/cli-reference, read 2026-12-13), so
+// the run is given the vault's server by name, started as the plugin's manifest starts it, which names its tools so.
+const SEARCH = 'mcp__vault__search';
 // claude --help (2.1.345) lists no flag that bounds turns or output, so the run is stopped at its fourth tool call and its
 // answers are capped through Claude Code's environment variable.
 const MAX_CALLS = 3;
@@ -26,7 +30,7 @@ export function launch(entry) {
   child.unref();
 }
 
-const prompt = entry => `Call the Agent tool once, in the foreground, with subagent_type "${LOOKUP}" and the question "What does the vault say about ${entry.keyword}?". Then reply with the page keys its answer names, nothing else.`;
+const prompt = entry => `Call the ${SEARCH} tool once with the words "${entry.keyword}". Then call the Agent tool once, in the foreground, with subagent_type "${LOOKUP}" and the question "What does the vault say about ${entry.keyword}?". Then reply with the page keys their answers name, nothing else.`;
 
 // A process's parent and executable, or null when it can't be read.
 function processInfo(pid) {
@@ -90,9 +94,10 @@ function argv(entry, [program, ...lead]) {
     pluginConfigs: { [PLUGIN]: { options: { vault: toPosix(ROOT) } } }, autoMemoryEnabled: false,
     claudeMdExcludes: [toPosix(path.join(os.homedir(), '.claude', 'CLAUDE.md'))],
   });
+  const servers = JSON.stringify({ mcpServers: { vault: { command: process.execPath, args: [path.join(ROOT, 'mcp', 'launch.mjs'), ROOT] } } });
   return [program, [
     ...lead, '-p', prompt(entry), '--model', entry.model, '--max-budget-usd', String(RUN_USD),
-    '--output-format', 'stream-json', '--verbose', '--include-hook-events', '--permission-mode', 'dontAsk', '--tools', 'Agent', '--allowedTools', 'Agent', '--strict-mcp-config',
+    '--output-format', 'stream-json', '--verbose', '--include-hook-events', '--permission-mode', 'dontAsk', '--tools', 'Agent', '--allowedTools', 'Agent', SEARCH, '--strict-mcp-config', '--mcp-config', servers,
     '--no-session-persistence', '--setting-sources', 'project,local', '--disable-slash-commands', '--settings', settings, '--plugin-dir', ROOT,
   ]];
 }
@@ -113,7 +118,7 @@ const calls = e => (e.type === 'assistant' && !e.parent_tool_use_id && Array.isA
 // A key counts only whole: glim/zorp is not named by glim/zorp-legacy.
 const names = (text, key) => new RegExp(`(?<![\\p{L}\\p{N}_/-])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_/-])`, 'u').test(text);
 
-// What the stream shows of the three things the canary checks, as a verdict. A run that never reached the model, was
+// What the stream shows of the four things the canary checks, as a verdict. A run that never reached the model, was
 // refused by the API, or ran out of budget says nothing about the hooks, so it's inconclusive and doesn't name a break.
 // usd is the cost the result reports, or the run's cap when it reached the model and reported none.
 export function grade({ out, code, err = '', stopped = null, entry, seconds = 0 }) {
@@ -139,13 +144,25 @@ export function grade({ out, code, err = '', stopped = null, entry, seconds = 0 
   if (!started.length) problems.push('the session-start hook gave the session no context');
   else if (!started.some(e => contextOf(e).includes(toPosix(ROOT)))) problems.push(`the session-start context doesn't name this vault (${toPosix(ROOT)})`);
   if (!answers('UserPromptSubmit', e => names(String(contextOf(e) ?? ''), entry.page)).length) problems.push(`the prompt hook gave no pointer to ${entry.page}`);
-  // Only the lookup's own answer counts: the model's reply has the prompt's pointer in context, and the subagent's prompt
+  // Only the tools' own answers count: the model's reply has the prompt's pointer in context, and the subagent's prompt
   // is the model's words.
-  const asked = new Set(events.flatMap(calls).filter(b => ['Agent', 'Task'].includes(b.name)).map(b => b.id));
-  const replies = events.filter(e => e.type === 'user' && !e.parent_tool_use_id && Array.isArray(e.message?.content))
-    .flatMap(e => e.message.content.filter(b => b?.type === 'tool_result' && asked.has(b.tool_use_id)).map(b => textOf(b.content)));
+  const made = events.flatMap(calls);
+  const results = ids => events.filter(e => e.type === 'user' && !e.parent_tool_use_id && Array.isArray(e.message?.content))
+    .flatMap(e => e.message.content.filter(b => b?.type === 'tool_result' && ids.has(b.tool_use_id)));
+  const asked = new Set(made.filter(b => ['Agent', 'Task'].includes(b.name)).map(b => b.id));
+  const replies = results(asked).map(b => textOf(b.content));
   if (!asked.size) problems.push('the session never asked the lookup agent');
   else if (!replies.some(t => names(t, entry.page))) problems.push(`the lookup's answer didn't name ${entry.page}`);
+  const searched = new Set(made.filter(b => vaultTool(b.name) === 'search').map(b => b.id));
+  const found = results(searched);
+  const said = b => textOf(b.content).slice(0, 150).replace(/\s+/g, ' ');
+  if (!searched.size) {
+    const offered = !Array.isArray(init.tools) || init.tools.some(n => vaultTool(n) === 'search');
+    problems.push(offered ? "the session never called the vault's search tool" : `the vault's search tool wasn't among the run's tools (${JSON.stringify(init.mcp_servers ?? null).slice(0, 150)})`);
+  } else if (!found.some(b => !b.is_error && names(textOf(b.content), entry.page))) {
+    const bad = found.find(b => b.is_error);
+    problems.push(bad ? `the vault's search tool refused or failed: ${said(bad)}` : `the search tool's answer didn't name ${entry.page}`);
+  }
   return { status: problems.length ? 'failed' : 'passed', usd, seconds, problems, stream: out };
 }
 

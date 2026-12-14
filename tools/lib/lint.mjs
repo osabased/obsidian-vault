@@ -21,6 +21,8 @@ import { NAMESPACE_NAME, validGlob } from './glob.mjs';
 import { EXTENSION_NAME, hasExtension, extensionRel, extension } from './ext.mjs';
 import { SCHEMES } from './versions.mjs';
 import { build } from './build.mjs';
+import { newerOfFamily } from './model.mjs';
+import { modelsSeen } from './canary.mjs';
 import { trackedFacts, contradictions, staleStamps } from './facts.mjs';
 import { transcriptFor, sessionsByName, sessionName, carryRehash, chainRehash } from './sessions.mjs';
 import { undoneMoves } from './changes.mjs';
@@ -148,6 +150,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
 
   if (unchecked.length) found.push({ level: 'warn', file: 'wiki', msg: uncheckedTally(unchecked), unchecked });
   lintConfig(add);
+  lintRecheckModel(add);
   lintReaders(notes, add);
   lintTopics(notes, domains, add);
   lintTopicPages(notes, add);
@@ -381,6 +384,13 @@ function lintQueue(add) {
       if (typed && !saidIn(r.quote, typed)) add('warn', file, `${r.id} quotes "${r.quote}", which isn't in what the user typed in session ${sessionName(String(r.session), r.agent)}`);
     }
   }
+}
+
+// The model whose known_by mark spares a page upkeep goes stale when a newer model of its family is the one sessions run.
+function lintRecheckModel(add) {
+  const { model } = config().recheck;
+  const newest = newerOfFamily(model, modelsSeen());
+  if (newest) add('warn', configView().fileOf('recheck', 'model'), `recheck.model is ${model}, but a session here ran on ${newest}, a newer model of its family. Set recheck.model to ${newest} and re-check the pages with bench/recheck.mjs`);
 }
 
 // Reads the files rather than config(), which fills in defaults and would hide a value of the wrong shape. Each finding

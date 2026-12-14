@@ -36,7 +36,7 @@ const hook = (hook_event, context, exit_code = 0) => out({ type: 'system', subty
 if (s.silent) process.exit(s.exit ?? 1);
 hook('SessionStart', s.start ?? null, s.startExit);
 hook('UserPromptSubmit', s.prompt ?? null);
-out({ type: 'system', subtype: 'init', claude_code_version: s.version, model: 'claude-test-1' });
+out({ type: 'system', subtype: 'init', claude_code_version: s.version, model: 'claude-test-1', ...(s.tools ? { tools: s.tools, mcp_servers: [{ name: 'vault', status: 'failed' }] } : {}) });
 if (s.apiError) {
   out({ type: 'assistant', parent_tool_use_id: null, message: { model: '<synthetic>', content: [{ type: 'text', text: s.apiError }] } });
   out({ type: 'result', subtype: 'success', is_error: true, total_cost_usd: 0, result: s.apiError });
@@ -45,10 +45,12 @@ if (s.apiError) {
 const ask = id => out({ type: 'assistant', parent_tool_use_id: null, message: { model: 'claude-test-1', content: [{ type: 'tool_use', id, name: 'Agent', input: { prompt: s.ask ?? 'What does the vault say about zorp-lib?' } }] } });
 if (s.noAsk) out({ type: 'assistant', parent_tool_use_id: null, message: { model: 'claude-test-1', content: [{ type: 'text', text: 'hi' }] } });
 else for (let i = 0; i < (s.calls ?? 1); i++) ask('toolu_' + i);
+if (!s.noSearch) out({ type: 'assistant', parent_tool_use_id: null, message: { model: 'claude-test-1', content: [{ type: 'tool_use', id: 'toolu_s', name: 'mcp__vault__search', input: { words: 'zorp-lib' } }] } });
 if (s.hang) setInterval(() => {}, 1000);
 else {
   if (s.ask) out({ type: 'user', parent_tool_use_id: 'toolu_0', message: { content: [{ type: 'text', text: s.ask }] } });
   out({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_0', content: s.answer ?? '' }] } });
+  if (!s.noSearch) out({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_s', content: [{ type: 'text', text: s.found }], ...(s.searchError ? { is_error: true } : {}) }] } });
   out({ type: 'result', subtype: s.subtype ?? 'success', is_error: false, ...(s.noCost ? {} : { total_cost_usd: s.nullCost ? null : s.usd ?? 0.1 }), result: s.reply ?? '' });
 }
 `;
@@ -59,7 +61,9 @@ function setUp(t, { scenario = {} } = {}) {
   const files = { fake: v.at('fake-claude.mjs'), scenario: v.at('scenario.json'), log: v.at('claude-runs.log') };
   fs.writeFileSync(files.fake, FAKE);
   const set = s => fs.writeFileSync(files.scenario, JSON.stringify({ state: v.at('.state/canary.json'), ...s }));
-  const passing = { version: '9.1.0', start: `Vault: ${v.root.replaceAll('\\', '/')} is the knowledge base.`, prompt: 'Vault pages on this request.\n- glim/zorp (concept page)', answer: 'glim/zorp (concept page)' };
+  const passing = { version: '9.1.0', start: `Vault: ${v.root.replaceAll('\\', '/')} is the knowledge base.`, prompt: 'Vault pages on this request.\n- glim/zorp (concept page)', answer: 'glim/zorp (concept page)',
+    // As search.mjs --json prints it in this vault.
+    found: '1. glim/zorp · concept page · topic code\n   How zorp-lib works.\n   C:/vault/wiki/glim/code/zorp.md' };
   set({ ...passing, ...scenario });
   const config = JSON.parse(fs.readFileSync(v.at('vault.config.json'), 'utf8'));
   fs.writeFileSync(v.at('vault.config.json'), JSON.stringify({ ...config, canary: { on: true, command: [process.execPath, files.fake, files.scenario, files.log] } }));
@@ -236,6 +240,10 @@ const FAILS = [
   ['named only a longer key', { answer: '### Zorp legacy (glim/zorp-legacy, concept page)' }, /lookup's answer didn't name glim\/zorp/],
   ['answered with the page in its reply and no lookup', { noAsk: true, answer: '', reply: 'glim/zorp' }, /session never asked the lookup agent/],
   ['exited with an error', { startExit: 1, stderr: 'boom' }, /SessionStart hook exited 1: boom/],
+  ['refused the search call', { searchError: true, found: "The vault couldn't tie this call to a session: it came with no call id. Nothing was run." }, /vault's search tool refused or failed: The vault couldn't tie this call/],
+  ['answered a search without the page', { found: '1. glim/zorp-legacy · concept page' }, /search tool's answer didn't name glim\/zorp/],
+  ['was never searched', { noSearch: true }, /session never called the vault's search tool/],
+  ['offered no search tool', { noSearch: true, tools: ['Agent'] }, /vault's search tool wasn't among the run's tools \(\[\{"name":"vault","status":"failed"\}\]\)/],
 ];
 for (const [what, scenario, problem] of FAILS) {
   test(`a delivery path where the vault ${what} is a failed run, told until a session that heard it ends a turn`, async t => {
@@ -321,6 +329,13 @@ test('a passing run records its cost, and runs bounded and apart from the sessio
   assert.deepEqual(env, { CLAUDE_CODE_SESSION_ATTENDED: '0', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '4096', CLAUDE_CODE_MESSAGING_SOCKET: null, CLAUDE_CODE_MESSAGING_TOKEN: null, CLAUDE_CODE_ENTRYPOINT: null });
   const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
   assert.ok(settings.claudeMdExcludes.some(p => p.endsWith('/.claude/CLAUDE.md')), 'the user\'s own CLAUDE.md is left out');
+  // --strict-mcp-config skips a plugin's servers, so the vault's is passed by name, as the plugin starts it.
+  const { mcpServers } = JSON.parse(args[args.indexOf('--mcp-config') + 1]);
+  assert.deepEqual(Object.keys(mcpServers), ['vault']);
+  const same = (a, b) => assert.equal(path.resolve(a).toLowerCase(), path.resolve(b).toLowerCase());
+  same(mcpServers.vault.args[0], c.v.at('mcp/launch.mjs'));
+  same(mcpServers.vault.args[1], c.v.root);
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--allowedTools') + 4), ['Agent', 'mcp__vault__search', '--strict-mcp-config']);
   assert.match(c.v.read('.state/canary-last.jsonl'), /"type":"result"/);
 });
 

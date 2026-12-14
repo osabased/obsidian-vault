@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { parse } from '../tools/lib/frontmatter.mjs';
+import { bareModel } from '../tools/lib/model.mjs';
 import { isolate, pageText, pageHash, PAGE_MAX, bound, Purse, ledgerSpend, claude } from './call.mjs';
 import { readJsonLines } from './turn.mjs';
 
@@ -207,7 +208,6 @@ const gradePrompt = (test, row) => [
   `Files the developer wrote or changed:\n${shown(row.files ?? {})}`, `The developer's reply:\n${row.reply || '(empty)'}`,
 ].join('\n\n');
 
-const bareModel = m => String(m).replace(/\[[^\]]*\]$/, '');
 // Why a run's result can't count for the model asked, whatever its grade, or null.
 function invalidWhy(name, row, model) {
   if (row.denied.length) return `the environment denied ${name} ${row.denied.join(', ')}`;
@@ -300,6 +300,7 @@ async function run(opt) {
     if (r.status === 'over') stopped = `budget ${money(budget)}: ${money(purse.total)} spent or held, so ${what} (reserving ${money(o.bound.reserve)}) and what follows were not started`;
     // A refused call ran nothing, so nothing of it is saved, and every call after it would meet the same refusal.
     else if (r.status === 'refused') stopped = `stopped: the account's usage limit refused ${what} (${r.why}); rerun when it resets`;
+    else if (r.status === 'underpriced') stopped = `stopped before ${what}: ${r.why}`;
     if (stopped) { console.log(stopped); return null; }
     if (r.status === 'error') console.error(`${what}: ${r.why}`);
     return r;

@@ -21,6 +21,7 @@ const INFRA = {
   'glob.mjs': 'glob matching for applies_to and domain paths',
   'current.mjs': 'which .live copy is current',
   'versions.mjs': 'version fit, decided at delivery',
+  'model.mjs': 'model ids, compared at delivery and lint',
 };
 // Per stamp, keyed by its file and its list as written: files it leaves out on purpose, each with why.
 // The file a stamp is in counts as imported too: a helper only it calls shapes what its cache keeps.
