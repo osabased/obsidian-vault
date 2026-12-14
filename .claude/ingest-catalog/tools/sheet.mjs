@@ -3,41 +3,30 @@
 // Prints one line per instance: positions for parts and attachments, timing and look for emitters, beams and trails,
 // lights and sounds, and each script's size (read its text with: lune run dump.luau <file> src <prefix>).
 import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BUNDLE, EFFECT, PARTS, VISUAL, SCRIPTS, NOISE, RESTATE, ATTR_NOISE, rowsOf, disagreements, placeOf } from './common.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const BUNDLE = 'raw/refs/vfx-open-source-refs';
 const [VAULT, name, prefix = '', flag] = process.argv.slice(2);
 if (!name) { console.error('usage: node sheet.mjs <vault> <file> <path prefix> [--json | --page]'); process.exit(2); }
 const file = `${VAULT}/${BUNDLE}/${name}`;
 const out = execFileSync('lune', ['run', path.join(here, 'dump.luau'), file, 'dump', prefix], { encoding: 'utf8', maxBuffer: 1 << 29 });
 const inst = out.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
 
-// Live rows of this file (catalog.mjs liveRows: dated rows stand for a file; bare-name legacy rows only for undated files).
-const rows = fs.readFileSync(`${VAULT}/catalog/ref.jsonl`, 'utf8').split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
-const dated = new Set(rows.filter(r => r.added).map(r => path.posix.basename(r.source_file)));
-const mine = rows.filter(r => (r.added || !dated.has(r.source_file)) && r.source_file === `${BUNDLE}/${name}`);
 // Rows cap paths at 12 levels; match on path and class, in file order, which both reads share. The catalog leaves some
 // instances out (a mesh part that isn't an emitter, in a file that isn't a model), so an instance takes the first row
-// of its path and class whose values it shares, not simply the next one. References and CFrames are written
-// differently by the two reads, so they aren't compared. Both reads keep every attribute, so one the row has and the
-// instance lacks marks another instance too.
+// of its path and class whose values it shares, not simply the next one.
 const queue = new Map();
-for (const r of mine) {
+for (const r of rowsOf(VAULT, name)) {
   const k = `${r.path}\n${r.part_class}`;
   if (!queue.has(k)) queue.set(k, []);
   queue.get(k).push(r);
 }
 const cap = p => p.split('/').slice(-12).join('/');
-const plain = v => typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && !v.startsWith('ref:')) || (Array.isArray(v) && v.every(e => typeof e === 'number' || Array.isArray(e)));
-const norm5 = v => JSON.stringify(v, (k, n) => (typeof n === 'number' ? +n.toPrecision(5) : n));
-const comparable = (x, bag, k, v) => k !== 'Parent' && plain(v) && (plain(x[bag]?.[k]) || (bag === 'attrs' && x.attrs?.[k] === undefined));
-const agrees = (x, r) => ['props', 'attrs'].every(bag => Object.entries(r[bag] ?? {}).every(([k, v]) => !comparable(x, bag, k, v) || norm5(v) === norm5(x[bag]?.[k])));
 function idOf(x) {
   const q = queue.get(`${cap(x.path)}\n${x.class}`) ?? [];
-  const i = q.findIndex(r => agrees(x, r));
+  const i = q.findIndex(r => !disagreements(x, r).length);
   return i < 0 ? '' : q.splice(i, 1)[0].id.replace(/^.*#/, '#');
 }
 
@@ -67,16 +56,6 @@ const pos = c => (c?.pos ? `pos(${c.pos.map(r).join(',')}) rot(${c.rot_deg.map(r
 // --page: one markdown line per distinct layer, part, attachment or other instance that carries settings (identical copies
 // folded into ×n with their ids). A line lists what differs from a new instance of its class: the named fields below, then
 // every other property by its own name, then after "; " the instance's attributes, so a page holds the file's values.
-const EFFECT = new Set(['ParticleEmitter', 'Beam', 'Trail']);
-const PARTS = new Set(['Part', 'MeshPart', 'WedgePart', 'CornerWedgePart', 'UnionOperation', 'TrussPart']);
-const VISUAL = new Set([...PARTS, ...EFFECT, 'Attachment', 'PointLight', 'SpotLight', 'SurfaceLight', 'Sound', 'Decal', 'Texture', 'SpecialMesh',
-  'Highlight', 'Fire', 'Smoke', 'Sparkles', 'BillboardGui', 'SurfaceGui', 'ImageLabel', 'Frame', 'TextLabel', 'UIGradient']);
-const SCRIPTS = new Set(['Script', 'LocalScript', 'ModuleScript']);
-// Properties that don't change how a rebuilt effect looks or moves; on parts and attachments the others restate CFrame.
-const NOISE = /Surface(Input)?$|^FormFactor$|Param[AB]$|Velocity$|^CollisionGroup|^Sandboxed$|^Locked$|^RootPriority$|^PivotOffset$|^MaterialVariant$|^AudioCanCollide$|^EnableFluidForces$|^CanTouch$|^CanQuery$|^Massless$|^FlipbookIncompatible$|^FlipbookSize[XY]$/;
-const RESTATE = /^(Position|Orientation|Rotation|Axis|SecondaryAxis)$|^World/;
-// Bookkeeping a plugin stamps on every instance.
-const ATTR_NOISE = /^RBX|^OldId$|^recolorable$|^_lemonadeUniqueId$/;
 const TEXPROPS = ['TextureContent', 'Texture', 'ColorMapContent'];
 // The properties each class's named fields print; the rest print by their own names.
 const PE = ['Enabled', 'Rate', 'Lifetime', 'Speed', 'EmissionDirection', 'SpreadAngle', 'Size', 'Transparency', 'Color', 'LightEmission', 'Brightness', 'LightInfluence',
@@ -214,11 +193,7 @@ if (flag === '--page') {
     const body = fields.join(', ');
     // Timing attributes at 0 are left out, all but EmitCount.
     const a = attrs.filter(([k, v]) => !(/^Emit|Duration$|^TimeScale_/.test(k) && v === 0 && k !== 'EmitCount')).map(([k, v]) => `${keyText(k)} ${fmt(v)}`).join(', ');
-    // A name may hold a slash ("Images/RealisticSmoke"), so the container is the path less the name, not its last segment.
-    // The prefix's own instance goes with its direct children, under the prefix's last segment.
-    const rel = x.path.slice(prefix.length).replace(/^\//, '');
-    const own = rel === '' ? x.name : x.name && rel.endsWith(x.name) ? x.name : rel.split('/').at(-1);
-    const where = rel.slice(0, rel.length - own.length).replace(/\/$/, '') || prefix.split('/').at(-1) || '(top)';
+    const { where, own } = placeOf(x, prefix);
     const t = digitsOf(TEXPROPS.map(k => p[k]).find(Boolean) ?? '');
     const key = `${where}|${x.class}|${own}|${body}|${a}|${t}`;
     if (!groups.has(key)) groups.set(key, { where, name: own, cls: x.class, body, fields, a, t, ids: [] });

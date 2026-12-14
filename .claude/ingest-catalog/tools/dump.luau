@@ -13,13 +13,15 @@ local process = require("@lune/process")
 
 local file, mode, arg = process.args[1], process.args[2] or "tree", process.args[3]
 local ext = string.lower(string.match(file, "%.([^%.\\/]+)$") or "")
-local bytes = fs.readFile(file)
+-- defaults reads no file: a new instance's values depend on its class alone.
 local roots
-if ext == "rbxl" then
-	local game = roblox.deserializePlace(bytes)
-	roots = game:GetChildren()
-else
-	roots = roblox.deserializeModel(bytes)
+if mode ~= "defaults" then
+	local bytes = fs.readFile(file)
+	if ext == "rbxl" then
+		roots = roblox.deserializePlace(bytes):GetChildren()
+	else
+		roots = roblox.deserializeModel(bytes)
+	end
 end
 
 local db = roblox.getReflectionDatabase()

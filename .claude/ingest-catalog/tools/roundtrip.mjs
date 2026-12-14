@@ -13,26 +13,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BUNDLE, PARTS, VISUAL, SCRIPTS, NOISE, RESTATE, ATTR_NOISE, rowsOf, disagreements, placeOf, SHEET_PAGE, pageNo, baseOf } from './common.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const VAULT = args[0];
 const opt = k => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
 if (!VAULT) { console.error('usage: node roundtrip.mjs <vault> [--min <share>] [--page <base slug>] [--thin] [--lost <n>] [--recipes <file>] [--dir <dir>]'); process.exit(2); }
-const BUNDLE = 'raw/refs/vfx-open-source-refs';
 const DIR = opt('--dir') ?? `${VAULT}/wiki/roblox-dev/vfx-effects`;
 const recipes = opt('--recipes') ? JSON.parse(fs.readFileSync(opt('--recipes'), 'utf8')) : {};
 
-const PARTS = new Set(['Part', 'MeshPart', 'WedgePart', 'CornerWedgePart', 'UnionOperation', 'TrussPart']);
-const VISUAL = new Set([...PARTS, 'ParticleEmitter', 'Beam', 'Trail', 'Attachment', 'PointLight', 'SpotLight', 'SurfaceLight', 'Sound', 'Decal', 'Texture',
-  'SpecialMesh', 'Highlight', 'Fire', 'Smoke', 'Sparkles', 'BillboardGui', 'SurfaceGui', 'ImageLabel', 'Frame', 'TextLabel', 'UIGradient']);
-const SCRIPTS = new Set(['Script', 'LocalScript', 'ModuleScript']);
-// Properties that don't change how a rebuilt effect looks or moves.
-const NOISE = /Surface(Input)?$|^FormFactor$|Param[AB]$|Velocity$|^CollisionGroup|^Sandboxed$|^Locked$|^RootPriority$|^PivotOffset$|^MaterialVariant$|^AudioCanCollide$|^EnableFluidForces$|^CanTouch$|^CanQuery$|^Massless$|^FlipbookIncompatible$|^FlipbookSize[XY]$/;
-// On parts and attachments these restate CFrame.
-const RESTATE = /^(Position|Orientation|Rotation|Axis|SecondaryAxis)$|^World/;
-
-// ---- values
 const close = (a, b, rel = 1e-3, abs = 2e-3) => Math.abs(a - b) <= Math.max(abs, rel * Math.max(Math.abs(a), Math.abs(b)));
 const digits = s => String(s ?? '').match(/(\d+)\s*$/)?.[1] ?? '';
 function same(a, b) {
@@ -93,7 +83,7 @@ function colorsOk(v, s) {
   return { ok, why: ok ? '' : 'times' };
 }
 
-// ---- what a sheet field gives back, per class: property -> (field value or undefined, the file's value) -> ok
+// What a sheet field gives back, per class: property -> (field value or undefined, the file's value) -> ok
 const bool = s => s === 'true';
 const absent = { Drag: '0', Accel: '[0,0,0]', RotSpeed: '0', Rot: '0', Squash: '0', ZOffset: '0', TimeScale: '1', VelInherit: '0', LockedToPart: 'false',
   Mesh: '', Transp: '0', LightInfluence: '0', Spread: '0', Shape: 'Box/Volume/Outward/1', Flipbook: 'None/Loop/1fps' };
@@ -163,8 +153,6 @@ for (const c of ['PointLight', 'SpotLight', 'SurfaceLight']) GIVEN[c] = { Enable
 const TEX = new Set(['TextureContent', 'Texture', 'ColorMapContent']);
 
 // An attribute as the sheet prints it: numbers and vectors joined by /, a binary curve by its float32s, text as is.
-// _lemonadeUniqueId is a plugin's stamp on every instance of one file.
-const ATTR_NOISE = /^RBX|^OldId$|^recolorable$|^_lemonadeUniqueId$/;
 const listOk = (shown, want) => {
   const got = String(shown).split('/');
   return got.length === want.length && want.every((w, i) => (typeof w === 'number' ? close(+got[i], w) : same(got[i], w)));
@@ -185,13 +173,11 @@ function valueOk(shown, v) {
   return String(shown) === JSON.stringify(v);
 }
 
-// ---- pages
 function readSheets() {
   const bases = new Map();
     // In page order: name-layers.md, then name-layers-2.md, since "as #n" rows point back across pages.
-  const pageNo = f => +(f.match(/-layers-(\d+)\.md$/)?.[1] ?? 1);
-  for (const f of fs.readdirSync(DIR).filter(f => /-layers(-\d+)?\.md$/.test(f)).sort((p, q) => p.replace(/-layers(-\d+)?\.md$/, '').localeCompare(q.replace(/-layers(-\d+)?\.md$/, '')) || pageNo(p) - pageNo(q))) {
-    const base = f.replace(/-layers(-\d+)?\.md$/, '');
+  for (const f of fs.readdirSync(DIR).filter(f => SHEET_PAGE.test(f)).sort((p, q) => baseOf(p).localeCompare(baseOf(q)) || pageNo(p) - pageNo(q))) {
+    const base = baseOf(f);
     if (opt('--page') && base !== opt('--page')) continue;
     const text = fs.readFileSync(`${DIR}/${f}`, 'utf8');
     const file = text.match(/of raw\/refs\/vfx-open-source-refs\/(.+?)\s*$/m)?.[1];
@@ -234,7 +220,6 @@ function readSheets() {
   return bases;
 }
 
-// ---- the file's own values, the catalog rows and new-instance defaults
 const dumps = new Map();
 function instancesOf(file) {
   if (!dumps.has(file)) {
@@ -251,15 +236,6 @@ function instancesOf(file) {
     dumps.set(file, out.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l)));
   }
   return dumps.get(file);
-}
-const catalog = fs.readFileSync(`${VAULT}/catalog/ref.jsonl`, 'utf8').split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
-const dated = new Set(catalog.filter(r => r.added).map(r => path.posix.basename(r.source_file)));
-const rowById = new Map(catalog.filter(r => r.added || !dated.has(r.source_file)).map(r => [r.id, r]));
-
-function placeOf(x, prefix) {
-  const rel = x.path.slice(prefix.length).replace(/^\//, '');
-  const own = rel === '' ? x.name : x.name && rel.endsWith(x.name) ? x.name : rel.split('/').at(-1);
-  return { where: rel.slice(0, rel.length - own.length).replace(/\/$/, '') || prefix.split('/').at(-1) || '(top)', own, rel };
 }
 // The container the sheet was drawn from: the ancestor of its cited parts that puts each where the sheet puts it.
 function prefixOf(b, inst) {
@@ -278,6 +254,7 @@ function prefixOf(b, inst) {
 }
 
 const bases = readSheets();
+const rowById = new Map(rowsOf(VAULT, ...new Set([...bases.values()].map(b => b.file))).map(r => [r.id, r]));
 const instances = [...new Set([...bases.values()].map(b => b.file))].flatMap(f => instancesOf(f));
 const classes = [...new Set(instances.map(x => x.class).filter(c => VISUAL.has(c)))];
 const anyFile = `${VAULT}/${BUNDLE}/${[...bases.values()][0].file}`;
@@ -427,13 +404,10 @@ for (const [base, b] of bases) for (const r of b.rows) {
 // A row's id sends its reader to a catalog row, so the row must be the same instance's: one whose values disagree with
 // the instance's (a reference and a CFrame are written differently by the two reads, so they aren't compared) is another
 // layer's. The ids come from sheet.mjs's join, which checks the same, so this catches a join that stops checking.
-const plain = v => typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && !v.startsWith('ref:')) || (Array.isArray(v) && v.every(e => typeof e === 'number' || Array.isArray(e)));
-const norm5 = v => JSON.stringify(v, (k, x) => (typeof x === 'number' ? +x.toPrecision(5) : x));
 for (const f of new Set([...bases.values()].map(b => b.file))) for (const x of instancesOf(f)) {
   if (!x.id) continue;
   const row = rowById.get(`${BUNDLE.split('/').at(-1)}/${f}${x.id}`);
-  const off = !row ? 'no such catalog row' : ['props', 'attrs'].flatMap(bag => Object.entries(row[bag] ?? {}).filter(([k, v]) => k !== 'Parent' && plain(v) && (bag === 'attrs' && x.attrs?.[k] === undefined || plain(x[bag]?.[k])) && norm5(v) !== norm5(x[bag]?.[k]))
-    .map(([k, v]) => `${k} ${norm5(x[bag]?.[k]) ?? 'unset'} where its catalog row has ${norm5(v)}`))[0];
+  const off = !row ? 'no such catalog row' : disagreements(x, row)[0];
   if (off) defaultClaims.wrong.push(`${f} ${x.id}: ${x.path} (${x.class}) has ${off}`);
 }
 console.log(`\nsheet values given for settings the file leaves at default: ${defaultClaims.n}; values or rows the file doesn't have: ${defaultClaims.wrong.length}`);

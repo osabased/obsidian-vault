@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SHEET_PAGE, pageNo, baseOf, splitLayers } from './common.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -25,35 +26,11 @@ const OUT = opt('--out'), FIND = args.includes('--find');
 const TOOLS = opt('--tools') ?? here;
 const vaultArg = fs.readFileSync(path.join(TOOLS, 'sheet.mjs'), 'utf8').includes('process.env.VAULT') ? [] : [VAULT];
 const env = { ...process.env, VAULT };
-const PART = 36000;
 const HEADING = /^## .+? layers: (.+?)(?: \(\d+ of \d+\))?$/m;
 
-const pageNo = f => +(f.match(/-layers-(\d+)\.md$/)?.[1] ?? 1);
-const baseOf = f => f.replace(/-layers(-\d+)?\.md$/, '');
-const files = fs.readdirSync(DIR).filter(f => /-layers(-\d+)?\.md$/.test(f));
+const files = fs.readdirSync(DIR).filter(f => SHEET_PAGE.test(f));
 const slugs = [...new Set(files.map(baseOf))].filter(s => !opt('--page') || opt('--page').split(',').includes(s)).sort();
 
-// merge.mjs's splitLayers: a page past PART characters is cut at its ## sections into <slug>-layers.md, -2.md, …
-function splitLayers(name, text) {
-  const m = /^(---\n[\s\S]*?\n---\n)([\s\S]*)$/.exec(text);
-  if (!m || m[2].length <= PART) return [[name, text]];
-  const slug = name.slice(0, -3);
-  const [head, ...secs] = m[2].split(/\n(?=## )/);
-  const parts = [[]];
-  for (const s of secs) {
-    if (parts.at(-1).length && parts.at(-1).join('\n').length + s.length > PART - head.length - 400) parts.push([]);
-    parts.at(-1).push(s);
-  }
-  const names = parts.map((_, i) => (i ? `${slug}-${i + 1}` : slug));
-  const title = (/^# (.*)$/m.exec(head) ?? [, slug])[1];
-  return parts.map((secsOfPart, i) => {
-    const front = i ? m[1].replace(/^summary: .*$/m, `summary: 'Part ${i + 1} of ${parts.length} of ${title}: ${secsOfPart.length} more containers, starting at [[${slug}]].'`)
-      .replace(/^keywords: .*\n/m, '') : m[1];
-    const intro = i ? `# ${title}, part ${i + 1}\n\nPart ${i + 1} of ${parts.length} of the sheet that starts at [[${slug}]].\n`
-      : `${head.trimEnd()}\n\nThe sheet runs on over ${parts.length} pages: ${names.slice(1).map(n => `[[${n}]]`).join(', ')}.\n`;
-    return [`${names[i]}.md`, `${front}${intro}\n${secsOfPart.join('\n').trimEnd()}\n`];
-  });
-}
 
 // The prefix sets a sheet may have been drawn from: each section's heading is its container's path under one of them,
 // and its first cited row names an instance whose path holds that container. Sets that explain every section, fewest
