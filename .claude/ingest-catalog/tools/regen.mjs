@@ -92,7 +92,7 @@ for (const slug of slugs) {
   const match = secs => secs.join('\n') === old.join('\n');
   let recipe = recipes[slug];
   if (!recipe && FIND) {
-    const inst = new Map(execFileSync('node', [path.join(here, 'sheet.mjs'), VAULT, file, '', '--json'], { encoding: 'utf8', maxBuffer: 1 << 29 })
+    const inst = new Map(execFileSync('node', [path.join(TOOLS, 'sheet.mjs'), ...vaultArg, file, '', '--json'], { encoding: 'utf8', maxBuffer: 1 << 29, env })
       .split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l)).filter(x => x.id).map(x => [x.id, x]));
     const wheres = [...new Set(old.map(s => HEADING.exec(s)?.[1]).filter(Boolean))];
     const tries = [...prefixSets(old, inst, false).flatMap(perms).map(prefixes => ({ prefixes })),

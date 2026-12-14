@@ -10,7 +10,7 @@ import { pageHash } from './page-hash.mjs';
 const CITATION_FORMATS = [
   [/(?<![\w&])#(\d{1,5})(?:[ ]?[-–][ ]?#?(\d{1,5}))?\b/g, m => range(+m[1], m[2] === undefined ? +m[1] : +m[2])],
 ];
-const range = (from, to) => (to >= from && to - from < 500 ? Array.from({ length: to - from + 1 }, (_, i) => from + i) : [from, to]);
+const range = (from, to) => (to >= from ? Array.from({ length: to - from + 1 }, (_, i) => from + i) : [from, to]);
 
 const ROW_COLUMN = /^\|[^\n]*\|[ ]*Rows?[ ]*\|/m;
 const SHOWN = 8;
