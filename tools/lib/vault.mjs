@@ -418,17 +418,44 @@ export function recordWrites(fn) {
 // The notes the search index should look at again, as "<ms>\t<rel>" lines, for when no index watcher is running. A
 // mark is a hint, so a write that fails is ignored.
 export const PENDING_FILE = () => path.join(ROOT, '.state', 'index', 'pending');
+const WIKI_NOTE = /^wiki\/.+\.md$/i;
+const relOf = file => path.relative(ROOT, file).split(path.sep).join('/');
 export function markPending(rel) {
-  if (process.env.VAULT_INDEX === '0' || !/^wiki\/.+\.md$/i.test(rel)) return;
+  if (process.env.VAULT_INDEX === '0' || !WIKI_NOTE.test(rel)) return;
   try {
     fs.mkdirSync(path.dirname(PENDING_FILE()), { recursive: true });
     fs.appendFileSync(PENDING_FILE(), `${Date.now()}\t${rel}\n`);
   } catch {}
 }
 
-export function writeText(file, text) {
+// What a vault tool last left each note at, its mtime and size, so the note cache tells a note a tool wrote from one a
+// shell command or an editor saved. A file per note, rewritten by each write, so no two writers lose each other's mark.
+const wroteMark = rel => path.join(ROOT, '.state', 'wrote', shortHash(rel.toLowerCase()));
+function markWrote(file) {
+  const rel = relOf(file);
+  if (!WIKI_NOTE.test(rel)) return;
+  try {
+    const st = fs.statSync(file);
+    fs.mkdirSync(path.dirname(wroteMark(rel)), { recursive: true });
+    fs.writeFileSync(wroteMark(rel), JSON.stringify({ m: st.mtimeMs, s: st.size }));
+  } catch {}
+}
+export const toolWrite = rel => readJsonSafe(wroteMark(rel));
+
+// A note's entry the note cache replaced or dropped, kept until a turn's end records the save that changed it; named
+// so they sort by when.
+const REPLACED = () => path.join(ROOT, '.state', 'replaced');
+export function keepReplaced(records) {
+  if (!records.length) return;
+  try { writeState(path.join(REPLACED(), `${records[0].id}.json`), JSON.stringify(records)); } catch (e) { logError('keep replaced', e); }
+}
+export function replacedFiles() {
+  try { return fs.readdirSync(REPLACED()).filter(f => f.endsWith('.json')).sort().map(f => path.join(REPLACED(), f)); } catch { return []; }
+}
+
+export function writeText(file, text, { mark = true } = {}) {
   noteBefore(file);
-  markPending(path.relative(ROOT, file).split(path.sep).join('/'));
+  markPending(relOf(file));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text);
@@ -438,6 +465,7 @@ export function writeText(file, text) {
     fs.rmSync(tmp, { force: true });
     throw e;
   }
+  if (mark) markWrote(file);
 }
 
 // The top of the work tree dir is in, found without running git. A worktree or submodule has a .git file in place of
@@ -457,6 +485,7 @@ export function moveFile(from, to) {
   noteBefore(from);
   noteBefore(to);
   retry(() => fs.renameSync(from, to));
+  markWrote(to);
 }
 
 // Only for a note undo takes back, one a tool wrote.
@@ -490,9 +519,10 @@ export const writeJson = (file, data) => writeText(file, `${JSON.stringify(data,
 // The hooks wait out delivery.settleSeconds after a save because Obsidian saves half-typed notes;
 // a note written whole is dated back so it applies at once.
 export function writeSettled(file, text) {
-  writeText(file, text);
+  writeText(file, text, { mark: false });
   const t = new Date(Date.now() - config().delivery.settleSeconds * 1000);
   fs.utimesSync(file, t, t);
+  markWrote(file);
 }
 
 // For a change that leaves what a note says as it was. The file keeps the day it was saved, so the pages that watch the
@@ -500,8 +530,9 @@ export function writeSettled(file, text) {
 // A move writes the note at its new path, from, and keeps that file's day.
 export function rewriteText(file, text, from = file) {
   const { atime, mtime } = fs.statSync(from);
-  writeText(file, text);
+  writeText(file, text, { mark: false });
   fs.utimesSync(file, atime, new Date(mtime.getTime() + 1000));
+  markWrote(file);
 }
 
 // One append per batch, so a reader never sees half of a run's rows. The batch starts on a line of its own, so a row an
@@ -623,6 +654,9 @@ export const inboxFile = (name, day = today()) => sessionFile('inbox', name, day
 export const picksFile = (name, day = today()) => sessionFile('picks', name, day);
 export const queueFile = (name, day = today()) => sessionFile('queue', name, day);
 export const changesFile = (name, day = today()) => sessionFile('changes', name, day);
+// The rows of edits made from the vault folder, which changes.md doesn't list, kept apart so that no reader on the edit
+// hook's path parses them.
+export const hiddenChangesFile = (name, day = today()) => sessionFile('changes/hidden', name, day);
 
 // since, a YYYY-MM-DD local day, leaves out the files of the days before it unread.
 export function datedFiles(folder, since = '') {
@@ -670,6 +704,7 @@ export const proposalRows = () => datedRows('inbox').filter(r => r.source === 'a
 export const pickRows = () => datedRows('picks');
 export const queueRows = () => datedRows('queue');
 export const changeRows = since => datedRows('changes', since);
+export const hiddenChangeRows = since => datedRows('changes/hidden', since);
 
 export function appendLog(lines) {
   const file = vaultPath('log.md');

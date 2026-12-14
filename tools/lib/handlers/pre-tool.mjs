@@ -207,7 +207,7 @@ function wikiNoteGuards(event, rel, file, cwd) {
   const c = change(event, file, cwd, rel);
   const inVault = vaultSession(event, cwd);
   const why = wikiGuard(rel, c, inVault, event, cwd) ?? noteGuard(event, rel, c, inVault) ?? (inVault ? null : undoneGuard(event, rel, c));
-  if (!why && !inVault) journalPage(event, rel, c);
+  if (!why) journalPage(event, rel, c, inVault);
   return why;
 }
 
@@ -221,13 +221,14 @@ function undoneGuard(event, rel, c) {
 }
 
 // A page a project session writes on its own is journaled as the edit is allowed, so the user can undo it. An edit the
-// agent then fails to apply leaves a row whose undo finds the page changed since.
-function journalPage(event, rel, c) {
-  if (!c || c.after === null || c.now?.type !== 'page') return;
+// agent then fails to apply leaves a row whose undo finds the page changed since. wiki/ isn't in git, so any note an edit
+// from the vault folder writes is journaled too, as a hidden row changes.md doesn't list, since the user watched it.
+function journalPage(event, rel, c, inVault) {
+  if (!c || c.after === null || (!inVault && c.now?.type !== 'page')) return;
   const entry = readJsonSafe(registry(safeId(event.session)));
   guarded('journal', () => journal({
-    kind: 'page', key: c.now.key ?? keyOf(rel), name: shortName(String(event.session), entry?.agent), sid: event.session,
-    files: [{ rel, before: c.before, after: c.after }], unattended: event.agent ? 'subagent' : null,
+    kind: 'page', key: c.now?.key ?? keyOf(rel), name: shortName(String(event.session), entry?.agent), sid: event.session,
+    files: [{ rel, before: c.before, after: c.after }], unattended: event.agent ? 'subagent' : null, hidden: inVault,
   }));
 }
 

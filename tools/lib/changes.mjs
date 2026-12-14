@@ -1,6 +1,7 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import {
-  vaultPath, vaultRel, changesFile, changeRows, today, appendJsonl, appendLog, newId, lf, plainText, plainLayout, restore, writeText, writeSettled,
+  vaultPath, vaultRel, changesFile, hiddenChangesFile, changeRows, hiddenChangeRows, today, appendJsonl, appendLog, newId, lf, plainText, plainLayout, restore, writeText, writeSettled,
   rewriteText, removeFile, readJsonSafe, writeJson, statePath, withLock, clock, LOCAL_CONFIG, reloadConfig,
 } from './vault.mjs';
 import { refuse } from './input.mjs';
@@ -18,18 +19,28 @@ const readOrNull = file => {
 };
 // The build writes a page's TL;DR, so two texts of such a page that differ in that block alone are the same, and a file
 // still holds such a text. On a page the build leaves alone, the block is the user's.
-const sameBare = (a, b) => a === b
+export const sameBare = (a, b) => a === b
   || (a !== null && b !== null && getsTldr(parseNote(b, '')) && withoutTldr(lf(a)) === withoutTldr(lf(b)));
 const holds = (file, text) => sameBare(readOrNull(file), text);
 
 
 const LOCK = () => statePath('changes.lock');
 
+// A row is appended without changes.lock, so a holder that hangs, or a dead one whose pid another process now has, loses
+// no row; changes.md is rendered under the lock when it comes free soon, and by a later refresh when it doesn't.
+const appendRows = (rows, name, hidden, render = true) => {
+  appendJsonl((hidden ? hiddenChangesFile : changesFile)(name), rows);
+  if (hidden || !render) return;
+  try { changesLocked(writeChanges, 2000); } catch (e) { if (e?.code !== 'ELOCKED') throw e; }
+};
+
 // before maps each absolute path a tool wrote to its text before, as recordWrites gives it, or files lists them as plain
-// text already. A change that leaves every file as it was is no change.
-export function journal({ kind, key, name, sid, before, files, said, pick, unattended }) {
+// text already. A change that leaves every file as it was is no change. A hidden row, for an edit made from the vault
+// folder, goes in a file of its own, unlisted: the edit hook writes it before the edit lands, so a reader that finds the
+// note changed finds the row too.
+export function journal({ kind, key, name, sid, before, files, said, pick, unattended, hidden }) {
   const plain = x => (x === null || x === undefined ? null : plainText(x));
-  const list = files?.map(f => ({ rel: f.rel, before: plain(f.before), after: plain(f.after) })) ?? [...before].flatMap(([abs, was]) => {
+  const list = files?.map(f => ({ rel: f.rel, before: plain(f.before), after: plain(f.after), ...(f.rebuilt ? { rebuilt: true } : {}) })) ?? [...before].flatMap(([abs, was]) => {
     const rel = vaultRel(abs);
     return rel === null ? [] : [{ rel, before: plain(was), after: readOrNull(abs) }];
   });
@@ -37,12 +48,9 @@ export function journal({ kind, key, name, sid, before, files, said, pick, unatt
   if (!kept.length) return null;
   const row = {
     id: newId('c'), at: new Date().toISOString(), kind, key, session: String(sid ?? ''), files: kept,
-    ...(said ? { said } : {}), ...(pick ? { pick } : {}), ...(unattended ? { unattended: true } : {}),
+    ...(said ? { said } : {}), ...(pick ? { pick } : {}), ...(unattended ? { unattended: true } : {}), ...(hidden ? { hidden: true } : {}),
   };
-  withLock(LOCK(), () => {
-    appendJsonl(changesFile(name), [row]);
-    writeChanges();
-  });
+  appendRows([row], name, hidden);
   return row.id;
 }
 
@@ -114,7 +122,7 @@ export function markSeen() {
 // For a build: changes.md is written under changes.lock, so a build never overwrites a newer one a journal row left.
 export const changesLocked = (fn, waitMs) => withLock(LOCK(), fn, { waitMs });
 
-const VERB = { found: 'found', fix: 'lint fixed', rule: 'new rule', evidence: 'evidence for', reword: 'reworded', retire: 'retired', move: 'moved', page: 'page', domain: 'new domain' };
+const VERB = { shell: 'saved outside the tools', found: 'found', fix: 'lint fixed', rule: 'new rule', evidence: 'evidence for', reword: 'reworded', retire: 'retired', move: 'moved', page: 'page', domain: 'new domain' };
 
 export function renderChanges() {
   const open = unseenChanges().reverse();
@@ -164,9 +172,10 @@ function withoutDomain(f, name) {
 export function undoChange(id, { sid, name }) {
   return withLock(statePath('propose.lock'), () => withLock(LOCK(), () => withLock(statePath('config.lock'), () => {
     const rows = changeRows();
-    const row = rows.find(r => r.id === id && !r.undoes);
+    const row = rows.find(r => r.id === id && !r.undoes) ?? hiddenChangeRows().find(r => r.id === id && !r.undoes);
     if (!row) refuse(`there's no change \`${id}\` in raw/changes/.`);
     if (undoneIds(rows).has(id)) refuse(`\`${id}\` is already undone.`);
+    if (!row.files.length && row.kind === 'shell') refuse(`\`${id}\` recorded ${row.rel} saved outside the vault's tools, when no copy of its text from before was left to put back.`);
     if (!row.files.length) refuse(`\`${id}\` records what upkeep found and changed nothing, so there's nothing to undo. Mark changes seen once the user has read it.`);
     if (row.kind === 'domain') {
       const dir = vaultPath('wiki', row.key);
@@ -203,11 +212,34 @@ export function undoChange(id, { sid, name }) {
       (f.rel.startsWith('wiki/') ? writeSettled : writeText)(f.abs, text);
     }
     if (now.some(f => f.rel === LOCAL_CONFIG)) reloadConfig();
-    appendJsonl(changesFile(name), [{ id: newId('c'), at: new Date().toISOString(), undoes: id, session: String(sid ?? '') }]);
+    // An undone hidden row is copied into the list's files, where the readers that keep an undone change from coming back
+    // look; changes.md leaves it out, as it does every undone change.
+    appendJsonl(changesFile(name), [...(row.hidden ? [row] : []), { id: newId('c'), at: new Date().toISOString(), undoes: id, session: String(sid ?? '') }]);
     appendLog([`undid ${id} (${VERB[row.kind] ?? row.kind} ${row.key}) · session ${name}`]);
     writeChanges();
     return { row, files: now.map(f => f.rel) };
   })));
+}
+
+// Notes saved outside the vault's tools, as the turn's end finds them, each as { at, key, session, files, from }, or
+// with no copy of its text from before as { at, key, session, rel, hash, what, files: [] }, which undo refuses. They
+// are written in batches, and changes.md is rendered once after the last.
+export function appendShellRows(rows, { name, hidden }) {
+  if (!rows.length) return [];
+  const out = rows.map(r => ({ id: newId('c'), kind: 'shell', ...r, ...(hidden ? { hidden: true } : {}) }));
+  appendRows(out, name, hidden, false);
+  return out.map(r => r.id);
+}
+
+// The changes to a note, by its path or key, hidden ones too, newest first, with whether each is undone.
+export function changesTo(page) {
+  const want = (path.isAbsolute(page) ? vaultRel(page) ?? page : String(page)).replace(/\\/g, '/').replace(/^\.?\//, '').toLowerCase();
+  const rows = changeRows();
+  const undone = undoneIds(rows);
+  const mine = r => !r.undoes && (String(r.key).toLowerCase() === want || [r.rel, ...(r.files ?? []).map(f => f.rel)].some(rel => typeof rel === 'string' && rel.toLowerCase() === want));
+  const seen = new Set();
+  return [...rows, ...hiddenChangeRows()].filter(r => mine(r) && !seen.has(r.id) && seen.add(r.id))
+    .sort((a, b) => (String(a.at) < String(b.at) ? 1 : -1)).map(r => ({ ...r, undone: undone.has(r.id) }));
 }
 
 export const changeCount = () => {

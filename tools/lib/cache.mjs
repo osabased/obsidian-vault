@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { vaultPath, removeState, readJsonSafe, writeText, shortHash, libStamp, toPosix, logError, config, filesIn, filesInAsync } from './vault.mjs';
+import { vaultPath, removeState, readJsonSafe, writeText, shortHash, libStamp, toPosix, logError, config, filesIn, filesInAsync, toolWrite, keepReplaced, newId } from './vault.mjs';
 import { checkDeadline } from './deadline.mjs';
 import { changedFiles } from './git.mjs';
 
@@ -289,6 +289,17 @@ export async function noteStats(buckets, stamp, warm) {
   return { walked, stamp, olds, warmed, stats: new Map(files.map((f, i) => [f, stats[i]]).filter(([, st]) => st !== undefined)) };
 }
 
+// wiki/ isn't in git, so a note's text the cache is about to forget, as a shell command or an editor changed or removed
+// it, is kept with the text that took its place, and a turn's end records it as a change undo takes back. A vault tool's
+// write is journaled by the tool, and a note first read into a new cache was never seen before, so neither is kept.
+function replaced(rel, e, text, st, now) {
+  const mark = st && toolWrite(rel);
+  if (mark && mark.m === st.mtimeMs && mark.s === st.size) return null;
+  const body = e ? entryBody(e) : null;
+  const was = e && body !== null ? { h: e.h, at: e.at, note: e.note, body } : null;
+  return { id: `${now}-${newId('r')}`, rel, at: now, ...(e ? { was, wasHash: e.h } : {}), text };
+}
+
 // The notes under wiki/<bucket>/ for each bucket named, or under all of wiki/ when buckets is null, as
 // { rel, m, s, h, seen, at, clean, note }, where note is what read(rel, text) gave when the text was last read.
 // stamp names the reader's version, so a cache another version of read wrote is read afresh. pre is noteStats() for
@@ -306,6 +317,8 @@ export function cachedNotes(buckets, read, stamp, pre) {
     const found = {};
     const fresh = {};
     let whole = false;
+    const known = Object.keys(old).length > 0;
+    const gone = [];
     // A walk the deadline stops keeps what it read, and drops none of the notes it didn't reach.
     try {
       for (const full of files) {
@@ -334,11 +347,16 @@ export function cachedNotes(buckets, read, stamp, pre) {
         const now = Date.now();
         const h = shortHash(text);
         const kept = e?.h === h;
+        if (!kept && (e || known)) gone.push(replaced(rel, e, text, st, now));
         found[rel] = fresh[rel] = { m: st.mtimeMs, s: st.size, h, seen: kept ? e.seen : now, at: now, ...(kept && same && e.clean !== undefined ? { clean: e.clean } : {}), note: read(rel, text) };
       }
       whole = true;
     } finally {
       const dropped = whole ? Object.keys(old).filter(rel => !found[rel]) : [];
+      for (const rel of dropped) gone.push(replaced(rel, old[rel], null, null, Date.now()));
+      // Kept before the cache forgets them, and in one file, since a file each cost seconds when a checkout changed
+      // hundreds of notes.
+      keepReplaced(gone.filter(Boolean));
       if (Object.keys(fresh).length || dropped.length) saveBucket(b, stamp, fresh, dropped);
     }
     for (const [rel, e] of Object.entries(found)) out.push({ rel, ...e });

@@ -1,6 +1,6 @@
 import { readJsonSafe, safeId, guarded } from './lib/vault.mjs';
 import { build } from './lib/build.mjs';
-import { undoChange, markSeen } from './lib/changes.mjs';
+import { undoChange, markSeen, changesTo } from './lib/changes.mjs';
 import { UsageError, readInput, schemaOf, schemaArg, failure, refuse } from './lib/input.mjs';
 import { currentSession, shortName } from './lib/agents.mjs';
 import { registry, callerEntry } from './lib/sessions.mjs';
@@ -9,7 +9,9 @@ import { consentOf } from './lib/offers.mjs';
 
 const USAGE = `usage: node tools/undo.mjs <id>
        node tools/undo.mjs --seen
-An id is a change's c- id, as changes.md lists it.`;
+       node tools/undo.mjs --page <path or key>
+An id is a change's c- id, as changes.md or --page lists it. --page lists a note's changes, by its path or key, those
+changes.md leaves out too.`;
 
 const FIELDS = [
   { name: 'id', type: 'string', help: ['a c- id from changes.md'] },
@@ -31,11 +33,24 @@ function actionOf(p) {
 }
 
 function actionOfArgs([arg, ...rest]) {
+  if (arg === '--page') {
+    if (rest.length !== 1) throw new UsageError();
+    return { page: rest[0] };
+  }
   if (!arg || rest.length) throw new UsageError();
   return arg === '--seen' ? { seen: true } : { id: arg };
 }
 
-function run({ id, seen }, own) {
+const PAGE_ROWS = 10;
+const listed = r => [`- \`${r.id}\` ${r.at} ${r.kind}`, r.hidden && 'unlisted', r.undone && 'undone',
+  !r.files?.length && 'no copy to put back', r.files?.some(f => f.rebuilt) && 'rebuilt copy'].filter(Boolean).join(', ');
+
+function run({ id, seen, page }, own) {
+  if (page) {
+    const rows = changesTo(page);
+    if (!rows.length) return `No change to ${page} is recorded.`;
+    return [`Changes to ${page}, newest first:`, ...rows.slice(0, PAGE_ROWS).map(listed), ...(rows.length > PAGE_ROWS ? [`and ${rows.length - PAGE_ROWS} older.`] : [])].join('\n');
+  }
   if (seen) {
     markSeen();
     return 'Marked every change seen; changes.md lists nothing until the next one.';
@@ -44,7 +59,8 @@ function run({ id, seen }, own) {
   const name = own ? shortName(own.id, own.agent) : 'cli';
   const { row, files } = undoChange(id, { sid: own?.id, name });
   guarded('build', build);
-  return `Undid \`${id}\` (${row.kind} ${row.key}): ${files.join(', ')} ${files.length === 1 ? 'is' : 'are'} back as before it.`;
+  const rebuilt = row.files.some(f => f.rebuilt) ? " The text put back was rebuilt from the vault's note cache, so its frontmatter may be laid out differently." : '';
+  return `Undid \`${id}\` (${row.kind} ${row.key}): ${files.join(', ')} ${files.length === 1 ? 'is' : 'are'} back as before it.${rebuilt}`;
 }
 
 const args = process.argv.slice(2);
