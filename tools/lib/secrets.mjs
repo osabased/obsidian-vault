@@ -134,7 +134,7 @@ export function secretsIn(text, { catalog = false } = {}) {
 
 // Derived text's frontmatter is the core's, written from the binary's path and the extractor's name, not the source's.
 // So is that path wherever the core stamps it, as on each catalog row, so a file named like a token, such as
-// QP2V40OS.rbxm, isn't reported for its name.
+// ZX81KQ7T.rbxm, isn't reported for its name.
 function head(text) {
   const lines = String(text).split(/\r?\n/, 64);
   const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;

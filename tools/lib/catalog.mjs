@@ -85,7 +85,7 @@ export const SYNONYMS = [
 ];
 const STOP = new Set(['and', 'the', 'of', 'vfx']);
 
-// "DoubleFireSlashVFXOSBy@Marcid.rbxl" reads as "Double Fire Slash VFX OS By Marcid rbxl".
+// "TwinIceSlashVFXOSBy@Frostmaker.rbxl" reads as "Twin Ice Slash VFX OS By Frostmaker rbxl".
 const words = s => String(s ?? '')
   .replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
   .replace(/[_@#.\-/\\()[\]:,'’"]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -115,7 +115,7 @@ export const catalogFile = () => vaultPath(...String(config().catalog?.file || '
 const newerThan = (a, b) => (a.made && b.made ? a.made > b.made : Boolean(a.added && b.added) && a.added > b.added);
 
 // The kinds of effect a text names, as the synonym groups name them. It is matched by whole words, so
-// "cutsceneopensource" isn't a cut.
+// "cutscenepack" isn't a cut.
 const kindsIn = text => {
   const ws = new Set(words(text).toLowerCase().split(' '));
   return SYNONYMS.filter(g => g.some(w => ws.has(w))).map(g => g[0]);
