@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { vaultPath, writeText, plural } from './vault.mjs';
-import { clip } from './rules.mjs';
+import { vaultPath, writeText, plural, today, localDay } from './vault.mjs';
+import { clip, validDay } from './rules.mjs';
 import { plainSafe, yamlQuote, parse } from './frontmatter.mjs';
 import { hashFile, derivedText, clockTime, isAnchor, startsLikeAnchor } from './sources.mjs';
 import { sourceTexts, pageHtml, htmlBody } from './quotes.mjs';
@@ -27,11 +27,11 @@ export class Unfinished extends Error {}
 const field = s => (plainSafe(s) ? s : yamlQuote(s));
 
 // The parts of one shape, with pages or times that rise, so the anchors the core writes are ones lint can read back.
-function checked(name, mod, result, rel) {
+function checked(name, mod, result, rel, added) {
   if (!result || typeof result !== 'object') throw new Failed(`${name} returned no result`);
   const { kind, parts, rows } = result;
   if (!mod.kinds.includes(kind)) throw new Failed(`${name} returned kind ${JSON.stringify(kind)}, which isn't in its kinds`);
-  if (kind === 'catalog') return checkedRows(name, result, rel);
+  if (kind === 'catalog') return checkedRows(name, result, rel, added);
   if (rows !== undefined) throw new Failed(`${name} returned rows with kind ${kind}: rows come with kind catalog`);
   if (!Array.isArray(parts) || !parts.length) throw new Failed(`${name} returned no parts`);
   let shape;
@@ -57,23 +57,37 @@ function checked(name, mod, result, rel) {
   return { kind, parts: kept, shape };
 }
 
-// A file may hold no part the catalog keeps, such as a place of scenery alone, so no rows is a result too.
-function checkedRows(name, { parts, rows }, rel) {
+// A file may hold no part the catalog keeps, such as a place of scenery alone, so no rows is a result too. made, where the
+// format stamps one, is when the file was last saved or made, as a time Date.parse reads.
+function checkedRows(name, { parts, rows, made }, rel, added) {
   if (parts !== undefined) throw new Failed(`${name} returned parts with kind catalog, whose text is its rows`);
   if (!Array.isArray(rows)) throw new Failed(`${name} returned kind catalog with no rows`);
+  if (made !== undefined && !localDay(made)) throw new Failed(`${name} returned made ${JSON.stringify(made)}, which isn't a time`);
   rows.forEach((r, i) => {
     const problem = rowProblem(r);
     if (problem) throw new Failed(`${name} returned row ${i + 1}, and ${problem}`);
   });
-  return { kind: 'catalog', rows: stampedRows(rel, rows) };
+  // A file can't have been made after it came in; a later stamp is a clock set wrong.
+  const day = made === undefined ? undefined : [localDay(made), added].sort()[0];
+  const dates = { added, made: day };
+  return { kind: 'catalog', rows: stampedRows(rel, rows, dates), dates };
 }
 
-// A catalog source's rows as derived/ keeps them, stamped again with this path, since two files of the same bytes
-// share their derived text.
-const restamped = (rel, body) => stampedRows(rel, rowsOf(body).map(({ id, source_file, file_type, ...r }) => r));
+// The day a file came into the vault. A copy keeps a file's write time and resets its creation time, and a save does the
+// reverse, so the earlier of the two is the nearer.
+function arrived(rel) {
+  const st = fs.statSync(vaultPath(...rel.split('/')));
+  const stamps = [st.mtimeMs, st.birthtimeMs].filter(ms => ms > 0);
+  return today(stamps.length ? new Date(Math.min(...stamps)) : new Date());
+}
 
-function rendered(name, version, rel, { kind, parts, rows }) {
-  const head = ['---', `kind: ${field(kind)}`, `extractor: ${field(name)}`, `extractor_version: ${yamlQuote(version)}`, `source: ${field(rel)}`, '---', ''];
+// A catalog source's rows as derived/ keeps them, stamped again with this path and its dates, since two files of the same
+// bytes share their derived text.
+const restamped = (rel, body, dates) => stampedRows(rel, rowsOf(body).map(({ id, source_file, file_type, added, made, ...r }) => r), dates);
+
+function rendered(name, version, rel, { kind, parts, rows, dates }) {
+  const days = rows ? [`added: ${dates.added}`, ...(dates.made ? [`made: ${dates.made}`] : [])] : [];
+  const head = ['---', `kind: ${field(kind)}`, `extractor: ${field(name)}`, `extractor_version: ${yamlQuote(version)}`, `source: ${field(rel)}`, ...days, '---', ''];
   if (rows) return head.join('\n') + (rows.length ? `${rowsText(rows)}\n` : '');
   const body = parts.map(p => {
     const anchor = 'page' in p ? `[p. ${p.page}]\n` : 't' in p ? `[t=${clockTime(p.t)}]\n` : '';
@@ -106,9 +120,11 @@ async function extractFile(rel, extractors, force, catalog) {
   const out = `derived/${hash}.md`;
   const old = derivedText(hash);
   const same = old && old.data.extractor === name && String(old.data.extractor_version) === mod.version;
+  // Kept from the first extraction, so a file copied again later doesn't come in again.
+  const added = validDay(old?.data.added) ? old.data.added : arrived(rel);
   if (same && !force) {
     // The catalog may have lost the rows, or a run may have stopped before writing them, so they go back from derived/.
-    if (old.data.kind === 'catalog') catalog.set(rel, restamped(rel, old.body));
+    if (old.data.kind === 'catalog') catalog.set(rel, restamped(rel, old.body, { added, made: validDay(old.data.made) ? old.data.made : undefined }));
     return `unchanged ${rel}: ${out}`;
   }
   let result;
@@ -121,7 +137,7 @@ async function extractFile(rel, extractors, force, catalog) {
   let text;
   let count;
   try {
-    ok = checked(name, mod, result, rel);
+    ok = checked(name, mod, result, rel, added);
     text = rendered(name, mod.version, rel, ok);
     count = ok.rows ? plural(ok.rows.length, 'row') : plural(ok.parts.length, ok.shape === 'page' ? 'page' : 'part');
   } catch (e) {

@@ -242,6 +242,35 @@ local counts, total = {}, 0
 local rows = {}
 local creditText = {}
 
+-- A place stamps each instance with a UniqueId whose middle eight hex digits count seconds from 2021-01-01 (rbx-dom,
+-- rbx_types/src/unique_id.rs), so the newest is about when the file was last worked on. A model's are all zero.
+local UNIQUE_EPOCH = 1609459200
+local newest = 0
+local function stamp(inst)
+	local ok, u = pcall(function()
+		return tostring(inst.UniqueId)
+	end)
+	if ok and #u == 32 then
+		local t = tonumber(string.sub(u, 17, 24), 16)
+		if t and t > newest then
+			newest = t
+		end
+	end
+end
+
+-- The classes a script makes by name, which a part's own class and settings don't show.
+local function createdBy(src)
+	local out, seen = {}, {}
+	for c in string.gmatch(src, "Instance%.new%s*%(?%s*[\"']([%w_]+)[\"']") do
+		if not seen[c] then
+			seen[c] = true
+			table.insert(out, c)
+		end
+	end
+	table.sort(out)
+	return if #out > 0 then out else nil
+end
+
 -- Roblox puts a default TextChatService into every place; it is not the file's content, so it is not counted.
 for _, r in parsed do
 	if r.ClassName == "TextChatService" then
@@ -251,6 +280,7 @@ for _, r in parsed do
 	table.insert(list, r)
 	for _, d in list do
 		total += 1
+		stamp(d)
 		local c = d.ClassName
 		counts[c] = (counts[c] or 0) + 1
 		if #creditText < 8 and string.find(string.lower(d.Name), "credit", 1, true) then
@@ -287,7 +317,7 @@ for _, r in parsed do
 			elseif g == "code" then
 				local src = d.Source
 				local _, lines = string.gsub(src, "\n", "")
-				derived = { source_bytes = #src, lines = lines + (#src > 0 and 1 or 0), uses_require = string.find(src, "require", 1, true) ~= nil }
+				derived = { source_bytes = #src, lines = lines + (#src > 0 and 1 or 0), uses_require = string.find(src, "require", 1, true) ~= nil, creates = createdBy(src) }
 			elseif g == "ui" then
 				derived = { depth = uiDepth(d), children = #d:GetChildren() }
 			end
@@ -306,7 +336,7 @@ for _, r in parsed do
 	end
 end
 
-print(serde.encode("json", { kind = "file", ok = true, total = total, counts = counts, credit_text = creditText }))
+print(serde.encode("json", { kind = "file", ok = true, total = total, counts = counts, credit_text = creditText, made = if newest > 0 then newest + UNIQUE_EPOCH else nil }))
 for _, row in rows do
 	print(serde.encode("json", row))
 end

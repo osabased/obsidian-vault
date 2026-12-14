@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 // its scripts, and returns its effects, UI objects, animations, meshes and scripts as catalog rows.
 export const kinds = ['catalog'];
 export const extensions = ['.rbxm', '.rbxl'];
-export const version = '2';
+export const version = '3';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -71,6 +72,7 @@ export function rowsFrom(file, [head, ...parts]) {
   const rows = parts.filter(p => !p.path.startsWith('TextChatService/') && (file_class === 'model' || p.part_group !== 'model' || emitterMesh(p)));
   return {
     kind: 'catalog',
+    made: typeof head.made === 'number' ? new Date(head.made * 1000).toISOString() : undefined,
     rows: rows.map(p => ({
       creator, file_class, part_group: p.part_group, part_class: p.part_class, name: p.name, path: p.path,
       // An emitter behaves differently under an Attachment than under a Part, and Parent is the Roblox property for it.
@@ -78,4 +80,80 @@ export function rowsFrom(file, [head, ...parts]) {
       attrs: p.attrs, derived: p.derived,
     })),
   };
+}
+
+// The engine's API reference as Roblox's creator-docs publish it, a page per class saved under raw/refs/ as
+// reference--engine--classes--<Class>.md, a later copy with .<8 hex> before the .md: the class it inherits from, then a
+// section per member, each with its tags. A page is read when a row asks for its class, as raw/refs/ holds tens of
+// thousands of files.
+const PAGE = /^reference--engine--classes--(\w+)(?:\.[0-9a-f]{8}(?:-\d+)?)?\.md$/;
+const references = new Map();
+function apiOf(refs) {
+  if (!references.has(refs)) {
+    const pages = new Map();
+    let names = [];
+    try {
+      names = fs.readdirSync(refs, { recursive: true, encoding: 'utf8' });
+    } catch {}
+    for (const rel of names) {
+      const m = PAGE.exec(path.basename(rel));
+      if (m) pages.set(m[1], [...(pages.get(m[1]) ?? []), path.join(refs, rel)]);
+    }
+    references.set(refs, pages.size ? { pages, read: new Map() } : null);
+  }
+  const api = references.get(refs);
+  if (!api) return null;
+  const get = cls => {
+    if (!api.pages.has(cls)) return null;
+    if (!api.read.has(cls)) {
+      // Of two saved copies of a page, the later fetch.
+      const page = api.pages.get(cls).map(f => fs.readFileSync(f, 'utf8').replace(/\r\n?/g, '\n'))
+        .sort((a, b) => (/^fetched: (\S+)/m.exec(b)?.[1] ?? '').localeCompare(/^fetched: (\S+)/m.exec(a)?.[1] ?? ''))[0];
+      const [head, ...sections] = page.split(/\n## /);
+      const members = new Map();
+      for (const sec of sections) {
+        const h = /^\w+\.(\w+) \(/.exec(sec);
+        if (h) members.set(h[1], deprecation(sec));
+      }
+      api.read.set(cls, { inherits: /^Inherits: (\w+)/m.exec(head)?.[1], deprecated: deprecation(head), members });
+    }
+    return api.read.get(cls);
+  };
+  return get;
+}
+
+// A section's Deprecated tag, with what the reference says to use instead where it names it in code, or null.
+function deprecation(text) {
+  if (!/^Tags:.*\bDeprecated\b/m.test(text)) return null;
+  const at = text.search(/^Deprecated: /m);
+  const note = at < 0 ? '' : text.slice(at).split('\n\n')[0];
+  return { instead: /`([\w.]+)`/.exec(note)?.[1] };
+}
+
+// What a row uses that the API reference marks deprecated or doesn't list: its class, the properties set on it and, for
+// a script, the classes it makes. With no reference saved, nothing.
+export function outdated(rows, refs) {
+  const api = apiOf(refs);
+  if (!api) return rows.map(() => []);
+  const member = (cls, name) => {
+    for (let c = api(cls), n = 0; c && n < 50; c = api(c.inherits), n++) if (c.members.has(name)) return { dep: c.members.get(name) };
+    return null;
+  };
+  const deprecated = (name, dep) => `${name} is deprecated${dep.instead && dep.instead !== name ? `: use ${dep.instead}` : ''}`;
+  return rows.map(r => {
+    const cls = api(r.part_class);
+    if (!cls) return [`${r.part_class} isn't in the API reference`];
+    const out = cls.deprecated ? [deprecated(r.part_class, cls.deprecated)] : [];
+    for (const p of Object.keys(r.props ?? {})) {
+      const m = member(r.part_class, p);
+      if (!m) out.push(`${r.part_class}.${p} isn't in the API reference`);
+      else if (m.dep) out.push(deprecated(`${r.part_class}.${p}`, m.dep));
+    }
+    for (const c of Array.isArray(r.derived?.creates) ? r.derived.creates : []) {
+      const made = api(c);
+      if (!made) out.push(`makes ${c}, which isn't in the API reference`);
+      else if (made.deprecated) out.push(`makes ${c}, which ${deprecated('', made.deprecated).trim()}`);
+    }
+    return out;
+  });
 }
