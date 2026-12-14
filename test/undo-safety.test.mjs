@@ -179,6 +179,39 @@ test("a note the vault's own tools wrote is no shell save", async t => {
   assert.deepEqual(rows(v).filter(r => r.kind === 'shell'), []);
 });
 
+test("a note the vault's own tools moved or deleted is no shell save", async t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/other.md', pageNote({ body: ['Other.'] }));
+  const sid = turn(v, v.project);
+  const { moveFile, removeFile } = await v.import('lib/vault.mjs');
+  moveFile(v.at(...REL.split('/')), v.at('wiki', 'glim', 'code', 'moved.md'));
+  removeFile(v.at('wiki', 'glim', 'code', 'other.md'));
+  stop(v, sid, v.project);
+  assert.deepEqual(rows(v).filter(r => r.kind === 'shell').map(r => r.key ?? r.files?.[0]?.rel), []);
+});
+
+test('a Stop cut short after a batch of shell saves leaves the rest to the next, each recorded once', t => {
+  const v = makeVault(t);
+  const notes = Array.from({ length: 60 }, (_, i) => `wiki/glim/code/p${i}.md`);
+  for (const rel of notes) v.write(rel, pageNote({ body: ['Body.', '', rel] }).replace('kind: topic', 'kind: concept'));
+  const sid = turn(v, v.project);
+  for (const rel of notes) fs.appendFileSync(v.at(...rel.split('/')), 'A line sed added.\n');
+  prompt(v, sid, 'and the rest', { cwd: v.project });
+  const kept = v.at('.state', 'replaced');
+  const records = fs.readdirSync(kept).map(f => [f, fs.readFileSync(`${kept}/${f}`)]);
+  stop(v, sid, v.project);
+  // As a deadline after the first batch of 50 rows leaves it: those rows written, the kept entries not yet removed.
+  const day = fs.readdirSync(v.at('raw', 'changes')).find(f => f.endsWith('.jsonl'));
+  const lines = v.read(`raw/changes/${day}`).split('\n').filter(Boolean);
+  v.write(`raw/changes/${day}`, `${lines.slice(0, 50).join('\n')}\n`);
+  for (const [f, bytes] of records) fs.writeFileSync(`${kept}/${f}`, bytes);
+  stop(v, sid, v.project);
+  const saved = rows(v).filter(r => r.kind === 'shell');
+  assert.equal(saved.length, 60);
+  assert.equal(new Set(saved.flatMap(r => r.from)).size, 60);
+  assert.deepEqual(fs.readdirSync(kept), []);
+});
+
 test('a shell save is recorded while another process holds changes.lock', t => {
   const v = makeVault(t);
   const sid = turn(v, v.project);

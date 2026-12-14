@@ -293,8 +293,8 @@ export async function noteStats(buckets, stamp, warm) {
 // it, is kept with the text that took its place, and a turn's end records it as a change undo takes back. A vault tool's
 // write is journaled by the tool, and a note first read into a new cache was never seen before, so neither is kept.
 function replaced(rel, e, text, st, now) {
-  const mark = st && toolWrite(rel);
-  if (mark && mark.m === st.mtimeMs && mark.s === st.size) return null;
+  const mark = toolWrite(rel);
+  if (mark && (st ? mark.m === st.mtimeMs && mark.s === st.size : mark.m === null)) return null;
   const body = e ? entryBody(e) : null;
   const was = e && body !== null ? { h: e.h, at: e.at, note: e.note, body } : null;
   return { id: `${now}-${newId('r')}`, rel, at: now, ...(e ? { was, wasHash: e.h } : {}), text };
