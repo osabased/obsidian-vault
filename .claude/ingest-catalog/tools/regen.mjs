@@ -1,11 +1,12 @@
 // Regenerates the effect settings sheets (wiki/roblox-dev/vfx-effects/<slug>-layers*.md) from their files with sheet.mjs
 // and layers.mjs, keeping each sheet's front matter and intro, and cuts them into pages as merge.mjs does.
-// Usage: node regen.mjs <vault> [--recipes <file>] [--find] [--out <dir>] [--page <slug>,<slug>]
+// Usage: node regen.mjs <vault> [--recipes <file>] [--find] [--out <dir>] [--page <slug>,<slug>] [--tools <dir>]
 //   A recipe holds the path prefixes a sheet was drawn from, and for a sheet that kept only some containers, which
 //   (catalog/sheet-recipes.json by default; the catalog is drawn from the user's files, so it stays out of git).
 //   Without --out, compares the regenerated sections with the pages and exits 1 when any differ. --find first looks for
 //   the recipe of each sheet that has none, among the prefix sets its sections imply, and adds what reproduces the sheet.
 //   With --out, writes the regenerated pages there; the vault is never written but for --find's recipes.
+//   --tools runs another copy of sheet.mjs and layers.mjs, such as an older printer's, which took the vault from VAULT.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,11 +17,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const VAULT = args[0];
 const opt = k => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
-if (!VAULT || VAULT.startsWith('--')) { console.error('usage: node regen.mjs <vault> [--recipes <file>] [--find] [--out <dir>] [--page <slug>,<slug>]'); process.exit(2); }
+if (!VAULT || VAULT.startsWith('--')) { console.error('usage: node regen.mjs <vault> [--recipes <file>] [--find] [--out <dir>] [--page <slug>,<slug>] [--tools <dir>]'); process.exit(2); }
 const DIR = `${VAULT}/wiki/roblox-dev/vfx-effects`;
 const RECIPES = opt('--recipes') ?? `${VAULT}/catalog/sheet-recipes.json`;
 const recipes = fs.existsSync(RECIPES) ? JSON.parse(fs.readFileSync(RECIPES, 'utf8')) : {};
 const OUT = opt('--out'), FIND = args.includes('--find');
+const TOOLS = opt('--tools') ?? here;
+const vaultArg = fs.readFileSync(path.join(TOOLS, 'sheet.mjs'), 'utf8').includes('process.env.VAULT') ? [] : [VAULT];
+const env = { ...process.env, VAULT };
 const PART = 36000;
 const HEADING = /^## .+? layers: (.+?)(?: \(\d+ of \d+\))?$/m;
 
@@ -91,7 +95,7 @@ for (const slug of slugs) {
   if (!effect || !tag || !foot) { differ.push([slug, `can't read its effect name, footnote tag or footnote from its first section`]); continue; }
   const file = foot[2];
   const pageLines = new Map();
-  const linesOf = pre => pageLines.get(pre) ?? pageLines.set(pre, execFileSync('node', [path.join(here, 'sheet.mjs'), VAULT, file, pre, '--page'], { encoding: 'utf8', maxBuffer: 1 << 29 })).get(pre);
+  const linesOf = pre => pageLines.get(pre) ?? pageLines.set(pre, execFileSync('node', [path.join(TOOLS, 'sheet.mjs'), ...vaultArg, file, pre, '--page'], { encoding: 'utf8', maxBuffer: 1 << 29, env })).get(pre);
   // A sheet joins the --page lines of each prefix in one layers.mjs run. Nested prefixes print a container's own layers
   // from each run, which a sheet lists once; two rigs under sibling prefixes may hold the same layer, listed twice.
   const gen = ({ prefixes, only }) => {
@@ -105,7 +109,7 @@ for (const slug of slugs) {
       return !nested || !l.startsWith('- ') || (!seen.has(`${where}\n${l}`) && seen.add(`${where}\n${l}`));
     });
     fs.writeFileSync(path.join(tmp, 'lines'), kept.join('\n'));
-    const made = execFileSync('node', [path.join(here, 'layers.mjs'), path.join(tmp, 'lines'), effect, tag, file, foot[1]], { encoding: 'utf8', maxBuffer: 1 << 29, stdio: ['ignore', 'pipe', 'ignore'] });
+    const made = execFileSync('node', [path.join(TOOLS, 'layers.mjs'), path.join(tmp, 'lines'), effect, tag, file, foot[1]], { encoding: 'utf8', maxBuffer: 1 << 29, stdio: ['ignore', 'pipe', 'inherit'] });
     return made.split(/\n(?=## )/).map(s => s.trimEnd());
   };
   const match = secs => secs.join('\n') === old.join('\n');
