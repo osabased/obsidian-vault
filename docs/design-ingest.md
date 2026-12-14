@@ -43,6 +43,8 @@ Items 4 and 6 were later dropped or moved out (§3), and the order was changed (
 > 6. **Store the catalog as a data file, not wiki pages**, so the 37-dump-page bloat doesn't repeat.
 > 7. **"Knows but forgets" is mostly a delivery problem.** […] Checklists must reach the agent word for word, not summarised.
 
+Item 4's "no offline renderer" no longer holds. On 2026-12-14, `r-object video` (0.25.0, from the roblox-headless skill) filmed `Femboy_Burst.rbxm` from the ref folder offline, with no game code. It listed one of the 25 emitters' textures as not loaded: that texture needs a Roblox sign-in, and r-object's sign-in had expired. By default r-object starts a stream at once and ignores its `EmitDelay`, so the film's timing isn't the file's.
+
 The council said to choose otherwise if "build tasks show distilled pages clearly beat raw retrieval", "a Studio capture loop proves cheap and reliable on 5 refs", or "you already know agents use the existing reference well on real tasks".
 
 **The user's answers:**

@@ -1,0 +1,151 @@
+batch	file	rows_class	file_class	action	effects	unique	scripts	weight	picks
+0	Fireball_Skill.rbxl	effect	effect	done	39	37	25	412	(pilot page)
+0	DoubleFireSlashVFXOSBy@Marcid.rbxl	effect	effect	done	429	181	0	181	(pilot page)
+0	Femboy_Burst.rbxm	effect	effect	done	25	25	1	40	(pilot page)
+1	Nanami.rbxl	effect	effect	pages	572	501	141	2616	Awaken (109u) -> nanami; Ratio Split (101u) -> nanami-ratio-split
+1	SUKUNA CROSS CLEAVE.rbxm	effect	effect	pages	28	28	42	658	Live (28u) -> sukuna-cross-cleave
+1	gyutaro all things.rbxm	effect	effect	pages	252	252	0	252	Gyutaro (252u) -> gyutaro-all-things
+1	JaxelosOSExplosionn.rbxm	effect	effect	pages	195	175	0	175	JaxelosOS (175u) -> jaxelososexplosionn
+1	InkSwingOSByMarcid.rbxl	effect	effect	pages	176	93	1	108	InkSlash (83u) -> inkswingosbymarcid
+1	Healing_VFX.rbxm	effect	effect	pages	10	10	4	70	Healing (10u) -> healing-vfx
+1	FrierenStarkOS2.rbxm	effect	effect	pages	53	53	0	53	Rig (53u) -> frierenstarkos2
+1	VoidStormClouds.rbxm	effect	effect	pages	212	35	0	35	VoidStorm (35u) -> voidstormclouds
+1	WaterPracticeVFX.rbxm	effect	effect	pages	22	22	0	22	WaterPractice (22u) -> waterpracticevfx
+1	os 2.rbxl	animation	effect?	check	0	0	1	15	(check) -> os-2
+1	os nuimber.rbxm	animation	animation	source line	0	0	1	15	
+1	AcidCrescent.rbxm	effect	effect	source line	3	3	0	3	
+1	Katana Woman.rbxl	animation	effect	source line	2	2	0	2	
+1	2 strange slashes.forgelib	effect	not roblox	source line	0	0	0	0	
+1	domainexpansionpop.rbxm	model	model	source line	0	0	0	0	
+1	grab, jump, throw victim/flip throw victim.rbxanim	animation	not roblox	source line	0	0	0	0	
+1	read shadow slave.rbxm	animation	animation	source line	0	0	0	0	
+1	stuff.rbxm	animation	animation	source line	0	0	0	0	
+1	ViewportSenticle.txt	no rows	not roblox	source line	0	0	0	0	
+2	Water Breathing.rbxl	effect	effect	pages	254	218	144	2378	ConstantFlux (108u) -> water-breathing; WaterfallBasin (44u) -> water-breathing-waterfallbasin
+2	StarStruckVFXOSByMarcid.rbxl	effect	effect	pages	688	678	0	678	StarStruck (658u) -> starstruckvfxosbymarcid
+2	lightthingos.rbxl	effect	effect	pages	17	17	18	287	NoteImpact (9u) -> lightthingos; NoteStar (8u) -> lightthingos-notestar
+2	Card Skill.rbxl	effect	effect	pages	156	142	6	232	CardFX (142u) -> card-skill
+2	gravitything.rbxl	effect	effect	pages	60	56	7	161	V (56u) -> gravitything
+2	ProjectilePractice.rbxm	effect	effect	pages	103	96	0	96	Attacker (96u) -> projectilepractice
+2	WindAndSmokeOS.rbxm	effect	effect	pages	74	62	0	62	Wind (62u) -> windandsmokeos
+2	YutaPureLoveBeam.rbxm	effect	effect	pages	43	43	0	43	YutaPureLoveBeam (43u) -> yutapurelovebeam
+2	jin woo.rbxl	animation	effect?	check	0	0	2	30	(check) -> jin-woo
+2	the oi oi oi gravity.rbxm	effect	effect	pages	6	6	1	21	VFX_HostPart (6u) -> the-oi-oi-oi-gravity
+2	bow thngiemajig.rbxm	effect	effect	pages	19	15	0	15	bow thingiemajig (15u) -> bow-thngiemajig
+2	LightningPart_Icle.rbxm	effect	effect	source line	1	1	0	1	
+2	AnimationOS.rbxl	animation	ui	source line	0	0	0	0	
+2	Double Slash Open Source.rbxm	animation	animation	source line	0	0	0	0	
+2	grab, jump, throw victim/flip throw.rbxanim	animation	not roblox	source line	0	0	0	0	
+2	os3.rbxm	animation	animation	source line	0	0	0	0	
+2	runningwalking.rbxm	animation	animation	source line	0	0	0	0	
+2	stuff2.rbxm	animation	animation	source line	0	0	0	0	
+2	WaterAOE_Animation (1).rbxm	animation	animation	source line	0	0	0	0	
+3	Elemental Guns OPENSOURCE ZRBLX.rbxl	effect	effect	pages	171	164	123	2009	Shared (164u) -> elemental-guns-opensource-zrblx
+3	fiya beam.rbxl	effect	effect	pages	13	13	56	853	Beam (13u) -> fiya-beam
+3	LotusSlashVFXOSBy@Marcid.rbxl	effect	effect	pages	567	292	4	352	spin  (184u) -> lotusslashvfxosby-marcid; SWORDRIG (81u) -> lotusslashvfxosby-marcid-swordrig
+3	ArtemisArrowRainVFXOSByMarcid.rbxl	effect	effect	pages	302	263	0	263	Windup (89u) -> artemisarrowrainvfxosbymarcid; Shoot (83u) -> artemisarrowrainvfxosbymarcid-shoot
+3	HanamiLotusSwarmOSByMarcid.rbxl	effect	effect	pages	1260	210	0	210	LotusSwarm (210u) -> hanamilotusswarmosbymarcid
+3	JaxelosCosmoOS.rbxl	effect	effect	pages	91	87	2	117	Emit (87u) -> jaxeloscosmoos
+3	TOJI OS.rbxm	effect	effect	pages	83	77	1	92	Rig (77u) -> toji-os
+3	SukunaCleaveVFX.rbxm	effect	effect	pages	42	42	0	42	Rig (42u) -> sukunacleavevfx
+3	Colouring Practice.rbxm	effect	effect	pages	27	27	0	27	zcolouring practice (27u) -> colouring-practice
+3	lightning drop vfx.rbxm	effect	effect	pages	27	26	0	26	Lightning Drop (26u) -> lightning-drop-vfx
+3	360 Slash OS Certi.rbxm	animation	animation	source line	0	0	0	0	
+3	bleh.rbxm	animation	animation	source line	0	0	0	0	
+3	dragonkatana.rbxm	model	model	source line	0	0	0	0	
+3	grabskillsf.rbxm	animation	animation	source line	0	0	0	0	
+3	M1 open source.rbxm	animation	animation	source line	0	0	0	0	
+3	osichigo.rbxl	animation	animation	source line	0	0	0	0	
+3	Sain animaterd.blend	no rows	not roblox	source line	0	0	0	0	
+3	swing slash.blend	no rows	not roblox	source line	0	0	0	0	
+3	zmanMove.rbxm	animation	animation	source line	0	0	0	0	
+4	Zonito Music OS.rbxl	effect	effect	pages	124	85	122	1915	Shared (85u) -> zonito-music-os
+4	Water Barrage OPENSOURCE.rbxl	effect	effect	pages	28	28	56	868	Water (28u) -> water-barrage-opensource
+4	redcube.rbxl	effect	effect	pages	240	121	24	481	Chewy_Good (24u) -> redcube; slash (24u) -> redcube-slash
+4	Missile Sequence.rbxm	effect	effect	pages	58	58	13	253	Missiles (58u) -> missile-sequence
+4	ProjectileSlash.rbxm	effect	effect	pages	209	188	0	188	ProjectileSlash (188u) -> projectileslash
+4	MedievalSlash.rbxl	effect	effect	pages	85	85	1	100	Sword (85u) -> medievalslash
+4	Quakeue.rbxm	effect	effect	pages	90	82	0	82	HitImpactLast (35u) -> quakeue; CircleEnbled (13u) -> quakeue-circleenbled
+4	water wheel os.rbxm	effect	effect	pages	58	51	0	51	Water Wheel (51u) -> water-wheel-os
+4	3dUI_lib.rbxm	code	code	source line	0	0	3	45	
+4	FastWallCombo.rbxm	animation	animation	source line	0	0	2	30	
+4	Ground_POUND.rbxm	animation	animation	source line	0	0	2	30	
+4	orb thingies.rbxm	effect	effect	pages	27	27	0	27	Orbs (27u) -> orb-thingies
+4	HandtoHand.rbxm	animation	effect	pages	16	10	1	25	Eclipse Animator Saves (10u) -> handtohand
+4	collab1.rbxl	animation	animation	source line	0	0	0	0	
+4	maki/R6.blend	no rows	not roblox	source line	0	0	0	0	
+4	OSSS.rbxm	animation	animation	source line	0	0	0	0	
+4	sandvisian_effect_viewport/read.me.txt	no rows	not roblox	source line	0	0	0	0	
+4	Sword Slash OS Key.rbxm	animation	animation	source line	0	0	0	0	
+5	Astral Sword.rbxl	effect	effect	pages	63	63	122	1893	Shared (63u) -> astral-sword
+5	RaidenShowcase.rbxl	effect	effect	pages	276	158	48	878	FinisherVFX (61u) -> raidenshowcase; IntroVFX (25u) -> raidenshowcase-introvfx
+5	LightningOS.rbxl	effect	effect	pages	153	146	24	506	AwaLightning (145u) -> lightningos
+5	day1.rbxl	effect	effect	pages	58	58	12	238	LightAxes (58u) -> day1
+5	SolBadguy.rbxl	effect	effect	pages	216	176	1	191	Slam (72u) -> solbadguy; Stab (53u) -> solbadguy-stab
+5	GYUTARO VFX OS.rbxm	effect	effect	pages	131	84	1	99	Live (84u) -> gyutaro-vfx-os
+5	vlmwater.rbxl	effect	effect	pages	81	81	0	81	WaterfallVariants (81u) -> vlmwater
+5	flame spell os.rbxm	effect	effect	pages	58	51	0	51	Flame Spell (51u) -> flame-spell-os
+5	StupidCat.rbxm	animation	effect?	check	0	0	2	30	(check) -> stupidcat
+5	lightning.rbxm	effect	effect	pages	19	19	0	19	Lightning Strike (19u) -> lightning
+5	LobbyCircle.rbxm	effect	effect	pages	16	16	0	16	LobbyCircle (16u) -> lobbycircle
+5	sandvisian_effect_viewport/sandvisian_effect_viewport.rbxm	code	code	source line	0	0	1	15	
+5	cutsceneopensource.rbxl	animation	effect	source line	3	3	0	3	
+5	Finishber.rbxm	animation	animation	source line	0	0	0	0	
+5	gun fight.blend	no rows	not roblox	source line	0	0	0	0	
+5	Meshes_&_Sequences.zip	no rows	not roblox	source line	0	0	0	0	
+5	practice 2.blend	no rows	not roblox	source line	0	0	0	0	
+5	TextOSjax.zip	no rows	not roblox	source line	0	0	0	0	
+6	Mildly wet projectiles.rbxl	effect	effect	pages	41	41	121	1856	Shared (41u) -> mildly-wet-projectiles
+6	VFX Water.rbxl	effect	effect	pages	44	44	56	884	VFX2 (20u) -> vfx-water; BALLVFX (14u) -> vfx-water-ballvfx
+6	slash blue.rbxl	effect	effect	pages	286	135	25	510	slice (35u) -> slash-blue; explosion (31u) -> slash-blue-explosion
+6	AstaAura.rbxm	effect	effect	pages	143	88	11	253	Asta - Pidgey (88u) -> astaaura
+6	isagiDEMONSHOT.rbxl	effect	effect	pages	204	198	0	198	Isagi (171u) -> isagidemonshot
+6	day2.rbxm	effect	effect	pages	58	58	3	103	buffs(Use Keys V&B) (58u) -> day2
+6	SlashboomOSjax.rbxl	effect	effect	pages	53	53	2	83	Slash (53u) -> slashboomosjax
+6	Katana Man.rbxl	animation	effect	pages	2	2	3	47	sevenIIl (2u) -> katana-man
+6	Demon Chest VFX.rbxm	effect	effect	pages	18	17	1	32	Chest (17u) -> demon-chest-vfx
+6	TheWorldStandBarrageOS.rbxm	effect	effect	pages	45	23	0	23	Rig (23u) -> theworldstandbarrageos
+6	ForceandReactorsPresets.rbxm	effect	effect	pages	11	11	0	11	Part (11u) -> forceandreactorspresets
+6	daggeranim.rbxm	animation	effect	source line	3	3	0	3	
+6	game-vfx-principles.md	no rows	not roblox	source line	0	0	0	0	
+6	guts place for os.rbxl	animation	animation	source line	0	0	0	0	
+6	MeshShockwave.rbxm	effect	model	source line	0	0	0	0	
+6	practice.blend	no rows	not roblox	source line	0	0	0	0	
+6	sky jump thing make vfx on this pls.rbxm	animation	animation	source line	0	0	0	0	
+6	Very angry walk.rbxm	animation	animation	source line	0	0	0	0	
+7	naoyaplacecopy.rbxl	animation	effect?	check	0	0	95	1425	(check) -> naoyaplacecopy
+7	silly water (1).rbxl	effect	effect	pages	44	44	57	899	Staff (18u) -> silly-water-1; Projectile (16u) -> silly-water-1-projectile
+7	fancyslash.rbxl	effect	effect	pages	88	70	42	700	KatanaVFX (70u) -> fancyslash
+7	3dos.rbxl	effect	effect	pages	33	33	20	333	CardBoom (19u) -> 3dos; Card (13u) -> 3dos-card
+7	clorinde skill remake.rbxm	effect	effect	pages	203	203	1	218	Clorinde Skill (202u) -> clorinde-skill-remake
+7	SoulGaia.rbxm	effect	effect	pages	136	130	2	160	Weapons (130u) -> soulgaia
+7	day4.rbxm	effect	effect	pages	74	66	2	96	gravthrust(C to use) (66u) -> day4
+7	day3.rbxm	effect	effect	pages	35	35	2	65	 dragonwound(X to use) (35u) -> day3
+7	VFX_MASTERSTUDY.rbxl	effect	effect	pages	24	24	1	39	Emit (24u) -> vfx-masterstudy
+7	WaterTrails.rbxm	effect	effect	pages	2	2	2	32	WaterTrails (2u) -> watertrails
+7	2yroldmiseorb.rbxm	effect	effect	pages	17	17	0	17	Part (17u) -> 2yroldmiseorb
+7	Axel's VFX Pack V8.rbxm	effect	effect	pages	16	16	0	16	Axel's VFX Pack (16u) -> axels-vfx-pack-v8
+7	QP2V40OS.rbxm	effect	effect	source line	1	1	0	1	
+7	Garou Vs Genos Moon Save.rbxm	no rows	model	source line	0	0	0	0	
+7	How 2 optimize vfx n stuff - b y zonito .md	no rows	not roblox	source line	0	0	0	0	
+7	movingroarOS.rbxm	animation	animation	source line	0	0	0	0	
+7	SlashMeshFlipbookByMarcid.rbxm	model	model	source line	0	0	0	0	
+7	VFX Academy： Improvement Workshop.webm	no rows	not roblox	source line	0	0	0	0	
+8	RezeTransform.rbxl	animation	effect?	check	0	0	69	1035	(check) -> rezetransform
+8	bem.rbxl	effect	effect	pages	80	66	57	921	Beam (66u) -> bem
+8	Petal_Pathway.rbxl	effect	effect	pages	25	25	56	865	PathVFX (25u) -> petal-pathway
+8	Purple arcane showcase.rbxm	effect	effect	pages	198	184	13	379	Arcane (184u) -> purple-arcane-showcase
+8	Ayato Showcase.rbxm	effect	effect	pages	87	85	12	265	Ayato Showcase (85u) -> ayato-showcase
+8	SkillwVfx.rbxl	effect	effect	pages	249	113	7	218	MainRoot (86u) -> skillwvfx
+8	AbyssalRay.rbxl	effect	effect	pages	78	37	6	127	AbyssalRay (press T to use) (37u) -> abyssalray
+8	JaxelosStarOSS.rbxm	effect	effect	pages	66	66	0	66	JaxelosOS (66u) -> jaxelosstaross
+8	AquaticOpenSource.rbxm	effect	effect	pages	99	24	2	54	AquaticOpenSource (24u) -> aquaticopensource
+8	glitchy thingy vfx.rbxm	effect	effect	pages	35	35	0	35	glitchy boom boom (35u) -> glitchy-thingy-vfx
+8	Death FX.rbxm	effect	effect	pages	8	8	1	23	  (8u) -> death-fx
+8	MEshFlipOpenSource.rbxm	effect	effect	pages	15	15	0	15	MeshFlipSUCCESS (15u) -> meshflipopensource
+8	gokublacklf.rbxl	animation	animation	source line	0	0	0	0	
+8	ImageLabelParticlePresetForImpactFrames.rbxm	ui	ui	source line	0	0	0	0	
+8	non terrae plus ultra.rbxm	animation	animation	source line	0	0	0	0	
+8	rbxm file bnc rbxm.rbxm	animation	animation	source line	0	0	0	0	
+8	snow.rbxm	animation	animation	source line	0	0	0	0	
+8	VFX Academy： Principles of Color.mkv	no rows	not roblox	source line	0	0	0	0	
