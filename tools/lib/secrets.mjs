@@ -49,12 +49,36 @@ function wordy(v) {
 const YOUTUBE_QUERY = /https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)\/[^\s?#]*\?(?:[^\s#]*&)?$/;
 const playlist = (line, m) => /^list=[A-Za-z0-9_-]+$/.test(m[0]) && YOUTUBE_QUERY.test(line.slice(0, m.index));
 
+// A catalog row's path joins the names of an instance and its parents with /, so the run those names make is no token:
+// each name is judged alone, and a name that is itself a token is still found. Only the row's own path field, which the
+// extractor writes before props and attrs, is split; a path inside them is the value it is.
+const PATH_FIELD = /"path":"((?:[^"\\]|\\.)*)"/;
+function nameRun(line) {
+  const m = line.startsWith('{') ? PATH_FIELD.exec(line) : null;
+  if (!m) return line;
+  try {
+    if (JSON.parse(line).path !== JSON.parse(`"${m[1]}"`)) return line;
+  } catch {
+    return line;
+  }
+  return line.slice(0, m.index) + m[0].replaceAll('/', ' ') + line.slice(m.index + m[0].length);
+}
+
+// A base64 value that opens with a zstd frame, behind at most a version byte, is compressed data, as a VFX plugin's curve
+// attributes are. A key is random and has those four bytes at its start with a chance of 2^-32.
+const ZSTD = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+const compressed = value => Buffer.from(value.slice(0, 12), 'base64').subarray(0, 5).includes(ZSTD);
+
+// Roblox's account cookie, which opens with a fixed warning. Its tail may be hex of one case, which the check for a token
+// takes for something else.
+const ROBLOX_COOKIE = /_\|WARNING:-DO-NOT-SHARE-THIS\.[^|\r\n]{0,200}\|_([A-Za-z0-9._~+/=-]{32,})/g;
+
 const tokenShaped = v => /\d/.test(v) && /[A-Z]/.test(v) && /[a-z]/.test(v) && entropy(v) >= 4.2 && !wordy(v);
 
 // The key- and token-shaped values in a text, one per value per line, each with the allow id privacy.allow takes. A
 // PEM block's lines are base64 by design, so a block its END closes holding only base64 and armor headers is passed,
 // and a private key's block is reported as one value, which runs to the end of the text when no END closes it.
-export function secretsIn(text) {
+export function secretsIn(text, { catalog = false } = {}) {
   const lines = String(text).split(/\r?\n/);
   const found = [];
   for (let i = 0; i < lines.length; i++) {
@@ -77,7 +101,7 @@ export function secretsIn(text) {
         continue;
       }
     }
-    const line = lines[i];
+    const line = catalog ? nameRun(lines[i]) : lines[i];
     const spans = [];
     for (const m of line.matchAll(ASSIGN)) {
       const value = m[1];
@@ -88,12 +112,19 @@ export function secretsIn(text) {
       spans.push([start, start + value.length]);
       found.push({ line: i + 1, kind: 'assignment', name, value, masked: masked(value), allow: shortHash(value) });
     }
+    for (const m of line.matchAll(ROBLOX_COOKIE)) {
+      const value = m[1];
+      const start = m.index + m[0].length - value.length;
+      spans.push([start, start + value.length]);
+      found.push({ line: i + 1, kind: 'token', value, masked: masked(value), allow: shortHash(value) });
+    }
+    spans.sort((a, b) => a[0] - b[0]);
     // Both lists rise along the line, so one pointer walks the spans.
     let k = 0;
     for (const m of line.matchAll(RUN)) {
       const value = m[0];
       while (k < spans.length && spans[k][1] <= m.index) k++;
-      if (line.slice(0, m.index).endsWith('base64,') || /^sha(?:256|384|512)-/.test(value) || !tokenShaped(value) || playlist(line, m)) continue;
+      if (line.slice(0, m.index).endsWith('base64,') || /^sha(?:256|384|512)-/.test(value) || !tokenShaped(value) || playlist(line, m) || (catalog && compressed(value))) continue;
       if (k < spans.length && spans[k][0] < m.index + value.length) continue;
       found.push({ line: i + 1, kind: 'token', value, masked: masked(value), allow: shortHash(value) });
     }
@@ -107,9 +138,9 @@ export function secretsIn(text) {
 function head(text) {
   const lines = String(text).split(/\r?\n/, 64);
   const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
-  if (end === -1) return { lines: 0, source: '' };
-  const { source } = parse(lines.slice(0, end + 1).join('\n')).data;
-  return { lines: end + 1, source: typeof source === 'string' ? source : '' };
+  if (end === -1) return { lines: 0, source: '', catalog: false };
+  const { source, kind } = parse(lines.slice(0, end + 1).join('\n')).data;
+  return { lines: end + 1, source: typeof source === 'string' ? source : '', catalog: kind === 'catalog' };
 }
 
 // What a scan finds that privacy.allow in vault.local.json doesn't let through, past derived text's frontmatter.
@@ -119,7 +150,7 @@ function unallowed(found, text, derived) {
   const { lines, source } = derived ? head(text) : { lines: 0, source: '' };
   return found.filter(s => s.line > lines && !allowed.has(s.allow) && !source.includes(s.value));
 }
-export const unallowedSecrets = (text, { derived = false } = {}) => unallowed(secretsIn(text), text, derived);
+export const unallowedSecrets = (text, { derived = false } = {}) => unallowed(secretsIn(text, { catalog: derived && head(text).catalog }), text, derived);
 
 // Text written to steer an agent that reads it: an order to drop its instructions, a chat role's turn marker or tag, or
 // a line addressed to an AI. Only the forms aimed at the reader: docs on prompting, such as a system prompt for an NPC,

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -161,6 +162,49 @@ test('rows that read as instructions to an agent, or hold a key, are refused bef
   assert.equal(own.code, 0, own.stdout);
   const scan = v.run('scan.mjs', [named]);
   assert.equal(scan.code, 0, scan.stdout);
+});
+
+// Values for the key scan's tests, drawn from a hash so no file holds a real one.
+const drawn = (seed, n) => {
+  let out = Buffer.alloc(0);
+  for (let i = 0; out.length < n; i++) out = Buffer.concat([out, crypto.createHash('sha256').update(`${seed}${i}`).digest()]);
+  return out.subarray(0, n);
+};
+const WARNING = '_|WARNING:-DO-NOT-SHARE-THIS.--Sharing-this-will-allow-someone-to-log-in-as-you-and-to-steal-your-ROBUX-and-items.|_';
+
+test('rows with names and compressed curves that are only token-shaped pass the key scan, and rows with a real secret in them are still refused', t => {
+  const v = vault(t);
+  // A frame of zstd, which a VFX plugin saves its curves in, behind a one-byte version.
+  const curve = `v1:${Buffer.concat([Buffer.from([1, 0x28, 0xb5, 0x2f, 0xfd, 0x20]), drawn('curve', 120)]).toString('base64')}`;
+  const md5 = drawn('md5', 16).toString('hex');
+  const uuid = [8, 4, 4, 4, 12].map((n, i) => drawn(`uuid${i}`, 8).toString('hex').slice(0, n)).join('-');
+  put(v, 'raw/refs/names.rows', [
+    texture('a', { path: 'Rig/Blade/Grip/Fx/Images/T_fx_mst0412_03_Kb_007' }),
+    texture('b', { path: `Effect/Katana/Trail/1/Images/${md5} (1)` }),
+    texture('c', { path: `Leg/FootAttachment/Images/${uuid}` }),
+    texture('d', { attrs: { ForgePropMods_Size: curve, ForgePropMods_Rate: curve } }),
+  ]);
+  const ok = extract(v, 'raw/refs/names.rows');
+  assert.equal(ok.code, 0, ok.stdout);
+  assert.equal(catalogRows(v).length, 4);
+  assert.equal(v.run('scan.mjs', ['raw/refs/names.rows']).code, 0);
+  const secrets = {
+    discord: { attrs: { Url: `https://discord.com/api/webhooks/1234567890123456789/${drawn('hook', 68).toString('base64url').slice(0, 68)}` } },
+    slack: { attrs: { Url: `https://hooks.slack.com/services/T0A1B2C3D/B4E5F6G7H/${drawn('slack', 40).toString('hex').slice(0, 24)}` } },
+    luau: { props: { Text: `local apiKey = "${drawn('luau', 60).toString('base64').replace(/\W/g, '').slice(0, 32)}"` } },
+    cloud: { attrs: { Cloud: drawn('cloud', 66).toString('base64') } },
+    cookie: { attrs: { Cookie: `.ROBLOSECURITY=${WARNING}${drawn('cookie', 300).toString('hex').toUpperCase()}` } },
+    named: { path: `Workspace/Keys/${drawn('named', 48).toString('base64url').slice(0, 48)}` },
+    plain: { attrs: { ForgePropMods_Size: `v1:${drawn('plain', 120).toString('base64')}` } },
+  };
+  for (const [what, fields] of Object.entries(secrets)) {
+    const rel = `raw/refs/${what}.rows`;
+    put(v, rel, [texture('k', fields)]);
+    const r = extract(v, rel);
+    assert.equal(r.code, 1, `${what}: ${r.stdout}`);
+    assert.match(r.stdout, /^failed raw\/refs\/\w+\.rows: its text holds \d+ key- or token-shaped values?/, what);
+  }
+  assert.equal(catalogRows(v).length, 4, 'a refused file puts nothing in the catalog');
 });
 
 // roblox.luau's lines for a place: an effect pack with a rig, a UI screen, a credit label naming its maker.
