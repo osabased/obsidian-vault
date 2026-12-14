@@ -105,7 +105,30 @@ const otherSections = otherChunks.map(c => {
 
 const kept = sections.filter(s => !s.startsWith('## Effect pages from vfx-open-source-refs'));
 const at = kept.findIndex(s => s.startsWith('## Packs and non-effect files'));
-const out = [...kept.slice(0, at), ...effectSections, ...otherSections, ...kept.slice(at)].map(s => s.trimEnd()).join('\n\n') + '\n';
+const join = secs => secs.map(s => s.trimEnd()).join('\n\n') + '\n';
+// Past lint's maxPageChars the source page can't be read whole, so the other files' lines then go on pages of their own,
+// vfx-open-source-refs-files.md, -2.md…, which the source page links. They aren't kind source: lint warns on two source
+// pages on one source.
+const PAGE = 36000, FILES = 'vfx-open-source-refs-files';
+for (const n of fs.readdirSync(target).filter(n => n.startsWith(FILES))) fs.rmSync(path.join(target, n));
+let middle = [...effectSections, ...otherSections];
+if (join([...kept, ...middle]).length > PAGE) {
+  const parts = [[]];
+  for (const s of otherSections) {
+    if (parts.at(-1).length && join(parts.at(-1)).length + s.length > PAGE - 1000) parts.push([]);
+    parts.at(-1).push(s);
+  }
+  const names = parts.map((_, i) => (i ? `${FILES}-${i + 1}` : FILES));
+  const spanOf = secs => `${/, (\S+)–/.exec(secs[0])[1]}–${/–(\S+)\n/.exec(secs.at(-1))[1]}`;
+  parts.forEach((secs, i) => {
+    const sp = spanOf(secs);
+    const fm = `---\ntype: page\ndomain: roblox-dev\nkind: entity\ntopic: vfx-effects\nsummary: 'Files ${sp} of the user''s vfx-open-source-refs folder that have no effect page of their own: what each holds.'\nauthor: agent\ncreated: ${date}\nupdated: ${date}\n---\n`;
+    const intro = `# Other files in vfx-open-source-refs, ${sp}\n\nFiles ${sp} of [[${sourceName.slice(0, -3)}|the VFX open-source refs]] that have no effect page of their own, with what each holds${parts.length > 1 ? `. Part ${i + 1} of ${parts.length}: ${names.filter((_, j) => j !== i).map(n => `[[${n}]]`).join(', ')} hold the rest` : ''}.\n`;
+    fs.writeFileSync(path.join(target, `${names[i]}.md`), `${fm}\n${intro}\n${join(secs)}`);
+  });
+  middle = [...effectSections, `## Other files in vfx-open-source-refs\nThe files with no effect page of their own, with what each holds, are on ${names.map((n, i) => `[[${n}]] (${spanOf(parts[i])})`).join(', ')}.\n`];
+}
+const out = join([...kept.slice(0, at), ...middle, ...kept.slice(at)]);
 fs.writeFileSync(path.join(target, sourceName), front.replace(/^updated: .*$/m, `updated: ${date}`) + '\n' + out.replace(/^\n+/, ''));
 
 // The topic page lists its sources; the source page is how a session reaches the effect pages, so it goes there too.
