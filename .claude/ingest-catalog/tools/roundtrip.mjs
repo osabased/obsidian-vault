@@ -175,6 +175,7 @@ function valueOk(shown, v) {
   if (shown === undefined) return false;
   if (String(shown).startsWith('"')) try { shown = JSON.parse(shown); } catch { return false; }
   if (v?.f32) return listOk(shown, v.f32);
+  if (v?.hex !== undefined) return shown === `0x${v.hex}`;
   if (Array.isArray(v) && Array.isArray(v[0])) return (typeof v[0][1] === 'string' ? colorsOk(v, shown) : seqOk(v, shown)).ok;
   if (Array.isArray(v)) return listOk(shown, v);
   if (typeof v === 'number') return close(+shown, v);

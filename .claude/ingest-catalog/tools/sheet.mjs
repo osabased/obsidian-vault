@@ -146,6 +146,7 @@ function fmt(v) {
     return /[,;|]|^\s|\s$|^$|^"/.test(v) ? quote(v) : v;
   }
   if (v?.f32) return v.f32.map(r).join('/');
+  if (v?.hex !== undefined) return `0x${v.hex}`;
   if (Array.isArray(v)) return Array.isArray(v[0]) ? (typeof v[0][1] === 'string' ? colorText(v) : seqText(v)) : v.map(fmt).join('/');
   return quote(JSON.stringify(v));
 }

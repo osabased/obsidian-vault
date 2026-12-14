@@ -108,12 +108,33 @@ end
 local function hex(c)
 	return string.format("#%02x%02x%02x", byte(c.R), byte(c.G), byte(c.B))
 end
+-- A string holding control bytes or not UTF-8 is binary, such as a plugin's curve in an attribute. It is kept whole, as
+-- hex, and as little-endian float32s when its length divides into them, which is how those curves are stored.
+local BINARY = "[%z\1-\8\14-\31]"
+local function binary(s)
+	local hx = {}
+	for i = 1, #s do
+		hx[i] = string.format("%02x", string.byte(s, i))
+	end
+	local out = { binary_len = #s, hex = table.concat(hx) }
+	if #s % 4 == 0 then
+		local b, floats = buffer.fromstring(s), {}
+		for i = 0, #s - 4, 4 do
+			table.insert(floats, num(buffer.readf32(b, i)))
+		end
+		out.f32 = floats
+	end
+	return out
+end
 local function ser(v)
 	local t = typeof(v)
 	if t == "number" then
 		return num(v)
 	elseif t == "string" then
-		return san(v)
+		if string.find(v, BINARY) or not utf8.len(v) then
+			return binary(v)
+		end
+		return v
 	elseif t == "boolean" then
 		return v
 	elseif t == "Vector3" then

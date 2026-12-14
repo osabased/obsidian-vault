@@ -318,6 +318,30 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
   assert.match(search.stdout, /^1\. Spark\d · /m);
 });
 
+// A plugin's curve is a string attribute of raw float32 bytes. Lune won't write one that isn't UTF-8, so the model is
+// XML with the attribute blob built here: a count, then each name, type 2 (string) and value, lengths as u32s.
+test('the Roblox extractor keeps a binary attribute whole and as its float32s', { skip: lune.status !== 0 && 'Lune is not on PATH' }, t => {
+  const str = b => Buffer.concat([Buffer.from(Uint32Array.of(b.length).buffer), b]);
+  const curve = Buffer.alloc(12);
+  [0, 1, 0.5].forEach((x, i) => curve.writeFloatLE(x, i * 4));
+  const attrs = { Size_Curve: curve, NoControl: Buffer.from('c1414141', 'hex'), Control: Buffer.from('00005007', 'hex'), Label: Buffer.from('naïve') };
+  const blob = Buffer.concat([Buffer.from(Uint32Array.of(4).buffer), ...Object.entries(attrs).flatMap(([k, v]) => [str(Buffer.from(k)), Buffer.of(2), str(v)])]);
+  const v = makeVault(t, { config: { extractors: ['roblox'] } });
+  const rel = 'raw/refs/CurveBy@tester.rbxm';
+  v.write(rel, `<roblox version="4"><Item class="ParticleEmitter" referent="RBX0"><Properties><string name="Name">Spark</string><BinaryString name="AttributesSerialize">${blob.toString('base64')}</BinaryString></Properties></Item></roblox>`);
+  const r = v.run('extract.mjs', [rel]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(catalogRows(v)[0].attrs, {
+    Size_Curve: { binary_len: 12, hex: '000000000000803f0000003f', f32: [0, 1, 0.5] },
+    NoControl: { binary_len: 4, hex: 'c1414141', f32: [12.0786] },
+    Control: { binary_len: 4, hex: '00005007', f32: [1.56482e-34] },
+    Label: 'naïve',
+  });
+  const search = v.run('search.mjs', ['--json'], { input: { catalog: true, words: 'spark' } });
+  assert.equal(search.code, 0, search.stderr);
+  assert.match(search.stdout, /"Size_Curve":"\(binary, 12 bytes\) float32s 0\/1\/0\.5"/);
+});
+
 test("a place's effect is placed from its own template in storage, or from its showcase in Workspace, not from the place's first part", { skip: lune.status !== 0 && 'Lune is not on PATH' }, t => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-rbxl-'));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
