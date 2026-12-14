@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { config, vaultPath, writeText, today, plural, toPosix, shortHash, removeDir } from './lib/vault.mjs';
 import { isUrl, normUrl, cmp, readDerived, parsedFile } from './lib/rules.mjs';
 import { yamlQuote } from './lib/frontmatter.mjs';
@@ -423,7 +422,7 @@ async function inPool(items, n, f) {
 }
 
 // Checks the sources due, or with all every source, and returns the lines refresh prints, the tally last.
-export async function refresh(all) {
+async function refresh(all) {
   ({ timeoutSeconds, maxBytes } = config().refresh);
   timeout = timeoutSeconds * 1000;
   const chains = sourceChains();
@@ -506,11 +505,7 @@ export async function refresh(all) {
 }
 
 const args = process.argv.slice(2);
-// improve.mjs nightly imports refresh; the test fixture's workers run this file with process.argv set, where
-// import.meta.main is false.
-if (!process.argv[1] || pathToFileURL(process.argv[1]).href !== import.meta.url) {
-  // imported, not run
-} else if (args.length > 1 || (args.length && args[0] !== '--all')) {
+if (args.length > 1 || (args.length && args[0] !== '--all')) {
   console.error(USAGE);
   process.exitCode = 2;
 } else {
