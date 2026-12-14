@@ -1,5 +1,5 @@
 // A compact effect sheet for one container of a Roblox file: each instance's settings read with Lune (read-only), joined to
-// its catalog row id. Usage: node sheet.mjs <file under raw/refs/vfx-open-source-refs> <path prefix> [--json | --page]
+// its catalog row id. Usage: node sheet.mjs <vault> <file under raw/refs/vfx-open-source-refs> <path prefix> [--json | --page]
 // Prints one line per instance: positions for parts and attachments, timing and look for emitters, beams and trails,
 // lights and sounds, and each script's size (read its text with: lune run dump.luau <file> src <prefix>).
 import { execFileSync } from 'node:child_process';
@@ -8,10 +8,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VAULT = process.env.VAULT || 'C:/Users/Lowle/vaults/vault';
 const BUNDLE = 'raw/refs/vfx-open-source-refs';
-const [name, prefix = '', flag] = process.argv.slice(2);
-if (!name) { console.error('usage: node sheet.mjs <file> <path prefix> [--json]'); process.exit(2); }
+const [VAULT, name, prefix = '', flag] = process.argv.slice(2);
+if (!name) { console.error('usage: node sheet.mjs <vault> <file> <path prefix> [--json | --page]'); process.exit(2); }
 const file = `${VAULT}/${BUNDLE}/${name}`;
 const out = execFileSync('lune', ['run', path.join(here, 'dump.luau'), file, 'dump', prefix], { encoding: 'utf8', maxBuffer: 1 << 29 });
 const inst = out.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));

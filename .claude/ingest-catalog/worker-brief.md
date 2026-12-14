@@ -47,7 +47,7 @@ The person launching you fills these in:
 ```
 lune run KIT/tools/dump.luau "<VAULT>/raw/refs/vfx-open-source-refs/<file>" tree 3   # the instance tree, classes per container
 lune run KIT/tools/dump.luau "<...file>" src "<path prefix>"                        # every script's Source under the prefix ("" for all)
-node KIT/tools/sheet.mjs "<file>" "<path prefix>" --page > SCRATCH/<slug>.page       # one line per layer, part, decal, light and sound, with row ids
+node KIT/tools/sheet.mjs <VAULT> "<file>" "<path prefix>" --page > SCRATCH/<slug>.page   # one line per layer, part, decal, light and sound, with row ids
 node KIT/tools/layers.mjs SCRATCH/<slug>.page "<Effect name>" <slug-initials>l "<file>" DATE > SCRATCH/<slug>.layers.md
 python KIT/tools/insert-layers.py STAGING/<slug>.md SCRATCH/<slug>.layers.md "## How <Effect name> fires"
 python KIT/tools/split-layers.py STAGING/<slug>.md "<Effect name>" "<file>" DATE     # moves the layer sections to STAGING/<slug>-layers.md
@@ -73,7 +73,7 @@ Finish a file's pages and checks before you open the next file.
 - Every value on your page comes from this output, from the script Source, or from `dump`. You paste values; you never retype them from memory.
 - Done when the `.page` file has lines for the pick's layers.
 
-**3. Write the plan page `STAGING/<slug>.md`.** Copy the shape of `KIT/pilot/venti-burst.md`.
+**3. Write the plan page `STAGING/<slug>.md`.** Copy the shape of `KIT/pilot/venti-burst.md`, without its `tldr` block, which the vault's build adds.
 - **Frontmatter.** Use `type: page`, `domain: roblox-dev`, `kind: concept`, `topic: vfx-effects`, `author: agent` and `created`/`updated` DATE.
   - `summary` is one line: the effect, the file, and what you see.
   - `keywords` is the effect's own name, the file's base name, and one short kind phrase (`fire slash`, `wind ultimate burst`).
@@ -145,5 +145,5 @@ Keep it under 500 words:
 - **Merge, once all of a batch's workers report:**
   1. Copy the batch's staged pages into a scratch vault copy (raw/ hard-linked).
   2. Add their source lines to `source-vfx-open-source-refs.md`.
-  3. Run `claims.mjs`, `build.mjs`, `lint.mjs` and `findable.mjs` (two or three prompts per page, in the user's words) there, and fix what fails.
+  3. Run `claims.mjs`, `build.mjs`, `lint.mjs` and `findable.mjs` (two or three prompts per plan page, in the user's words; a layers page is reached through its plan page's link, so it gets none) there, and fix what fails.
   4. Copy the pages into the real vault only with the user's go-ahead.
