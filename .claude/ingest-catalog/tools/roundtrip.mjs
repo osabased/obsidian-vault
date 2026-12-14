@@ -3,8 +3,12 @@
 // Usage: node roundtrip.mjs <vault> [--min <share>] [--page <base slug>] [--thin] [--lost <n>]
 //   (a) the values the sheet alone gives back; (b) the sheet plus the catalog rows it cites, which roblox-vfx reads too.
 //   --min fails (exit 1) when (b) is under the share; --thin drops every Size field first, to see the score fall.
+//   --recipes takes each sheet's prefixes from regen.mjs's recipes file instead of voting one from its cited rows;
+//   --dir scores the sheets in another folder (regen.mjs --out) against the same files.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +18,8 @@ const VAULT = args[0];
 const opt = k => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
 if (!VAULT) { console.error('usage: node roundtrip.mjs <vault> [--min <share>] [--page <base slug>] [--thin] [--lost <n>]'); process.exit(2); }
 const BUNDLE = 'raw/refs/vfx-open-source-refs';
-const DIR = `${VAULT}/wiki/roblox-dev/vfx-effects`;
+const DIR = opt('--dir') ?? `${VAULT}/wiki/roblox-dev/vfx-effects`;
+const recipes = opt('--recipes') ? JSON.parse(fs.readFileSync(opt('--recipes'), 'utf8')) : {};
 
 const PARTS = new Set(['Part', 'MeshPart', 'WedgePart', 'CornerWedgePart', 'UnionOperation', 'TrussPart']);
 const VISUAL = new Set([...PARTS, 'ParticleEmitter', 'Beam', 'Trail', 'Attachment', 'PointLight', 'SpotLight', 'SurfaceLight', 'Sound', 'Decal', 'Texture',
@@ -163,7 +168,9 @@ function attrOk(shown, v) {
 // ---- pages
 function readSheets() {
   const bases = new Map();
-  for (const f of fs.readdirSync(DIR).filter(f => /-layers(-\d+)?\.md$/.test(f)).sort()) {
+    // In page order: name-layers.md, then name-layers-2.md, since "as #n" rows point back across pages.
+  const pageNo = f => +(f.match(/-layers-(\d+)\.md$/)?.[1] ?? 1);
+  for (const f of fs.readdirSync(DIR).filter(f => /-layers(-\d+)?\.md$/.test(f)).sort((p, q) => p.replace(/-layers(-\d+)?\.md$/, '').localeCompare(q.replace(/-layers(-\d+)?\.md$/, '')) || pageNo(p) - pageNo(q))) {
     const base = f.replace(/-layers(-\d+)?\.md$/, '');
     if (opt('--page') && base !== opt('--page')) continue;
     const text = fs.readFileSync(`${DIR}/${f}`, 'utf8');
@@ -192,7 +199,8 @@ function readSheets() {
       if (as && first.has(k)) {
         r.fields = new Map(first.get(k).fields);
         if (as[1] !== 'the texture') for (const [key, v] of split(as[1])) (v === 'default' ? r.fields.delete(key) : r.fields.set(key, v));
-      } else r.fields = new Map(split(r.settings));
+      } else r.fields = new Map(split(r.settings).filter(([, v]) => v !== 'default'));
+      if (as && !first.has(k)) r.orphan = true;
       if (!first.has(k)) first.set(k, r);
       r.attrs = new Map(split(r.attrText));
       if (args.includes('--thin')) r.fields.delete('Size');
@@ -205,7 +213,16 @@ function readSheets() {
 const dumps = new Map();
 function instancesOf(file) {
   if (!dumps.has(file)) {
-    const out = execFileSync('node', [path.join(here, 'sheet.mjs'), VAULT, file, '', '--json'], { encoding: 'utf8', maxBuffer: 1 << 30 });
+    // Cached in the temp folder, keyed by the file, the catalog and the two readers, since a full read takes Lune ~2 minutes.
+    const stamp = [`${VAULT}/${BUNDLE}/${file}`, `${VAULT}/catalog/ref.jsonl`, path.join(here, 'sheet.mjs'), path.join(here, 'dump.luau')].map(p => { const s = fs.statSync(p); return `${s.size}-${s.mtimeMs}`; }).join('_');
+    const cache = path.join(os.tmpdir(), 'roundtrip-cache', `${file.replace(/[^\w.-]/g, '_')}.${createHash('sha1').update(stamp).digest('hex').slice(0, 12)}.jsonl`);
+    let out;
+    if (fs.existsSync(cache)) out = fs.readFileSync(cache, 'utf8');
+    else {
+      out = execFileSync('node', [path.join(here, 'sheet.mjs'), VAULT, file, '', '--json'], { encoding: 'utf8', maxBuffer: 1 << 30 });
+      fs.mkdirSync(path.dirname(cache), { recursive: true });
+      fs.writeFileSync(cache, out);
+    }
     dumps.set(file, out.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l)));
   }
   return dumps.get(file);
@@ -251,28 +268,46 @@ const count = (key, a, b, why, page, eg) => {
   tally.set(key, t);
 };
 const perBase = [];
+const otherAttrs = new Map();
 const skipped = { scripts: 0, scriptBytes: 0, other: new Map() };
 for (const [base, b] of bases) {
   const inst = instancesOf(b.file);
-  const prefix = prefixOf(b, inst);
+  const recipe = recipes[base];
+  const prefix = recipe?.prefixes[0] ?? prefixOf(b, inst);
+  const pres = recipe?.prefixes ?? [prefix];
   if (prefix === undefined) { perBase.push({ base, note: 'no cited row found in the file' }); continue; }
-  const universe = inst.filter(x => prefix === '' || x.path === prefix || x.path.startsWith(`${prefix}/`));
+  if (opt('--mutate')) {
+    const [mp, mk] = opt('--mutate').split('|');
+    const x = inst.find(i => i.path === mp && i.props && mk in i.props);
+    if (x) { x.props = { ...x.props, [mk]: typeof x.props[mk] === 'number' ? x.props[mk] + 12345 : 'mutated' }; console.log(`mutated ${mp} ${mk}`); }
+  }
   const wheres = new Set(b.rows.map(r => r.where));
+  const under = (x, p) => p === '' || x.path === p || x.path.startsWith(`${p}/`);
+  // Under several prefixes, an instance sits where the sheet puts it under one of them, else under the deepest.
+  const placeIn = x => { const ps = pres.filter(p => under(x, p)); const places = ps.map(p => placeOf(x, p)); return places.find(pl => wheres.has(pl.where)) ?? places.sort((p, q) => q.where.length - p.where.length).at(-1); };
+  const universe = inst.filter(x => pres.some(p => under(x, p)) && (!recipe?.only || recipe.only.includes(placeIn(x).where)));
   let n = 0, ga = 0, gb = 0;
   for (const x of universe) {
     if (SCRIPTS.has(x.class)) { skipped.scripts++; skipped.scriptBytes += x.source_bytes ?? 0; continue; }
     const attrs = Object.entries(x.attrs ?? {}).filter(([k]) => !ATTR_NOISE.test(k));
     // Containers and other classes count for the attributes they carry, which effect players read as settings.
     if (!VISUAL.has(x.class) && !attrs.length) { skipped.other.set(x.class, (skipped.other.get(x.class) ?? 0) + 1); continue; }
-    const { where, own, rel } = placeOf(x, prefix);
+    const { where, own, rel } = placeIn(x);
     const cands = b.rows.filter(r => r.where === where && r.name === own && r.cls === x.class);
     const num = id => +id.slice(1);
     // Rows without ids (parts, attachments) that share a name are told apart by their values, as a reader would.
-    const fit = c => Object.entries(x.props ?? {}).filter(([k, v]) => { const g = (GIVEN[x.class] ?? {})[k]; const res = g && g(c.fields, v, x.props); return typeof res === 'object' ? res.ok : !!res; }).length;
-    const r = cands.find(c => c.ids.includes(x.id) || (c.span && x.id && num(x.id) >= num(c.ids[0]) && num(x.id) <= num(c.ids.at(-1))))
-      ?? cands.map(c => [c, fit(c)]).sort((p, q) => q[1] - p[1])[0]?.[0];
-    const cited = r && x.id && (r.ids.includes(x.id) || (r.span && num(x.id) >= num(r.ids[0]) && num(x.id) <= num(r.ids.at(-1))));
-    const row = cited ? rowById.get(`vfx-open-source-refs/${b.file}#${x.id.slice(1)}`) : undefined;
+    const fit = c => Object.entries(x.props ?? {}).filter(([k, v]) => {
+      if (TEX.has(k)) return digits(c.tex) === digits(v);
+      const g = (GIVEN[x.class] ?? {})[k]; const res = g && g(c.fields, v, x.props); return typeof res === 'object' ? res.ok : !!res;
+    }).length + attrs.filter(([k, v]) => c.attrs.has(k) && attrOk(c.attrs.get(k), v)).length;
+    const covers = c => !!x.id && (c.ids.includes(x.id) || (c.span && num(x.id) >= num(c.ids[0]) && num(x.id) <= num(c.ids.at(-1))));
+    const best = list => list.map(c => [c, fit(c)]).sort((p, q) => q[1] - p[1])[0]?.[0];
+    const r = best(cands.filter(covers)) ?? best(cands);
+    const cited = r && covers(r);
+    if (r?.span) { r.matched ??= new Set(); if (x.id) r.matched.add(num(x.id)); }
+    // A copy inside an id span can't be told from the others, so a reader takes the span's first row for it.
+    const rowId = cited && (r.ids.includes(x.id) ? x.id : r.ids[0]);
+    const row = rowId ? rowById.get(`vfx-open-source-refs/${b.file}#${rowId.slice(1)}`) : undefined;
     const isContainer = [...wheres].some(w => w === rel || w.startsWith(`${rel}/`)) || rel === '';
     const tick = (key, a, bb, sheet, row, v) => { count(key, a ? 1 : 0, a || bb ? 1 : 0, { sheet, row }, base, { path: x.path, value: JSON.stringify(v)?.slice(0, 160), sheet: r ? `${[...r.fields].map(([p, q]) => `${p} ${q}`).join(', ')}; ${[...r.attrs].map(([p, q]) => `${p} ${q}`).join(', ')}`.slice(0, 300) : '(no row)' }); n++; ga += a ? 1 : 0; gb += a || bb ? 1 : 0; };
     if (VISUAL.has(x.class)) tick(`${x.class}.(exists)`, !!r || isContainer, !!row);
@@ -291,10 +326,13 @@ for (const [base, b] of bases) {
       const shown = r?.attrs.get(k);
       // The sheet leaves out timing attributes at 0, all but EmitCount.
       const a = shown !== undefined ? attrOk(shown, v) : !!r && v === 0 && k !== 'EmitCount' && /^Emit|Duration$|^TimeScale_/.test(k);
-      tick(`${x.class}.attr:${/^Emit|Duration$|^TimeScale_/.test(k) ? k : '(other)'}`, a, !!row && same(row.attrs?.[k], v), r ? 'attr not on sheet' : 'layer not on sheet', undefined, v);
+      const rowWhy = !row ? (cited ? 'cited row missing' : 'no cited row') : !(k in (row.attrs ?? {})) ? 'row lacks key' : 'row value differs';
+      const named = /^Emit|Duration$|^TimeScale_/.test(k);
+      if (!named) { const o = otherAttrs.get(k) ?? { n: 0, classes: new Set(), files: new Set() }; o.n++; o.classes.add(x.class); o.files.add(b.file); otherAttrs.set(k, o); }
+      tick(`${x.class}.attr:${named ? k : '(other)'}`, a, !!row && same(row.attrs?.[k], v), r ? 'attr not on sheet' : 'layer not on sheet', rowWhy, v);
     }
   }
-  perBase.push({ base, prefix, n, a: ga / n, b: gb / n });
+  perBase.push({ base, prefix, pres, n, a: ga / n, b: gb / n });
 }
 
 let N = 0, A = 0, B = 0;
@@ -308,9 +346,19 @@ const under = opt("--under") ?? "b";
 const lost = [...tally].map(([k, t]) => [k, t.n - t[under], t]).filter(([, l]) => l > 0).sort((x, y) => y[1] - x[1]);
 for (const [k, l, t] of lost.slice(0, +(opt('--lost') ?? 30))) console.log(`  ${String(l).padStart(5)}  ${k}  (${Object.entries(t.whys[under]).map(([w, c]) => `${w} ${c}`).join(', ')}; e.g. ${t.eg[under]})`);
 console.log('\nlowest pages under (b):');
-for (const p of perBase.filter(p => p.n).sort((x, y) => x.b - y.b).slice(0, 8)) console.log(`  ${pct(p.b)}  ${p.base}  (a ${pct(p.a)}, ${p.n} values, under "${p.prefix}")`);
+for (const p of perBase.filter(p => p.n).sort((x, y) => x.b - y.b).slice(0, 8)) console.log(`  ${pct(p.b)}  ${p.base}  (a ${pct(p.a)}, ${p.n} values, under "${p.pres.join(" + ")}")`);
 for (const p of perBase.filter(p => p.note)) console.log(`  skipped ${p.base}: ${p.note}`);
+if (args.includes('--attrs')) {
+  console.log('\nattributes outside the timing set (count, classes, files):');
+  for (const [k, o] of [...otherAttrs].sort((p, q) => q[1].n - p[1].n).slice(0, 40)) console.log(`  ${String(o.n).padStart(5)}  ${k}  ${[...o.classes].join('/')}  in ${o.files.size} files`);
+}
+const orphans = [...bases.values()].flatMap(b => b.rows.filter(r => r.orphan));
+console.log(`\n"as #n" rows with no earlier row to read from: ${orphans.length}${orphans.length ? ` (e.g. ${orphans[0].name} ${orphans[0].ids[0] ?? ''})` : ''}`);
+const spans = [...bases.values()].flatMap(b => b.rows.filter(r => r.span));
+const holey = spans.filter(r => r.matched && r.matched.size < +r.ids.at(-1).slice(1) - +r.ids[0].slice(1) + 1);
+console.log(`\nid spans: ${spans.length}, of which ${holey.length} cover ids of other rows (e.g. ${holey.slice(0, 3).map(r => `${r.name} ${r.ids.join('…')} holds ${r.matched.size}`).join('; ')})`);
 for (const e of examples) console.log(`\n${e.page}  ${e.path}\n  value: ${e.value}\n  sheet: ${e.sheet}`);
+if (opt('--prefixes')) fs.writeFileSync(opt('--prefixes'), JSON.stringify(Object.fromEntries(perBase.filter(p => p.prefix !== undefined).map(p => [p.base, { file: bases.get(p.base).file, prefix: p.prefix }])), null, 1));
 const min = opt('--min');
 if (min !== undefined && B / N < +min) { console.log(`\nFAIL: (b) ${pct(B / N)} is under ${pct(+min)}`); process.exit(1); }
 if (min !== undefined) console.log(`\nPASS: (b) ${pct(B / N)} is at least ${pct(+min)}`);
