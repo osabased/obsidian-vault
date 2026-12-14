@@ -46,7 +46,8 @@ if (mode === '--list') {
   process.exit(0);
 }
 
-// Pages: each footnote names the file it read; ids are #n, and ranges #a–#b or #a-#b.
+// Pages: each footnote names the file it read; ids are #n, and ranges #a–#b or #a-#b. The ids in the definitions
+// themselves are read with their section, through the reference to them.
 const pages = fs.readdirSync(pagesDir).filter(n => n.endsWith('.md')).map(n => fs.readFileSync(path.join(pagesDir, n), 'utf8'));
 const cited = new Map(); // file -> Set of row numbers
 const listed = new Set();
@@ -54,14 +55,21 @@ for (const text of pages) {
   const isSource = /^kind:\s*source/m.test(text);
   for (const f of files) {
     if (isSource && text.includes(f)) listed.add(f);
-    if (isSource || !text.includes(`raw/refs/${bundle}/${f}`)) continue;
-    const s = cited.get(f) ?? new Set();
+  }
+  if (isSource) continue;
+  // A section's ids belong to the files its footnotes name; a page that names one file gives it every id on the page.
+  const fileOf = new Map();
+  for (const m of text.matchAll(/^\[\^([^\]]+)\]:(.*)$/gm)) fileOf.set(m[1], files.filter(f => m[2].includes(`raw/refs/${bundle}/${f}`)));
+  const onPage = [...new Set([...fileOf.values()].flat())];
+  for (const sec of text.split(/\n(?=## )/)) {
+    const body = sec.replace(/^\[\^[^\]]+\]:.*$/gm, '');
+    const refs = [...new Set([...body.matchAll(/\[\^([^\]]+)\]/g)].flatMap(m => fileOf.get(m[1]) ?? []))];
+    const owners = refs.length ? refs : onPage.length === 1 ? onPage : [];
     // A row id is #n not followed by a hex digit, so colours such as #343eff don't count.
-    for (const m of text.matchAll(/#(\d+)(?![0-9a-fA-F])(?:\s*[–-]\s*#(\d+)(?![0-9a-fA-F]))?/g)) {
+    for (const m of body.matchAll(/#(\d+)(?![0-9a-fA-F])(?:\s*[–-]\s*#(\d+)(?![0-9a-fA-F]))?/g)) {
       const a = +m[1], b = m[2] ? +m[2] : a;
-      for (let i = a; i <= b; i++) s.add(i);
+      for (const f of owners) { const s = cited.get(f) ?? new Set(); for (let i = a; i <= b; i++) s.add(i); cited.set(f, s); }
     }
-    cited.set(f, s);
   }
 }
 

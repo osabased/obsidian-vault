@@ -1,9 +1,12 @@
 // Merges workers' staged pages into a vault copy and rebuilds the folder's source page there.
 // Usage: node KIT/tools/merge.mjs <vault copy> <date> <staging dir>...
 // Copies each staged page (not source-lines.md) into wiki/roblox-dev/vfx-effects/, refusing one whose slug the copy
-// already has from elsewhere. Then writes source-vfx-open-source-refs.md from KIT/pilot's: its "Effect pages" section
-// becomes a list of every page there that cites a file of the folder, and the workers' source lines are added, skipping a
-// file the page already names. Sections stay under SECTION characters (lint's maxSectionChars is 6,000).
+// already has from elsewhere or that a page not written by an earlier merge holds. Then writes
+// source-vfx-open-source-refs.md from KIT/pilot's: its "Effect pages" section becomes a list of every page there that
+// cites a file of the folder, and the workers' source lines are added, skipping a file the page already names in
+// backticks. Sections stay under SECTION characters (lint's maxSectionChars is 6,000).
+// The pages a run writes are listed in the copy's .state/merged-vfx-open-source-refs.json; the next run removes them
+// first, so a rerun starts from the copy's own pages. Exits 1 after the merge when it refused a page or a source line.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -23,6 +26,18 @@ const elsewhere = new Set();
   }
 })(path.join(vault, 'wiki'));
 
+const manifest = path.join(vault, '.state', 'merged-vfx-open-source-refs.json');
+const before = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, 'utf8')) : [];
+for (const n of before) fs.rmSync(path.join(target, n), { force: true });
+const written = new Set(), problems = [];
+const write = (name, text) => {
+  if (written.has(name)) return void problems.push(`skip ${name}: two staged pages have that name`);
+  if (fs.existsSync(path.join(target, name))) return void problems.push(`skip ${name}: vfx-effects has a page of that name the merge didn't write`);
+  fs.writeFileSync(path.join(target, name), text);
+  written.add(name);
+  return true;
+};
+
 const items = [], defs = new Map();
 let copied = 0;
 for (const dir of dirs) {
@@ -30,17 +45,17 @@ for (const dir of dirs) {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
     if (name === 'source-lines.md') {
       for (const line of text.split(/\r?\n/)) {
-        if (/^- /.test(line)) items.push(line);
+        if (/^- `[^`]+`/.test(line)) items.push(line);
+        else if (/^- /.test(line)) problems.push(`skip a line of ${dir}/source-lines.md: it doesn't start with a file name in backticks: ${line.slice(0, 80)}`);
         const def = /^\[\^([^\]]+)\]:/.exec(line);
         if (def) defs.set(def[1], line);
       }
       continue;
     }
     if (name === sourceName) continue;
-    if (elsewhere.has(name)) { console.error(`skip ${name}: the vault has a page of that slug outside vfx-effects`); continue; }
+    if (elsewhere.has(name)) { problems.push(`skip ${name}: the vault has a page of that slug outside vfx-effects`); continue; }
     for (const [part, partText] of splitLayers(name, text.replace(/\r\n/g, '\n'))) {
-      fs.writeFileSync(path.join(target, part), partText);
-      copied++;
+      if (write(part, partText)) copied++;
     }
   }
 }
@@ -73,7 +88,7 @@ function splitLayers(name, text) {
 const pilot = fs.readFileSync(path.join(KIT, 'pilot', sourceName), 'utf8').replace(/\r\n/g, '\n');
 const [, front, body] = /^(---\n[\s\S]*?\n---\n)([\s\S]*)$/.exec(pilot);
 const sections = body.split(/\n(?=## )/);
-const named = body;
+const named = new Set([...body.matchAll(/`([^`]+)`/g)].map(m => m[1].split('/').pop()));
 
 const frontOf = t => (/^---\n([\s\S]*?)\n---/.exec(t) ?? [, ''])[1];
 const pages = fs.readdirSync(target).filter(n => n.endsWith('.md') && n !== sourceName && !/-layers(-\d+)?\.md$/.test(n))
@@ -82,11 +97,14 @@ const pages = fs.readdirSync(target).filter(n => n.endsWith('.md') && n !== sour
   .map(p => ({ slug: p.slug, summary: (/^summary:\s*['"]?(.*?)['"]?\s*$/m.exec(frontOf(p.text)) ?? [, ''])[1].replace(/''/g, "'") }))
   .sort((a, b) => a.slug.localeCompare(b.slug));
 
-const chunk = (lines, size) => {
+// cost: a line's length with whatever goes under the section for it (its footnote definitions).
+const chunk = (lines, size, cost = l => l.length + 1) => {
   const out = [[]];
+  let used = 0;
   for (const l of lines) {
-    if (out.at(-1).length && out.at(-1).join('\n').length + l.length > size) out.push([]);
+    if (out.at(-1).length && used + cost(l) > size) { out.push([]); used = 0; }
     out.at(-1).push(l);
+    used += cost(l);
   }
   return out.filter(c => c.length);
 };
@@ -95,11 +113,12 @@ const span = c => `${c[0].replace(/^- (\[\[|`)/, '').slice(0, 1).toUpperCase()}�
 const effectChunks = chunk(pages.map(p => `- [[${p.slug}]]: ${p.summary}`), SECTION);
 const effectSections = effectChunks.map((c, i) => `## Effect pages from vfx-open-source-refs, ${span(c)}\n${c.join('\n')}[^sp${i + 1}]\n\n[^sp${i + 1}]: measured ${date} · Lune read, read-only, of the files each page cites in ${FOLDER}\n`);
 
-const baseOf = l => (/^- `([^`]+)`/.exec(l) ?? [, ''])[1].split('/').pop();
-const fresh = items.filter(l => baseOf(l) && !named.includes(baseOf(l))).sort((a, b) => baseOf(a).localeCompare(baseOf(b)));
-const otherChunks = chunk(fresh, SECTION);
+const baseOf = l => /^- `([^`]+)`/.exec(l)[1].split('/').pop();
+const fresh = items.filter(l => !named.has(baseOf(l))).sort((a, b) => baseOf(a).localeCompare(baseOf(b)));
+const defsOf = l => [...new Set([...l.matchAll(/\[\^([^\]]+)\]/g)].map(m => m[1]))].filter(k => defs.has(k));
+const otherChunks = chunk(fresh, SECTION, l => l.length + 1 + defsOf(l).reduce((n, k) => n + defs.get(k).length + 1, 0));
 const otherSections = otherChunks.map(c => {
-  const used = [...new Set(c.flatMap(l => [...l.matchAll(/\[\^([^\]]+)\]/g)].map(m => m[1])))].filter(k => defs.has(k));
+  const used = [...new Set(c.flatMap(defsOf))];
   return `## Other files in vfx-open-source-refs, ${span(c)}\n${c.join('\n')}\n\n${used.map(k => defs.get(k)).join('\n')}\n`;
 });
 
@@ -110,7 +129,6 @@ const join = secs => secs.map(s => s.trimEnd()).join('\n\n') + '\n';
 // vfx-open-source-refs-files.md, -2.md…, which the source page links. They aren't kind source: lint warns on two source
 // pages on one source.
 const PAGE = 36000, FILES = 'vfx-open-source-refs-files';
-for (const n of fs.readdirSync(target).filter(n => n.startsWith(FILES))) fs.rmSync(path.join(target, n));
 let middle = [...effectSections, ...otherSections];
 if (join([...kept, ...middle]).length > PAGE) {
   const parts = [[]];
@@ -124,12 +142,12 @@ if (join([...kept, ...middle]).length > PAGE) {
     const sp = spanOf(secs);
     const fm = `---\ntype: page\ndomain: roblox-dev\nkind: entity\ntopic: vfx-effects\nsummary: 'Files ${sp} of the user''s vfx-open-source-refs folder that have no effect page of their own: what each holds.'\nauthor: agent\ncreated: ${date}\nupdated: ${date}\n---\n`;
     const intro = `# Other files in vfx-open-source-refs, ${sp}\n\nFiles ${sp} of [[${sourceName.slice(0, -3)}|the VFX open-source refs]] that have no effect page of their own, with what each holds${parts.length > 1 ? `. Part ${i + 1} of ${parts.length}: ${names.filter((_, j) => j !== i).map(n => `[[${n}]]`).join(', ')} hold the rest` : ''}.\n`;
-    fs.writeFileSync(path.join(target, `${names[i]}.md`), `${fm}\n${intro}\n${join(secs)}`);
+    write(`${names[i]}.md`, `${fm}\n${intro}\n${join(secs)}`);
   });
   middle = [...effectSections, `## Other files in vfx-open-source-refs\nThe files with no effect page of their own, with what each holds, are on ${names.map((n, i) => `[[${n}]] (${spanOf(parts[i])})`).join(', ')}.\n`];
 }
 const out = join([...kept.slice(0, at), ...middle, ...kept.slice(at)]);
-fs.writeFileSync(path.join(target, sourceName), front.replace(/^updated: .*$/m, `updated: ${date}`) + '\n' + out.replace(/^\n+/, ''));
+write(sourceName, front.replace(/^updated: .*$/m, `updated: ${date}`) + '\n' + out.replace(/^\n+/, ''));
 
 // The topic page lists its sources; the source page is how a session reaches the effect pages, so it goes there too.
 const topicPath = path.join(target, 'vfx-effects.md');
@@ -139,3 +157,7 @@ if (!topic.includes(`[[${sourceName.slice(0, -3)}`)) {
 }
 fs.writeFileSync(topicPath, topic.replace(/^updated: .*$/m, `updated: ${date}`));
 console.log(`copied ${copied} pages; source page lists ${pages.length} effect pages in ${effectSections.length} sections and ${fresh.length} new file lines (${items.length - fresh.length} skipped as already named) in ${otherSections.length} sections`);
+fs.mkdirSync(path.dirname(manifest), { recursive: true });
+fs.writeFileSync(manifest, JSON.stringify([...written].sort(), null, 1) + '\n');
+for (const p of problems) console.error(p);
+if (problems.length) process.exit(1);
