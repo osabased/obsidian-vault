@@ -300,7 +300,7 @@ test('the Roblox extractor reads a model through Lune into the catalog', { skip:
   assert.match(search.stdout, /^1\. Spark\d · /m);
 });
 
-test("a place's effect is placed from the instance under a service it sits in, not from the place's first part", { skip: lune.status !== 0 && 'Lune is not on PATH' }, t => {
+test("a place's effect is placed from its own template in storage, or from its showcase in Workspace, not from the place's first part", { skip: lune.status !== 0 && 'Lune is not on PATH' }, t => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-rbxl-'));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
   const out = path.join(work, 'Slash.rbxl');
@@ -325,7 +325,26 @@ test("a place's effect is placed from the instance under a service it sits in, n
     'local glow = Instance.new("ParticleEmitter")',
     'glow.Name = "Glow"',
     'glow.Parent = hand',
-    'fx.Parent = game:GetService("ReplicatedStorage")',
+    'local lib = Instance.new("Folder")',
+    'lib.Name = "VFX"',
+    'lib.Parent = game:GetService("ReplicatedStorage")',
+    'fx.Parent = lib',
+    'local other = Instance.new("Part")',
+    'other.CFrame = CFrame.new(-300, 0, 0)',
+    'other.Parent = lib',
+    'local show = Instance.new("Folder")',
+    'local a = Instance.new("Part")',
+    'a.CFrame = CFrame.new(40, 0, 0)',
+    'a.Parent = show',
+    'local inner = Instance.new("Folder")',
+    'inner.Parent = show',
+    'local b = Instance.new("Part")',
+    'b.CFrame = CFrame.new(40, 0, 7)',
+    'b.Parent = inner',
+    'local ring = Instance.new("ParticleEmitter")',
+    'ring.Name = "Ring"',
+    'ring.Parent = b',
+    'show.Parent = game:GetService("Workspace")',
     'fs.writeFile(process.args[1], roblox.serializePlace(game))',
   ].join('\n'));
   const made = spawnSync('lune', ['run', path.join(work, 'make.luau'), out], { encoding: 'utf8', windowsHide: true });
@@ -336,6 +355,7 @@ test("a place's effect is placed from the instance under a service it sits in, n
   const r = v.run('extract.mjs', [rel]);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(catalogRows(v).find(x => x.name === 'Glow').derived, { at: [2, 0, 0] });
+  assert.deepEqual(catalogRows(v).find(x => x.name === 'Ring').derived, { at: [0, 0, 7] });
 });
 
 // An .rbxanim as the animation editor saves one: base64 of zlib-deflated JSON, so the file reads as text.

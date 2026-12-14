@@ -313,9 +313,12 @@ local function timelineOf(src)
 end
 
 -- Where an effect emits from: its Attachment's place on the part, or the part's centre, in studs from its container's
--- primary part, or its first part, since world coordinates say nothing on their own. A model file's container is its root;
--- a place's is the instance under a service the effect sits in, so effects of one place aren't measured from each other or
--- from a baseplate. Lune has no Attachment.Position; CFrame carries it.
+-- primary part, or its first part, since world coordinates say nothing on their own. A model file's container is its root.
+-- In a place, what sits in Workspace is laid out in the world, so its container is the instance directly under Workspace
+-- and a showcase's parts keep their layout. Elsewhere (ReplicatedStorage, ServerStorage) parts are templates cloned one by
+-- one, whose stored places say nothing about each other, so the container is the outermost instance on the path below
+-- the service that isn't a Folder: ReplicatedStorage/VFX/<effect> is measured from <effect>. Lune has no
+-- Attachment.Position; CFrame carries it.
 local function firstPart(root)
 	if root:IsA("BasePart") then
 		return root
@@ -332,9 +335,19 @@ local function anchorOf(d, root)
 	if root.ClassName ~= "DataModel" then
 		return firstPart(root)
 	end
-	local top = d
-	while top.Parent and top.Parent.Parent and top.Parent.Parent ~= root do
-		top = top.Parent
+	local chain = { d }
+	while chain[#chain].Parent and chain[#chain].Parent.Parent and chain[#chain].Parent.Parent ~= root do
+		table.insert(chain, chain[#chain].Parent)
+	end
+	local top = chain[#chain]
+	for i = #chain, 1, -1 do
+		if top.Parent.ClassName == "Workspace" then
+			break
+		end
+		if chain[i].ClassName ~= "Folder" then
+			top = chain[i]
+			break
+		end
 	end
 	if anchors[top] == nil then
 		local ok, primary = pcall(function()
