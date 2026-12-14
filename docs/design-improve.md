@@ -31,7 +31,7 @@ These reverse four lines of `docs/decisions.md`: no automatic commits, upkeep no
 Each exam `{q, a}` goes through the vault's own `lookupCall`. It passes when every must-have token of `a` (anything with a digit, `_` or an inner capital), and at least half of its other content words, sit in one 600-character window of the passages.
 - On the 50 re-check probes (20 pages) over a copy of the real vault: null 0/50, oracle (the page's own text) 48/50, lookup 45/50, at 0.8 s and about 20k characters per question. It is deterministic.
 - Headroom on page probes is 4 of 50. Page probes are therefore a **guard** (must not drop). The score comes from exams that test what pages don't yet carry: source exams and miss cases.
-- Guards beside it: passage characters ≤ 1.05 × baseline, since a longer seed raises the score for free; ms per lookup ≤ 1.5 × baseline; no new `errors.log` lines; the test suite passes.
+- Guards beside it: passage characters ≤ 1.05 × baseline, since a longer seed raises the score for free; ms per lookup ≤ 2 × baseline (five replays spread 1.58×); no new `errors.log` lines; the test suite passes.
 - Open, before it gates: exams name their page or source ("In the Tornado model…"), which hands retrieval the answer. New exams are written in task wording, with no source name.
 
 ## Exams
