@@ -9,7 +9,7 @@ import { runInWorker } from './inproc.mjs';
 
 const TOOLS = path.resolve(import.meta.dirname, '..', 'tools');
 // v.run runs a tool in a worker thread of the test process, a fraction of a node process's cost, but spawns it under
-// VAULT_TEST_SPAWN=1 and where a worker would differ from a process: a deadline to kill it at, a preload of the test's
+// VAULT_TEST_SPAWN=1 and where a worker would differ from a process: a deadline to kill it at, a preload or time zone of the test's
 // own, and index-watch.mjs, which takes its role from isMainThread.
 const spawnAll = () => process.env.VAULT_TEST_SPAWN === '1';
 const inWorker = (file, env, timeout) => !spawnAll() && timeout === undefined && !['NODE_OPTIONS', 'TZ'].some(k => Object.hasOwn(env, k)) && !/(^|[\\/])index-watch\.mjs$/.test(file);
