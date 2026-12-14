@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { BUNDLE, SHEET_PAGE, baseOf, rowsOf } from './common.mjs';
+import { BUNDLE, SHEET_PAGE, baseOf, rowsOf, filesCited, numOf } from './common.mjs';
 
 const args = process.argv.slice(2);
 const VAULT = args[0];
@@ -27,10 +27,7 @@ const HEADING = '## Key caveats on age and build';
 
 // The vault's own reading of what the API reference marks deprecated, from the vault given, not this checkout.
 const { outdatedUses, catalogAges } = await import(pathToFileURL(`${VAULT}/tools/lib/catalog.mjs`).href);
-
-// A name may hold a parenthesis ("name (1).rbxl"), so only the extension ends it.
-const FILE = new RegExp(`${BUNDLE}/([^\\]#·\\n|]+?\\.rbx[lm]x?)\\b`, 'g');
-const filesCited = text => [...new Set([...text.matchAll(FILE)].map(m => m[1]))].sort();
+const { tldrBlock, placeTldr } = await import(pathToFileURL(`${VAULT}/tools/lib/tldr.mjs`).href);
 
 // Globals the saved reference tags Deprecated, with what it says to use instead.
 const deprecatedGlobals = GLOBALS.filter(f => fs.existsSync(`${VAULT}/${f}`)).flatMap(f => fs.readFileSync(`${VAULT}/${f}`, 'utf8').split(/^## /m).slice(1)
@@ -70,7 +67,6 @@ async function globalCalls(file) {
   return [...calls].map(([name, x]) => ({ ...deprecatedGlobals.find(g => g.name === name), ...x })).sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
 }
 
-const numOf = r => +r.id.slice(r.id.lastIndexOf('#') + 1);
 function ranges(ns) {
   const s = [...new Set(ns)].sort((a, b) => a - b);
   const out = [];
@@ -170,7 +166,8 @@ function agesPage(files, old) {
     const part = files.slice(i, i + PER_SECTION);
     out.push(`## Key caveats on age and build, ${part[0][0].toUpperCase()}–${part.at(-1)[0].toUpperCase()}`, '', ...lines.slice(i, i + PER_SECTION), '');
   }
-  return out.join('\n');
+  // build.mjs writes the TL;DR into the page; keep it where build puts it, or every build makes the page stale.
+  return placeTldr(out.join('\n'), tldrBlock(old ?? ''));
 }
 
 const pages = fs.readdirSync(DIR).filter(f => f.endsWith('.md')).sort();
