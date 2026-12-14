@@ -7,8 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { readTurn, readJsonLines } from './turn.mjs';
-import { stripTldr } from '../tools/lib/tldr.mjs';
-import { markHash } from '../tools/lib/digest.mjs';
+export { pageText, pageHash } from '../tools/lib/page-hash.mjs';
 
 // --setting-sources leaves the user's ~/.claude/CLAUDE.md loaded (a probe without the excludes quoted its first heading,
 // 2026-12-09), so it is excluded by path, and auto memory is off; both through --settings, which every arm then shares.
@@ -16,9 +15,6 @@ export const isolate = (extra = {}) => ['--setting-sources', 'project,local', '-
   claudeMdExcludes: [path.join(os.homedir(), '.claude', 'CLAUDE.md').replaceAll('\\', '/')], autoMemoryEnabled: false, ...extra,
 })];
 
-// The page as sessions read it, its TL;DR block (which the build rewrites) taken out, and the hash a mark stores of it.
-export const pageText = body => stripTldr(body).body.replace(/^[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
-export const pageHash = body => markHash(pageText(body));
 // The longest page text the bench tests whole: recheck.mjs refuses a longer page for --pages and at-work.mjs refuses it,
 // so no check ever passes a page on a part of it.
 export const PAGE_MAX = 12000;
