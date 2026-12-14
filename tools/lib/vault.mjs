@@ -418,17 +418,45 @@ export function recordWrites(fn) {
 // The notes the search index should look at again, as "<ms>\t<rel>" lines, for when no index watcher is running. A
 // mark is a hint, so a write that fails is ignored.
 export const PENDING_FILE = () => path.join(ROOT, '.state', 'index', 'pending');
+const WIKI_NOTE = /^wiki\/.+\.md$/i;
+const relOf = file => path.relative(ROOT, file).split(path.sep).join('/');
 export function markPending(rel) {
-  if (process.env.VAULT_INDEX === '0' || !/^wiki\/.+\.md$/i.test(rel)) return;
+  if (process.env.VAULT_INDEX === '0' || !WIKI_NOTE.test(rel)) return;
   try {
     fs.mkdirSync(path.dirname(PENDING_FILE()), { recursive: true });
     fs.appendFileSync(PENDING_FILE(), `${Date.now()}\t${rel}\n`);
   } catch {}
 }
 
-export function writeText(file, text) {
+// What a vault tool last left each note at, its mtime and size, or, when it moved or deleted the note, null for both
+// and when, so the note cache tells a note a tool wrote from one a shell command or an editor saved. A file per note,
+// rewritten by each write, so no two writers lose each other's mark.
+const wroteMark = rel => path.join(ROOT, '.state', 'wrote', shortHash(rel.toLowerCase()));
+function markWrote(file) {
+  const rel = relOf(file);
+  if (!WIKI_NOTE.test(rel)) return;
+  try {
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    fs.mkdirSync(path.dirname(wroteMark(rel)), { recursive: true });
+    fs.writeFileSync(wroteMark(rel), JSON.stringify(st ? { m: st.mtimeMs, s: st.size } : { m: null, s: null, at: Date.now() }));
+  } catch {}
+}
+export const toolWrite = rel => readJsonSafe(wroteMark(rel));
+
+// A note's entry the note cache replaced or dropped, kept until a turn's end records the save that changed it; named
+// so they sort by when.
+const REPLACED = () => path.join(ROOT, '.state', 'replaced');
+export function keepReplaced(records) {
+  if (!records.length) return;
+  try { writeState(path.join(REPLACED(), `${records[0].id}.json`), JSON.stringify(records)); } catch (e) { logError('keep replaced', e); }
+}
+export function replacedFiles() {
+  try { return fs.readdirSync(REPLACED()).filter(f => f.endsWith('.json')).sort().map(f => path.join(REPLACED(), f)); } catch { return []; }
+}
+
+export function writeText(file, text, { mark = true } = {}) {
   noteBefore(file);
-  markPending(path.relative(ROOT, file).split(path.sep).join('/'));
+  markPending(relOf(file));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text);
@@ -438,6 +466,7 @@ export function writeText(file, text) {
     fs.rmSync(tmp, { force: true });
     throw e;
   }
+  if (mark) markWrote(file);
 }
 
 // The top of the work tree dir is in, found without running git. A worktree or submodule has a .git file in place of
@@ -457,12 +486,15 @@ export function moveFile(from, to) {
   noteBefore(from);
   noteBefore(to);
   retry(() => fs.renameSync(from, to));
+  markWrote(from);
+  markWrote(to);
 }
 
 // Only for a note undo takes back, one a tool wrote.
 export function removeFile(file) {
   noteBefore(file);
   retry(() => fs.rmSync(file, { force: true }));
+  markWrote(file);
 }
 
 // Bookkeeping files in .state/ that a change row must never hold, such as the search index's: a tool run that records
@@ -490,9 +522,10 @@ export const writeJson = (file, data) => writeText(file, `${JSON.stringify(data,
 // The hooks wait out delivery.settleSeconds after a save because Obsidian saves half-typed notes;
 // a note written whole is dated back so it applies at once.
 export function writeSettled(file, text) {
-  writeText(file, text);
+  writeText(file, text, { mark: false });
   const t = new Date(Date.now() - config().delivery.settleSeconds * 1000);
   fs.utimesSync(file, t, t);
+  markWrote(file);
 }
 
 // For a change that leaves what a note says as it was. The file keeps the day it was saved, so the pages that watch the
@@ -500,15 +533,31 @@ export function writeSettled(file, text) {
 // A move writes the note at its new path, from, and keeps that file's day.
 export function rewriteText(file, text, from = file) {
   const { atime, mtime } = fs.statSync(from);
-  writeText(file, text);
+  writeText(file, text, { mark: false });
   fs.utimesSync(file, atime, new Date(mtime.getTime() + 1000));
+  markWrote(file);
 }
 
-// One append per batch, so a reader never sees half of a run's rows.
+// One append per batch, so a reader never sees half of a run's rows. The batch starts on a line of its own, so a row an
+// earlier write left cut short loses only itself.
 export function appendJsonl(file, rows) {
   if (!rows.length) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, rows.map(r => `${JSON.stringify(r)}\n`).join(''));
+  fs.appendFileSync(file, `${endsOpen(file) ? '\n' : ''}${rows.map(r => `${JSON.stringify(r)}\n`).join('')}`);
+}
+
+// Whether the file's last byte is other than a newline, read alone since rows files grow large; a missing or empty file
+// isn't open.
+function endsOpen(file) {
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch { return false; }
+  try {
+    const { size } = fs.fstatSync(fd);
+    if (!size) return false;
+    const last = Buffer.alloc(1);
+    fs.readSync(fd, last, 0, 1, size - 1);
+    return last[0] !== 0x0a;
+  } finally { fs.closeSync(fd); }
 }
 
 // Never over a file already there, so a sheet copied the same day under the same name gets the next number.
@@ -608,6 +657,9 @@ export const inboxFile = (name, day = today()) => sessionFile('inbox', name, day
 export const picksFile = (name, day = today()) => sessionFile('picks', name, day);
 export const queueFile = (name, day = today()) => sessionFile('queue', name, day);
 export const changesFile = (name, day = today()) => sessionFile('changes', name, day);
+// The rows of edits made from the vault folder, which changes.md doesn't list, kept apart so that no reader on the edit
+// hook's path parses them.
+export const hiddenChangesFile = (name, day = today()) => sessionFile('changes/hidden', name, day);
 
 // since, a YYYY-MM-DD local day, leaves out the files of the days before it unread.
 export function datedFiles(folder, since = '') {
@@ -655,6 +707,7 @@ export const proposalRows = () => datedRows('inbox').filter(r => r.source === 'a
 export const pickRows = () => datedRows('picks');
 export const queueRows = () => datedRows('queue');
 export const changeRows = since => datedRows('changes', since);
+export const hiddenChangeRows = since => datedRows('changes/hidden', since);
 
 export function appendLog(lines) {
   const file = vaultPath('log.md');
@@ -763,13 +816,15 @@ const alive = pid => {
 };
 
 const LOCK_UNOWNED_MS = 10_000;
-
-// A dead owner's lock is stale at once. A live owner keeps it until staleMs, which guards against a recycled pid, as
-// Windows hands out; it has to pass well before a waiter gives up, and well after the longest real hold. A file with no token yet is being written, or was cut short.
-function stale(token, ageMs, staleMs) {
+// A holder never refreshes its lock, so the lock's age can't tell a slow holder from a gone one, and a waiter that took a
+// live holder's lock would write beside it. So a dead owner's lock is stale at once, and a live owner's is kept: the
+// waiter gives up instead. Windows hands a dead owner's pid to new processes, so a lock this old is taken as held by such
+// a recycled pid; it is far past the longest real hold. A file with no token yet is being written, or was cut short.
+const LOCK_RECYCLED_MS = 10 * 60e3;
+function stale(token, ageMs) {
   const pid = Number(/^(\d+)/.exec(token)?.[1]);
   if (!pid) return ageMs > LOCK_UNOWNED_MS;
-  return alive(pid) ? ageMs > staleMs : true;
+  return alive(pid) ? ageMs > LOCK_RECYCLED_MS : true;
 }
 
 const readToken = file => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
@@ -795,7 +850,7 @@ function steal(file, seen, token) {
   fs.rmSync(aside, { force: true });
 }
 
-function tryLock(file, token, staleMs) {
+function tryLock(file, token) {
   try {
     fs.writeFileSync(file, token, { flag: 'wx' });
     return true;
@@ -804,12 +859,10 @@ function tryLock(file, token, staleMs) {
     if (e.code !== 'EEXIST' && !(process.platform === 'win32' && e.code === 'EPERM')) throw e;
   }
   const seen = readToken(file);
-  if (seen !== null && stale(seen, Date.now() - mtime(file), staleMs)) steal(file, seen, token);
+  if (seen !== null && stale(seen, Date.now() - mtime(file))) steal(file, seen, token);
   return false;
 }
 
-// A propose holds the lock for about 6 s at 3,000 notes, and three at once run one after another, so a waiter gives up
-// only after a minute, and a live holder's lock goes stale at half that.
 export const newId = prefix => `${prefix}-${crypto.randomBytes(4).toString('hex')}`;
 
 // For work a later run redoes, such as a build or a sweep: another process holding its lock is not an error.
@@ -817,11 +870,13 @@ export function skipIfLocked(fn) {
   try { return fn(); } catch (e) { if (e?.code !== 'ELOCKED') throw e; }
 }
 
-export function withLock(file, fn, { waitMs = 60_000, staleMs = 30_000 } = {}) {
+// A propose holds the lock for about 6 s at 3,000 notes, and three at once run one after another, so a waiter gives up
+// only after a minute.
+export function withLock(file, fn, { waitMs = 60_000 } = {}) {
   const token = `${process.pid}:${crypto.randomBytes(6).toString('hex')}`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const giveUp = Date.now() + waitMs;
-  while (!tryLock(file, token, staleMs)) {
+  while (!tryLock(file, token)) {
     if (Date.now() >= giveUp) throw Object.assign(new Error(`${path.basename(file)} is held by another process`), { code: 'ELOCKED' });
     sleep(50);
   }

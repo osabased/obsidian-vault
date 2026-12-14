@@ -8,6 +8,7 @@ import { checkDeadline } from '../deadline.mjs';
 import { fileScope, dueRules, gatedFile } from '../scope.mjs';
 import { turnStart, marked, markMany, markShown } from '../sessions.mjs';
 import { rootOutside } from '../versions.mjs';
+import { recordShellPages } from '../shell-pages.mjs';
 
 // Triggers are tested against the whole file as it is now, since a shell command leaves no new text to test. A file too
 // big to read in a hook fires no trigger.
@@ -45,6 +46,7 @@ export async function stop(event, agent) {
   // The edit hook journals a page edit before it lands, when changes.md can't list it yet, and a background subagent's may
   // land after its turn ended, so each turn's end lists what has landed since.
   guarded('changes', () => refreshChanges(2000));
+  await recordShellPages(event);
   const cwd = cwdOf(event);
   const files = shellWritten(event, cwd, since);
   if (!files.length) return null;

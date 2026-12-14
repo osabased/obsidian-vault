@@ -346,7 +346,7 @@ test("undoing a domain waits for config.lock, which the autonomy and domain tool
   const sid = started(v, [], quillDir(t, v));
   assert.equal(v.run('domain.mjs', [sid], { input: QUILL }).code, 0);
   const c = changes(v).find(r => r.kind === 'domain');
-  // A live holder's lock, which goes stale only after 30 s.
+  // A live holder's lock, which a waiter never takes.
   v.write('.state/config.lock', `${process.pid}:held`, { settled: false });
   const running = undoAllowed(v, { id: c.id }, { async: true });
   await new Promise(r => setTimeout(r, 1500));
