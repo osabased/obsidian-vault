@@ -424,6 +424,18 @@ for (const [base, b] of bases) for (const r of b.rows) {
   if (!r.used) defaultClaims.wrong.push(`${base}: row ${r.where} / ${r.name} (${r.cls}) ${r.ids.join(',')} matches no instance`);
   else if (!r.ids.length && r.used !== r.copies) defaultClaims.wrong.push(`${base}: row ${r.where} / ${r.name} (${r.cls}) ×${r.copies} matches ${r.used} instances`);
 }
+// A row's id sends its reader to a catalog row, so the row must be the same instance's: one whose values disagree with
+// the instance's (a reference and a CFrame are written differently by the two reads, so they aren't compared) is another
+// layer's. The ids come from sheet.mjs's join, which checks the same, so this catches a join that stops checking.
+const plain = v => typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && !v.startsWith('ref:')) || (Array.isArray(v) && v.every(e => typeof e === 'number' || Array.isArray(e)));
+const norm5 = v => JSON.stringify(v, (k, x) => (typeof x === 'number' ? +x.toPrecision(5) : x));
+for (const f of new Set([...bases.values()].map(b => b.file))) for (const x of instancesOf(f)) {
+  if (!x.id) continue;
+  const row = rowById.get(`${BUNDLE.split('/').at(-1)}/${f}${x.id}`);
+  const off = !row ? 'no such catalog row' : ['props', 'attrs'].flatMap(bag => Object.entries(row[bag] ?? {}).filter(([k, v]) => k !== 'Parent' && plain(v) && (bag === 'attrs' && x.attrs?.[k] === undefined || plain(x[bag]?.[k])) && norm5(v) !== norm5(x[bag]?.[k]))
+    .map(([k, v]) => `${k} ${norm5(x[bag]?.[k]) ?? 'unset'} where its catalog row has ${norm5(v)}`))[0];
+  if (off) defaultClaims.wrong.push(`${f} ${x.id}: ${x.path} (${x.class}) has ${off}`);
+}
 console.log(`\nsheet values given for settings the file leaves at default: ${defaultClaims.n}; values or rows the file doesn't have: ${defaultClaims.wrong.length}`);
 for (const w of defaultClaims.wrong.slice(0, +(opt("--lost") ?? 30))) console.log(`  ${w}`);
 const min = opt('--min');
