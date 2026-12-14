@@ -27,13 +27,13 @@ const pages = [];
 const sourcePage = pages.find(t => /^source:\s*['"]?raw\/refs\/vfx-open-source-refs\/?['"]?\s*$/m.test(t.split(/\n---/)[0]));
 const footnotes = pages.flatMap(t => [...t.matchAll(/^\[\^[^\]]+\]:.*?(raw\/refs\/vfx-open-source-refs\/[^·\n]+?)\s*(?:·|$)/gm)].map(m => m[1].trim()));
 const cited = new Set(footnotes);
-const sourceLines = sourcePage ? sourcePage.split('\n').filter(l => /^\s*(?:[-*]|\|)/.test(l)) : [];
+// A source line names its file in backticks, by its name or its path in the folder; a longer name holding it doesn't count.
+const named = new Set((sourcePage ?? '').split('\n').filter(l => /^\s*(?:[-*]|\|)/.test(l)).flatMap(l => [...l.matchAll(/`([^`]+)`/g)].map(m => m[1])));
 
 const missing = [];
 for (const f of effectFiles) {
-  const base = path.posix.basename(f);
   if (cited.has(f)) continue;
-  if (sourceLines.some(l => l.includes(base))) continue;
+  if (named.has(path.posix.basename(f)) || named.has(f.slice(FOLDER.length + 1))) continue;
   missing.push(f.slice(FOLDER.length + 1));
 }
 

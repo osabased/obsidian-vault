@@ -277,6 +277,8 @@ end
 -- and instance names.
 local TIMELINE_MAX = 40
 local function timelineOf(src)
+	-- A newline in front lets a bare wait on the source's first line match the pattern that wants a character before it.
+	src = "\n" .. src
 	local out, n = {}, 0
 	local pos = 1
 	while n < TIMELINE_MAX do
@@ -287,6 +289,7 @@ local function timelineOf(src)
 			{ "delay", "delay%s*%(%s*([%d%.]+)" },
 			{ "tween", "TweenInfo%.new%s*%(%s*([%d%.]+)" },
 			{ "emit", "([%w_]+)%s*[%]\"']?%s*:%s*Emit%s*%(%s*([%w_%.]*)" },
+			{ "emit", "%[%s*[\"']([^\"']+)[\"']%s*%]%s*:%s*Emit%s*%(%s*([%w_%.]*)" },
 		} do
 			local s, e, a, b = string.find(src, pat[2], pos)
 			if s and (not best or s < best) then
@@ -309,8 +312,10 @@ local function timelineOf(src)
 	return if #out > 0 then out else nil
 end
 
--- Where an effect emits from: its Attachment's place on the part, or the part's centre, in studs from the first part of
--- the file's root, since world coordinates say nothing on their own. Lune has no Attachment.Position; CFrame carries it.
+-- Where an effect emits from: its Attachment's place on the part, or the part's centre, in studs from its container's
+-- primary part, or its first part, since world coordinates say nothing on their own. A model file's container is its root;
+-- a place's is the instance under a service the effect sits in, so effects of one place aren't measured from each other or
+-- from a baseplate. Lune has no Attachment.Position; CFrame carries it.
 local function firstPart(root)
 	if root:IsA("BasePart") then
 		return root
@@ -321,6 +326,23 @@ local function firstPart(root)
 		end
 	end
 	return nil
+end
+local anchors = {}
+local function anchorOf(d, root)
+	if root.ClassName ~= "DataModel" then
+		return firstPart(root)
+	end
+	local top = d
+	while top.Parent and top.Parent.Parent and top.Parent.Parent ~= root do
+		top = top.Parent
+	end
+	if anchors[top] == nil then
+		local ok, primary = pcall(function()
+			return top:IsA("Model") and top.PrimaryPart
+		end)
+		anchors[top] = (ok and primary) or firstPart(top) or false
+	end
+	return anchors[top] or nil
 end
 local function placeOf(p, anchor)
 	local ok, at = pcall(function()
@@ -364,7 +386,6 @@ for _, r in parsed do
 	end
 	local list = r:GetDescendants()
 	table.insert(list, r)
-	local anchor = firstPart(r)
 	for _, d in list do
 		total += 1
 		stamp(d)
@@ -408,7 +429,7 @@ for _, r in parsed do
 			elseif c == "ParticleEmitter" or c == "Beam" or c == "Trail" then
 				-- A beam or trail runs between its two attachments; an emitter sits on its parent.
 				if c == "ParticleEmitter" then
-					local at = placeOf(d.Parent, anchor)
+					local at = placeOf(d.Parent, anchorOf(d, r))
 					derived = if at then { at = at } else nil
 				else
 					local ok0, a0 = pcall(function()
@@ -417,6 +438,7 @@ for _, r in parsed do
 					local ok1, a1 = pcall(function()
 						return d.Attachment1
 					end)
+					local anchor = anchorOf(d, r)
 					local at = ok0 and a0 and placeOf(a0, anchor)
 					local to = ok1 and a1 and placeOf(a1, anchor)
 					derived = if at or to then { at = at or nil, to = to or nil } else nil
