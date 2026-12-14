@@ -1,0 +1,22 @@
+[
+  {
+    "id": "snapshot:vfx-effects/animation-and-timing.md",
+    "fact": "0.6-5.993",
+    "why": "Corrected on the page: beams run TextureSpeed 0.4-5.993 across 12 beams per waterfall (waterfall-recolor, beam-analysis); 0.6 was the import's figure."
+  },
+  {
+    "id": "snapshot:vfx-effects/mode4-flamebody-textures-and-properties.md",
+    "fact": "12%",
+    "why": "Corrected on the page: smoke grows about 19% (Size 2.858 to 3.403, 3.403/2.858 = 1.19) from mode4_flamebody_properties.json."
+  },
+  {
+    "id": "snapshot:vfx-particles/particle-systems.md",
+    "fact": "set:FacingCameraWorldUp",
+    "why": "Corrected on the page: ground rings, cracks and slashes are VelocityPerpendicular, Speed 0.001 (reference-vfx-and-settings, mint-whirlwind-cast)."
+  },
+  {
+    "id": "snapshot:vfx-particles/particle-systems.md",
+    "fact": "Orientation = FacingCameraWorldUp",
+    "why": "Corrected on the page: ground rings, cracks and slashes are VelocityPerpendicular, Speed 0.001 (reference-vfx-and-settings, mint-whirlwind-cast)."
+  }
+]

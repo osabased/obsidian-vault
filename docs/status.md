@@ -28,7 +28,7 @@ A design doc stays here only while it is live or waiting. Once it is built, its 
 | `docs/design-ingest.md` | intake, catalog, distil, retrieval, the task bench, upkeep, scale | live; its §5 is the progress table and the record of measurements |
 | `docs/design-learn-loop.md` | learning from work (NeoCognition's symbolic world models), piloted on osaskills roblox-vfx: a Setup map and a growing build kit | draft, parked (2026-12-13); waits on the user's answers in its §6 |
 
-The VFX notes were merged as pages under `wiki/roblox-dev/`, but the merge plan (`2f3fab6:docs/design-reframe.md` §6) was not checked item by item (seen 2026-12-10).
+The VFX notes were merged as pages under `wiki/roblox-dev/`, but the merge plan (`2f3fab6:docs/design-reframe.md` §6) was checked item by item on 2026-12-14: `.claude/reframe-audit/table.md` has the verdicts and `node .claude/reframe-audit/facts-check.mjs <vault>` lists source facts found on no page (green). Loss at import time can't be measured, since the notes folder is gone and the oldest surviving text is the 2026-12-08 snapshot. Open: the domain is `roblox-dev`, not `vfx`; the pilot's measurements were never recorded.
 
 ## What the measurements say
 
