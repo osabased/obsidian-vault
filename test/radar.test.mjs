@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeVault, serve, sha256, withFields, sessionId } from './fixture.mjs';
+import { makeVault, serve, sha256, withFields, sessionId, sourcePage } from './fixture.mjs';
 
 // The vault keeping itself current: refresh takes in the next pages of a numbered series the day they're published, and
 // the first session of the day starts the radar, which runs refresh and takes in what it found.
@@ -47,10 +47,21 @@ test('refresh saves the next pages of a numbered series as new sources, once', a
   assert.ok(!again.stdout.split('\n').some(l => l.startsWith('new ')), `a second run took a page in again:\n${again.stdout}`);
 });
 
-// The check runs as a process of its own; this waits for its record.
-async function checked(v) {
-  for (let i = 0; i < 300 && !v.exists('.state/radar.json'); i++) await new Promise(r => setTimeout(r, 100));
-  assert.ok(v.exists('.state/radar.json'), 'the radar check never wrote its record');
+// The check runs as a process of its own; this waits for a record newer than the one before.
+async function checked(v, before = null) {
+  const at = () => (v.exists('.state/radar.json') ? JSON.parse(v.read('.state/radar.json')).at : null);
+  for (let i = 0; i < 300 && (at() === null || at() === before); i++) await new Promise(r => setTimeout(r, 100));
+  assert.ok(at() !== null && at() !== before, 'the radar check never wrote its record');
+}
+
+// The next day, as the claims in lint.json read it.
+function nextDay(v) {
+  const yesterday = new Date(Date.now() - DAY);
+  const day = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+  v.write('.state/lint.json', `${JSON.stringify({ ...JSON.parse(v.read('.state/lint.json')), radar: day })}\n`);
+  const record = JSON.parse(v.read('.state/radar.json'));
+  v.write('.state/radar.json', `${JSON.stringify({ ...record, ...(record.handed ? { handed: day } : {}) })}\n`);
+  return record.at;
 }
 
 test('the first session of the day checks a watched series without a model, and the next starts the radar only on what it found', async t => {
@@ -68,6 +79,19 @@ test('the first session of the day checks a watched series without a model, and 
   assert.ok(next.includes(`new ${server.url('/notes/release-2')}: raw/refs/notes-release-2.md`), next);
   const later = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
   assert.doesNotMatch(later, /radar/, 'the radar started twice for one find');
+
+  // That session never started the agent, so the next day's first session offers the page again, once; once a source
+  // page names it, no more.
+  let before = nextDay(v);
+  const again = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
+  assert.ok(again.includes(`new ${server.url('/notes/release-2')}: raw/refs/notes-release-2.md`), `a find no one took in wasn't offered again: ${again}`);
+  await checked(v, before);
+  assert.doesNotMatch(v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '', /radar/, 'a find was offered twice in a day');
+  v.write('wiki/glim/code/notes-release-2.md', sourcePage({ source: 'raw/refs/notes-release-2.md' }));
+  before = nextDay(v);
+  const done = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
+  assert.doesNotMatch(done, /radar/, 'a find a source page names was offered again');
+  await checked(v, before);
 });
 
 test('a radar check that finds nothing starts no agent', async t => {
