@@ -490,3 +490,24 @@ export function knowledgeDays(domain) {
   for (const k of ['staleAfterDays']) if (isMap(own) && Number.isFinite(own[k])) out[k] = own[k];
   return out;
 }
+
+// A browser saves a whole web page as <name>.html, or .htm, and the files it shows in <name>_files/ beside it.
+const savedPages = f => [...f.matchAll(/_files\//g)].flatMap(m => ['html', 'htm'].map(ext => `${f.slice(0, m.index)}.${ext}`));
+
+// /ingest gives each source one source page, so a source no source page is on is still to do, though a footnote cites
+// it. The newest copy of a source stands for it. A newer copy of a source that has a page is not listed: build marks
+// that page unverified, as it does every note that cites the older copy. A file a saved page shows goes with that page.
+// Only a file a source page could name is listed, which leaves out links to folders. A file a source page lists under
+// also holds that page's source, so it is not listed either.
+export function namelessSources(sourcePages, chains) {
+  const { loose, bundles } = refSources();
+  const all = new Set(loose);
+  const ids = sourceIds(chains);
+  const paged = new Set(sourcePages.flatMap(n => [ids.ofPage(n), ...alsoSaved(n).map(ids.of)]));
+  const newest = new Map([...loose, ...bundles].map(f => [ids.of(f), f]));
+  for (const [id, chain] of chains.chains) {
+    const last = chain.findLast(f => all.has(f));
+    if (last) newest.set(id, last);
+  }
+  return [...newest].filter(([id, f]) => !paged.has(id) && !savedPages(f).some(p => all.has(p))).map(([, f]) => f).sort();
+}

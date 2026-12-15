@@ -1,4 +1,6 @@
-import { config, vaultPath, readJsonSafe, writeJson, withLock, statePath } from './vault.mjs';
+import { config, vaultPath, readJsonSafe, writeJson, withLock, statePath, today } from './vault.mjs';
+import { loadNotes, isSourcePage, readDerived } from './rules.mjs';
+import { namelessSources, sourceChains } from './sources.mjs';
 import { claimUpkeep, upkeepClaimed } from './sessions.mjs';
 
 // The radar keeps the vault current with the series refresh.series watches. The day's first session starts its check,
@@ -16,22 +18,38 @@ export async function startCheck(agent) {
   await agent.launchRadar();
 }
 
-// What a check found is added to what no session has handed on yet, so a find no session took up isn't lost.
+// A find waits until it is taken in, not until it is offered: a session can get the note and never start the agent. A new
+// source is taken in once a source page names it, a changed one once no note citing it is unverified. Each day's first
+// session after the check gets what still waits, so a find no one took up comes back the next day and not twice in one.
+function open(lines) {
+  if (!lines.length) return [];
+  const nameless = new Set(namelessSources(loadNotes().filter(isSourcePage), sourceChains()));
+  const unverified = Object.values(readDerived()?.unverified ?? {}).flatMap(e => e.sources ?? []);
+  return lines.filter(l => {
+    const added = /^new \S+: (.+?)(?:, as text .*)?$/.exec(l);
+    if (added) return nameless.has(added[1]);
+    const changed = /^changed (.+?): /.exec(l);
+    return changed ? unverified.includes(changed[1]) : false;
+  });
+}
+
+const found = last => (Array.isArray(last?.found) ? last.found.filter(l => typeof l === 'string') : []);
+
 export const recordFound = lines => withLock(lock(), () => {
   const last = readJsonSafe(record());
-  const waiting = last && !last.handed ? last.found ?? [] : [];
-  writeJson(record(), { at: new Date().toISOString(), found: [...new Set([...waiting, ...lines])] });
+  const waiting = open(found(last));
+  writeJson(record(), { at: new Date().toISOString(), found: [...new Set([...waiting, ...lines])], ...(lines.length ? {} : { handed: last?.handed }) });
 });
 
 export const foundWaiting = () => {
   const last = readJsonSafe(record());
-  return last && !last.handed ? last.found ?? [] : [];
+  return last?.handed === today() ? [] : open(found(last));
 };
 
-// Marks the find handed to this session's agent; false when another session took it first.
+// Marks today's offer made; false when another session made it first.
 export const handOff = () => withLock(lock(), () => {
   const last = readJsonSafe(record());
-  if (!last?.found?.length || last.handed) return false;
-  writeJson(record(), { ...last, handed: new Date().toISOString() });
+  if (!found(last).length || last.handed === today()) return false;
+  writeJson(record(), { ...last, handed: today() });
   return true;
 });
