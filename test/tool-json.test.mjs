@@ -78,6 +78,7 @@ test('log: JSON with --json <sid> logs what the argv form logs, naming the sessi
     [['ingest', 'raw/refs/shop.png', 'wiki/glim/source-shop.md', 'wiki/glim/code.md'], { ingest: 'raw/refs/shop.png', pages: ['wiki/glim/source-shop.md', 'wiki/glim/code.md'] }],
     [['ingest', '--batch', 'https://example.com/notes', 'wiki/glim/code.md'], { ingest: 'https://example.com/notes', batch: true, pages: ['wiki/glim/code.md'] }],
     [['query', 'How should tab bars space their tabs?', 'wiki/glim/code.md'], { query: 'How should tab bars space their tabs?', pages: ['wiki/glim/code.md'] }],
+    [['wiki/glim/code.md', 'wiki/glim/source-shop.md', 'wiki/glim/code.md'], { pages: ['wiki/glim/code.md', 'wiki/glim/source-shop.md', 'wiki/glim/code.md'] }],
   ];
   for (const [args, input] of cases) {
     const a = v.run('log.mjs', args, { env });
@@ -87,8 +88,10 @@ test('log: JSON with --json <sid> logs what the argv form logs, naming the sessi
     assert.deepEqual(j, a, args.join(' '));
   }
   const lines = logged();
-  assert.equal(lines.length, 8);
+  assert.equal(lines.length, 12);
   for (let i = 0; i < 8; i += 2) assert.equal(lines[i], lines[i + 1]);
+  assert.deepEqual(lines.slice(8, 10).map(l => l.replace(/ · session .*/, '')), ['wrote page glim/code', 'wrote page glim/source-shop']);
+  assert.deepEqual(lines.slice(10), lines.slice(8, 10));
   assert.match(lines[0], new RegExp(`^wrote page glim/code · session ${sid.slice(0, 8)}$`));
 });
 
@@ -100,7 +103,6 @@ test('log: JSON that does not name one operation, or names a wrong page, logs no
   for (const [input, code] of [
     [{}, 2],
     [{ pages: [] }, 2],
-    [{ pages: pages.concat(pages) }, 2],
     [{ pages, batch: true }, 2],
     [{ pages, ingest: 'raw/refs/shop.png', query: 'Why?' }, 2],
     [{ ingest: 'raw/refs/shop.png' }, 2],

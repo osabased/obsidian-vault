@@ -5,18 +5,18 @@ import { UsageError, readInput, schemaOf, schemaArg } from './lib/input.mjs';
 import { currentSession, shortName } from './lib/agents.mjs';
 import { registry } from './lib/sessions.mjs';
 
-const USAGE = `usage: node tools/log.mjs <page>
+const USAGE = `usage: node tools/log.mjs <page>...
        node tools/log.mjs ingest [--batch] <source> <page>...
        node tools/log.mjs query "<question>" <page>...
 A page is wiki/<domain>/<topic>/<slug>.md, or its full path. A source is a file under raw/, a bundle's folder or a URL.`;
 
 const FIELDS = [
-  { name: 'pages', type: 'string[]', required: true, help: ['the pages written, each wiki/<domain>/<topic>/<slug>.md or its full path; exactly one unless ingest or query is given'] },
+  { name: 'pages', type: 'string[]', required: true, help: ['the pages written, each wiki/<domain>/<topic>/<slug>.md or its full path; several allowed'] },
   { name: 'ingest', type: 'string', help: ["a file under raw/, a bundle's folder or a URL: logs an ingest of it that wrote pages"] },
   { name: 'batch', type: 'boolean', help: ['true with ingest, for an ingest done without the user'] },
   { name: 'query', type: 'string', help: ['the question an answer was filed back for in pages; instead of ingest'] },
 ];
-const SUMMARY = 'Logs one operation in log.md and rebuilds index.md: a page you changed on its own (pages alone), an ingest of a source (ingest, pages), or an answer filed back as a page (query, pages).';
+const SUMMARY = 'Logs one operation in log.md and rebuilds index.md: pages you changed on their own (pages alone), an ingest of a source (ingest, pages), or an answer filed back as a page (query, pages).';
 
 // The argv form's words, so both forms go through entry() and log the same line.
 function argvOf(p) {
@@ -28,7 +28,6 @@ function argvOf(p) {
   if (p.batch !== undefined && (typeof p.batch !== 'boolean' || p.ingest === undefined)) bad('batch is true or false, and goes with ingest.');
   if (p.ingest !== undefined) return typeof p.ingest === 'string' ? ['ingest', ...(p.batch ? ['--batch'] : []), p.ingest, ...p.pages] : bad('ingest must be a string.');
   if (p.query !== undefined) return typeof p.query === 'string' ? ['query', p.query, ...p.pages] : bad('query must be a string.');
-  if (p.pages.length !== 1) bad('a page alone takes exactly one page.');
   return p.pages;
 }
 
@@ -56,16 +55,16 @@ function entry([cmd, ...rest]) {
     const batch = rest[0] === '--batch';
     const [source, ...pages] = batch ? rest.slice(1) : rest;
     if (!source || !pages.length) throw new UsageError();
-    return `ingest ${sourceRef(source)}${batch ? ' · batch' : ''} · pages ${pageList(pages)}`;
+    return [`ingest ${sourceRef(source)}${batch ? ' · batch' : ''} · pages ${pageList(pages)}`];
   }
   if (cmd === 'query') {
     const [question = '', ...pages] = rest;
     const asked = question.replace(/\s+/g, ' ').trim();
     if (!asked || !pages.length) throw new UsageError();
-    return `query "${asked}" · filed in ${pageList(pages)}`;
+    return [`query "${asked}" · filed in ${pageList(pages)}`];
   }
-  if (cmd === undefined || rest.length) throw new UsageError();
-  return `wrote page ${pageKey(cmd)}`;
+  if (cmd === undefined) throw new UsageError();
+  return [...new Set([cmd, ...rest].map(pageKey))].map(k => `wrote page ${k}`);
 }
 
 const args = process.argv.slice(2);
@@ -76,13 +75,13 @@ try {
   }
   const json = args[0] === '--json';
   if (json && args.length > 2) throw new UsageError();
-  const line = entry(json ? argvOf(readInput()) : args);
+  const lines = entry(json ? argvOf(readInput()) : args);
   // Built first, so a failed build logs nothing and a retry doesn't log the operation twice.
   build();
   const sid = json ? args[1] : undefined;
   const own = sid ? { id: sid, agent: readJsonSafe(registry(safeId(sid)))?.agent } : currentSession();
-  appendLog([`${line}${own ? ` · session ${shortName(own.id, own.agent)}` : ''}`]);
-  console.log(`Logged in log.md: ${line}\nRebuilt index.md.`);
+  appendLog(lines.map(l => `${l}${own ? ` · session ${shortName(own.id, own.agent)}` : ''}`));
+  console.log(`Logged in log.md: ${lines.join('; ')}\nRebuilt index.md.`);
 } catch (e) {
   if (e instanceof UsageError) {
     console.error(e.message ? `${e.message}
