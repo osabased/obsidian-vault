@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeVault, sessionId } from './fixture.mjs';
 
-const check = async (t, name, ctx) => {
+const WATCHED = { lint: {}, refresh: { series: ['https://example.com/notes'] } };
+const check = async (t, name, { lint, radar, config = WATCHED }) => {
   const { OUTCOMES } = await makeVault(t).import('lib/outcomes.mjs');
-  return OUTCOMES.find(o => o.name === name).check({ day: '2026-12-15', ...ctx }).map(p => p.key);
+  const state = f => ({ 'lint.json': lint, 'radar.json': radar })[f];
+  return OUTCOMES.find(o => o.name === name).check({ day: '2026-12-15', state, config }).map(p => p.key);
 };
 
 test('upkeep offered on an earlier day and never finished is a problem; one that finished, or offered today, is not', async t => {
@@ -13,15 +15,16 @@ test('upkeep offered on an earlier day and never finished is a problem; one that
   assert.deepEqual(await check(t, 'upkeep', { lint: { nudged: '2026-12-13', at: '2026-12-14T12:00:00' } }), []);
   assert.deepEqual(await check(t, 'upkeep', { lint: { nudged: '2026-12-15' } }), []);
   assert.deepEqual(await check(t, 'upkeep', { lint: {} }), []);
+  assert.deepEqual(await check(t, 'upkeep', { lint: { nudged: '2026-12-13' }, config: { lint: { upkeep: false }, refresh: {} } }), []);
 });
 
 test('a radar check started on an earlier day with no result is a problem, and only while a series is watched', async t => {
   const lint = { radar: '2026-12-13' };
-  assert.deepEqual(await check(t, 'radar check', { lint, radar: { at: '2026-12-10T10:00:00' }, watched: true }), ['radar:2026-12-13']);
-  assert.deepEqual(await check(t, 'radar check', { lint, radar: null, watched: true }), ['radar:2026-12-13']);
-  assert.deepEqual(await check(t, 'radar check', { lint, radar: { at: '2026-12-13T10:00:00' }, watched: true }), []);
-  assert.deepEqual(await check(t, 'radar check', { lint, radar: null, watched: false }), []);
-  assert.deepEqual(await check(t, 'radar check', { lint: { radar: '2026-12-15' }, radar: null, watched: true }), []);
+  assert.deepEqual(await check(t, 'radar check', { lint, radar: { at: '2026-12-10T10:00:00' } }), ['radar:2026-12-13']);
+  assert.deepEqual(await check(t, 'radar check', { lint, radar: null }), ['radar:2026-12-13']);
+  assert.deepEqual(await check(t, 'radar check', { lint, radar: { at: '2026-12-13T10:00:00' } }), []);
+  assert.deepEqual(await check(t, 'radar check', { lint, radar: null, config: { lint: {}, refresh: {} } }), []);
+  assert.deepEqual(await check(t, 'radar check', { lint: { radar: '2026-12-15' }, radar: null }), []);
 });
 
 test('lint reports a process that never finished, from the records it keeps', async t => {

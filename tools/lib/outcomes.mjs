@@ -1,13 +1,14 @@
 import fs from 'node:fs';
-import { vaultPath, readJsonSafe, writeJson, statePath, today, withLock } from './vault.mjs';
+import { config, vaultPath, readJsonSafe, writeJson, statePath, today, withLock } from './vault.mjs';
 import { watching } from './radar.mjs';
 import { namelessSources } from './sources.mjs';
 import { isSourcePage } from './rules.mjs';
 
 // What each process the vault runs unasked leaves true when it worked, told from the records it keeps. A process that
-// fails without an error, such as a hand-off a session never acts on, shows only here. A check counts the chances the
-// process had rather than days, since nothing runs on a day without a session. A cheap check reads only small state
-// files and runs at session start too; the rest run in lint alone. Each returns its problems as { key, file, msg }.
+// fails without an error, such as a hand-off a session never acts on, shows only here. A process that runs only when a
+// session starts is judged on the chances it had, not on days, since nothing runs on a day without a session. A check
+// reads its records through ctx.state, so a new process is one entry here. A cheap check reads only small state files
+// and runs at session start too; the rest run in lint alone. Each returns its problems as { key, file, msg }.
 const DAY = 864e5;
 const dayOf = t => (Date.parse(t) ? today(new Date(t)) : '');
 
@@ -16,8 +17,10 @@ export const OUTCOMES = [
     name: 'upkeep',
     cheap: true,
     // A session offered upkeep is told to start it in a subagent; only that subagent's end, or a /lint, records it ran.
-    check: ({ lint, day }) => {
+    check: ({ state, config: c, day }) => {
+      const lint = state('lint.json') ?? {};
       const offered = lint.nudged;
+      if (c.lint.upkeep === false) return [];
       if (!offered || offered >= day) return [];
       const ran = [lint.upkeep, lint.at, lint.done].map(dayOf).filter(d => d >= offered);
       return ran.length ? [] : [{ key: `upkeep:${offered}`, file: '.state/lint.json', msg: `upkeep was offered to a session on ${offered} and hasn't run since: no session started it. Run /lint in the vault, or start upkeep when a session offers it` }];
@@ -27,9 +30,10 @@ export const OUTCOMES = [
     name: 'radar check',
     cheap: true,
     // The check runs as a process of its own, so one that dies or hangs after it starts leaves no error, only no record.
-    check: ({ lint, radar, day, watched }) => {
-      const started = lint.radar;
-      if (!watched || !started || started >= day || dayOf(radar?.at) >= started) return [];
+    check: ({ state, config: c, day }) => {
+      const started = state('lint.json')?.radar;
+      const radar = state('radar.json');
+      if (!watching(c) || !started || started >= day || dayOf(radar?.at) >= started) return [];
       return [{ key: `radar:${started}`, file: '.state/radar.json', msg: `the radar's check started on ${started} recorded no result, so new release notes may go unseen. Run \`node tools/refresh.mjs --radar\` in the vault to see why` }];
     },
   },
@@ -43,13 +47,11 @@ export const OUTCOMES = [
   },
 ];
 
-export const records = () => ({
-  lint: readJsonSafe(vaultPath('.state', 'lint.json')) ?? {},
-  radar: readJsonSafe(vaultPath('.state', 'radar.json')),
-  watched: watching(),
-  day: today(),
-  now: Date.now(),
-});
+export const records = () => {
+  const read = new Map();
+  const state = file => (read.has(file) ? read.get(file) : read.set(file, readJsonSafe(vaultPath('.state', file))).get(file));
+  return { state, config: config(), day: today(), now: Date.now() };
+};
 
 export const outcomeProblems = (ctx, { cheapOnly = false } = {}) =>
   OUTCOMES.filter(o => !cheapOnly || o.cheap).flatMap(o => o.check(ctx).map(p => ({ ...p, name: o.name })));

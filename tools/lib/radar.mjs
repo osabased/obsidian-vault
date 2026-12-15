@@ -9,7 +9,7 @@ import { claimUpkeep, upkeepClaimed } from './sessions.mjs';
 const record = () => vaultPath('.state', 'radar.json');
 const lock = () => statePath('radar.lock');
 
-export const watching = () => config().lint.upkeep !== false && [].concat(config().refresh.series ?? []).length > 0;
+export const watching = (c = config()) => c.lint.upkeep !== false && [].concat(c.refresh.series ?? []).length > 0;
 
 // Starts the day's check through the agent's adapter unless another session has, or upkeep, which refreshes too, was
 // started today.
