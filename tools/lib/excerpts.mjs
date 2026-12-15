@@ -1,5 +1,5 @@
 import { headingsOf, undelivered, isRetired } from './rules.mjs';
-import { words, K1, B, rankerOf } from './search.mjs';
+import { words, queryWords, K1, B, rankerOf } from './search.mjs';
 import { shortHash, logError } from './vault.mjs';
 import { indexRanker } from './index.mjs';
 import { copyStem } from './sources.mjs';
@@ -79,7 +79,7 @@ function tokenized(n, body, memo) {
 // The sections of the notes given, best first for the words, by BM25 over those sections alone with a section's context
 // weighing twice its text. entries are { n, body, rank }, rank being the note's place among the search's hits.
 export function rankSections(entries, query, memo = null) {
-  const terms = [...new Set(words(query))];
+  const terms = [...new Set(queryWords(query))];
   if (!terms.length) return [];
   const docs = entries.flatMap(({ n, body, rank }) => tokenized(n, body, memo).docs.map(s => ({ ...s, rel: n.rel, key: n.key, rank })));
   if (!docs.length) return [];

@@ -551,6 +551,17 @@ test('with the index built, search ranks as it does in memory, and sees a note t
   assert.ok(ranked(v.run('search.mjs', ['grid'], ON)).includes('glim/grid-gaps'));
 });
 
+test('a question\'s neighbouring words join to find a name written as one word, in memory and in the index, but never across a stopword', t => {
+  const v = makeVault(t);
+  v.write('wiki/glim/code/frost.md', page({ kind: 'concept', body: ['Put a UIBlur under the frame.'] }));
+  v.write('wiki/glim/code/spacing.md', page({ kind: 'concept', body: ['Keep the cards apart.'] }));
+  assert.deepEqual(ranked(search(v, 'ui blur')), ['glim/frost']);
+  assert.deepEqual(ranked(search(v, 'a part')), []);
+  assert.equal(v.run('index-watch.mjs', ['--build'], ON).code, 0);
+  assert.deepEqual(ranked(v.run('search.mjs', ['ui blur'], ON)), ['glim/frost']);
+  assert.deepEqual(ranked(v.run('search.mjs', ['a part'], ON)), []);
+});
+
 test("--raw finds a page's readable copy when a baseline copy of it names it as replaced, and the baseline stays out as its twin", t => {
   const v = makeVault(t);
   const head = (...more) => ['---', 'url: https://example.com/n', 'fetched: 2026-12-06', ...more, '---', ''];
