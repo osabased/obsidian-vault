@@ -5,10 +5,10 @@ import { makeVault, sessionId } from './fixture.mjs';
 const WATCHED = { lint: {}, refresh: { series: ['https://example.com/notes'] } };
 const NOW = Date.parse('2026-12-15T12:00:00');
 const HOUR = 36e5;
-const check = async (t, name, { lint, radar, tidy, backup, config = WATCHED, build = {}, unswept = [] }) => {
+const check = async (t, name, { lint, radar, tidy, backup, config = WATCHED, build = {}, unswept = [], waiting = radar?.found ?? [] }) => {
   const { OUTCOMES } = await makeVault(t).import('lib/outcomes.mjs');
   const state = f => ({ 'lint.json': lint, 'radar.json': radar, 'tidy.json': tidy, 'backup.json': backup })[f];
-  const ctx = { day: '2026-12-15', now: NOW, state, config, build: () => ({ built: 0, stopped: 0, ...build }), unswept: () => unswept };
+  const ctx = { day: '2026-12-15', now: NOW, state, config, build: () => ({ built: 0, stopped: 0, ...build }), unswept: () => unswept, waiting: () => waiting };
   return OUTCOMES.find(o => o.name === name).check(ctx).map(p => p.key);
 };
 
@@ -55,7 +55,7 @@ test('a problem shown today is held back until tomorrow', async t => {
 
 test('radar finds handed on an earlier day and still waiting are a problem; none waiting, or handed today, is not', async t => {
   assert.deepEqual(await check(t, 'radar hand-off', { radar: { found: ['a'], handed: '2026-12-14' } }), ['hand-off:2026-12-14']);
-  assert.deepEqual(await check(t, 'radar hand-off', { radar: { found: [], handed: '2026-12-14' } }), []);
+  assert.deepEqual(await check(t, 'radar hand-off', { radar: { found: ['a'], handed: '2026-12-14' }, waiting: [] }), [], 'taken in since');
   assert.deepEqual(await check(t, 'radar hand-off', { radar: { found: ['a'], handed: '2026-12-15' } }), []);
 });
 
@@ -65,12 +65,11 @@ test('a tidy that last finished two or more days ago is a problem', async t => {
   assert.deepEqual(await check(t, 'tidy', {}), []);
 });
 
-test('builds that kept stopping a day past the last full one are a problem; one stop, or one since a full build, is not', async t => {
+test('a build stopped over an hour ago with none finished since is a problem; a fresh stop, or a build since, is not', async t => {
   const built = NOW - 3 * 24 * HOUR;
   assert.equal((await check(t, 'build', { build: { built, stopped: NOW - 2 * HOUR } })).length, 1);
-  assert.deepEqual(await check(t, 'build', { build: { built, stopped: NOW - 10 * 60e3 } }), [], 'a start an hour on may still finish it');
+  assert.deepEqual(await check(t, 'build', { build: { built, stopped: NOW - 10 * 60e3 } }), [], 'the watcher may still finish it');
   assert.deepEqual(await check(t, 'build', { build: { built: NOW - 2 * HOUR, stopped: NOW - 3 * HOUR } }), []);
-  assert.deepEqual(await check(t, 'build', { build: { built: NOW - 5 * HOUR, stopped: NOW - 2 * HOUR } }), []);
 });
 
 test('offers a sweep left past its time are one problem, named by the oldest', async t => {

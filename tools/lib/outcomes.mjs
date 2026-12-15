@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { config, vaultPath, readJsonSafe, writeJson, statePath, today, withLock } from './vault.mjs';
-import { watching } from './radar.mjs';
+import { watching, waitingFinds } from './radar.mjs';
 import { namelessSources } from './sources.mjs';
 import { isSourcePage } from './rules.mjs';
 import { buildTimes } from './cache.mjs';
@@ -43,12 +43,13 @@ export const OUTCOMES = [
   },
   {
     name: 'radar hand-off',
-    cheap: true,
-    // A find stays until it is taken in and is handed on each day, so one handed on an earlier day is one no session took in.
-    check: ({ state, day }) => {
+    // Session start hands on what still waits each day, so this tells the user, not the session, of a find handed on an
+    // earlier day that no session took in. The record keeps a taken-in find until the next check, so it is judged afresh.
+    check: ({ state, day, waiting }) => {
       const radar = state('radar.json');
-      const found = Array.isArray(radar?.found) ? radar.found.length : 0;
-      if (!found || !radar.handed || radar.handed >= day) return [];
+      if (!radar?.handed || radar.handed >= day) return [];
+      const found = waiting().length;
+      if (!found) return [];
       return [{ key: `hand-off:${radar.handed}`, file: '.state/radar.json', msg: `${found} radar find${found === 1 ? '' : 's'} handed to a session on ${radar.handed} ${found === 1 ? 'is' : 'are'} still not taken in: no session started the radar agent. Start it when a session offers it, or take them in as /ingest does` }];
     },
   },
@@ -64,18 +65,17 @@ export const OUTCOMES = [
   },
   {
     name: 'build',
-    cheap: true,
-    // A build session start stops at its budget is left to the index watcher, build.mjs or a start an hour on.
+    // A build session start stops at its budget is the index watcher's, build.mjs's or the next start's to finish within the
+    // hour; a session start judges only its own fresh stop, so this runs in lint alone.
     check: ({ build, now }) => {
       const { built, stopped } = build();
-      if (!built || stopped <= built || stopped - built < DAY || now - stopped < HOUR) return [];
-      return [{ key: `build:${dayOf(built)}`, file: '.state/cache/.built.json', msg: `the generated files were last built in full ${ago(now, built)}; each build since stopped at session start's budget, so index.md, active.md and the TL;DRs lag the notes. Run \`node tools/build.mjs\` in the vault` }];
+      if (stopped <= built || now - stopped < HOUR) return [];
+      return [{ key: `build:${dayOf(new Date(stopped))}`, file: '.state/cache/.built.json', msg: `a build stopped at session start's budget ${Math.floor((now - stopped) / HOUR)} hours ago and none has finished since, so index.md, active.md and the TL;DRs lag the notes. Run \`node tools/build.mjs\` in the vault` }];
     },
   },
   {
     name: 'sweep',
-    cheap: true,
-    // Session start sweeps an offer its session left once that session is quiet, and skips the sweep when the locks are busy.
+    // Reads every offer and its session's record, so it runs in lint alone. Session start sweeps an offer its session left once that session is quiet, and skips the sweep when the locks are busy.
     check: ({ unswept: left }) => {
       const offers = left();
       if (!offers.length) return [];
@@ -110,7 +110,7 @@ export const OUTCOMES = [
 export const records = () => {
   const read = new Map();
   const state = file => (read.has(file) ? read.get(file) : read.set(file, readJsonSafe(vaultPath('.state', file))).get(file));
-  return { state, config: config(), day: today(), now: Date.now(), build: buildTimes, unswept };
+  return { state, config: config(), day: today(), now: Date.now(), build: buildTimes, unswept, waiting: waitingFinds };
 };
 
 export const outcomeProblems = (ctx, { cheapOnly = false } = {}) =>

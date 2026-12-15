@@ -41,6 +41,8 @@ export const recordFound = lines => withLock(lock(), () => {
   writeJson(record(), { at: new Date().toISOString(), found: [...new Set([...waiting, ...lines])], ...(lines.length ? {} : { handed: last?.handed }) });
 });
 
+export const waitingFinds = () => open(found(readJsonSafe(record())));
+
 export const foundWaiting = () => {
   const last = readJsonSafe(record());
   return last?.handed === today() ? [] : open(found(last));
