@@ -7,7 +7,7 @@ import { sourceChains, copyStem, sourceProblems, sha256, webTextOf } from './lib
 import { extractOne } from './lib/extract.mjs';
 import { clone, hasOrigin, fetchOrigin, hasCommit, remoteHead, lastChange, sizeAt, showAt } from './lib/git.mjs';
 import { build } from './lib/build.mjs';
-import { htmlText, isHtml } from './lib/quotes.mjs';
+import { htmlText, isHtml, markdownText } from './lib/quotes.mjs';
 import { commonEnds, lineOps } from './lib/diff.mjs';
 import { dueIds, nextEvery, isDue } from './lib/refresh-schedule.mjs';
 import { recordFound } from './lib/radar.mjs';
@@ -98,6 +98,7 @@ async function fetchText(url, { etag, lastModified }) {
     const type = res.headers.get('content-type');
     return {
       status: res.status, text: asText(bytes, type), typedHtml: /^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(type ?? ''),
+      typedMarkdown: /^\s*text\/(?:x-)?markdown\b/i.test(type ?? ''),
       etag: res.headers.get('etag'), lastModified: res.headers.get('last-modified'),
     };
   } catch (e) {
@@ -116,12 +117,39 @@ const cloneDir = repo => {
 
 // A web page served again with new cache-busting query strings, Cloudflare ray IDs or hashed bundle names reads the
 // same, and a copy of it would mark every note citing it unverified for nothing. Only HTML is read this way: stripping
-// tags from Markdown or plain text would hide a real change such as Vec<String> to Vec<u8>. A page is HTML when it
+// every tag from Markdown or plain text would hide a real change such as Vec<String> to Vec<u8>. A page is HTML when it
 // opens as one, or the server says so and it opens with a tag, since some open with a bare <link> and no doctype. A
 // saved copy of a page served as HTML is taken for HTML too: it is what an earlier fetch of the same URL got.
 const readAsHtml = (saved, got) => (got.typedHtml && opensWithTag(got.text)) || (isHtml(saved) && isHtml(got.text));
 // A docs page restamped with the time it was built reads the same too.
 const maskTimes = text => text.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?\b/g, '<time>');
+// Markdown served again with a table's cells kept on one row with <br>, footnote marks in <sup>, lists indented or
+// written as <ul><li>, or a link pointing elsewhere reads the same. Notes quote Markdown as written or as it reads
+// (readings() in lib/quotes.mjs), and a link's target is in neither once the copy they cite stays. Only these few tags
+// go, so Vec<String> to Vec<u8> still counts, and fenced code is compared as written, where indentation is content.
+const isMarkdown = (url, got) => got.typedMarkdown || /\.(?:md|markdown|mdx)$/i.test(URL.parse(url)?.pathname ?? url);
+function markdownReading(md) {
+  const out = [];
+  let fence = null, prose = [];
+  const flush = () => {
+    const text = markdownText(maskTimes(prose.join('\n')).replace(/<\/?(?:sup|sub)\s*>/gi, '').replace(/<\/?(?:br|ul|ol|li|p)\s*\/?>/gi, '\n'));
+    out.push(text.replace(/^[ \t]*[-+][ \t]+/gm, '').replace(/\s+/g, ' ').trim());
+    prose = [];
+  };
+  for (const line of md.split('\n')) {
+    const mark = line.match(/^[ \t]*(`{3,}|~{3,})/)?.[1];
+    if (fence) {
+      out.push(line);
+      if (mark?.[0] === fence[0] && mark.length >= fence.length) fence = null;
+    } else if (mark) {
+      flush();
+      fence = mark;
+      out.push(line);
+    } else prose.push(line);
+  }
+  flush();
+  return out.join('\n');
+}
 const noScripts = html => html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ');
 const BLOCK_TAGS = /<\/?(?:p|div|li|ul|ol|dl|dd|dt|h[1-6]|tr|td|th|table|section|article|aside|nav|header|footer|main|br|hr|blockquote|pre|figure|figcaption|form|button|span|a)\b[^>]*>/gi;
 const blocksOf = html => maskTimes(htmlText(noScripts(html).replace(BLOCK_TAGS, '\n')))
@@ -327,7 +355,8 @@ async function checkUrl(id, chain, chains, { got, sent, html }, { data, body }, 
   if (data.sha256 && hash === data.sha256) return { result: 'unchanged', ...headers };
   const manifest = chains.files.get(latest).manifest;
   const compared = data.sha256 && !manifest;
-  const sameText = () => (html ? sameOnSite(data.url) : !isHtml(body) && !isHtml(got.text) && maskTimes(body) === maskTimes(got.text));
+  const reading = isMarkdown(data.url, got) ? markdownReading : maskTimes;
+  const sameText = () => (html ? sameOnSite(data.url) : !isHtml(body) && !isHtml(got.text) && reading(body) === reading(got.text));
   if (compared && sameText()) return { result: 'unchanged', note: ' (same text)', ...headers };
   const [had, has] = [wordCount(body, html), wordCount(got.text, html)];
   if (!manifest && walled(had, has)) {
@@ -393,7 +422,9 @@ function checkGit(chain, { data, body }) {
   if (size > maxBytes) throw new Failed(`body over ${maxBytes} bytes`);
   const text = asText(showAt(dir, newest, data.path, { timeout }));
   // A change reverted upstream leaves the text the latest copy holds, and a copy of it would mark its notes for nothing.
-  if (text === body) return { result: 'unchanged', note: ` (same text at ${newest.slice(0, 8)})` };
+  if (text === body || (/\.(?:md|markdown|mdx)$/i.test(data.path) && markdownReading(text) === markdownReading(body))) {
+    return { result: 'unchanged', note: ` (same text at ${newest.slice(0, 8)})` };
+  }
   return {
     result: 'changed',
     copy: { after: latest, hash: newest, ext: '.md', text, fields: { repo, path: data.path, commit: newest, fetched: today(), replaces: latest } },

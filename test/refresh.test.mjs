@@ -440,7 +440,7 @@ test('a news item only one page shows still counts as a change when no other pag
   assert.ok(lines(r).some(l => l.startsWith(`changed ${a}: `)), r.stdout);
 });
 
-test('a page whose only change is a date-time stamp is unchanged, Markdown included', async t => {
+test('a page whose only change is a date-time stamp is unchanged, Markdown included, as is Markdown whose only change is markup or a link target', async t => {
   const doc = stamp => `---\ntitle: Raycasting\nlast_updated: ${stamp}\n---\n\nRaycasting finds the first part a ray hits.\n`;
   const server = await serve(t, { '/ray.md': { body: doc('2026-12-10T02:12:13Z') } });
   const v = makeVault(t);
@@ -453,6 +453,20 @@ test('a page whose only change is a date-time stamp is unchanged, Markdown inclu
   server.set('/ray.md', { body: doc('2026-12-11T00:00:00Z').replace('first', 'nearest') });
   r = await refresh(v);
   assert.ok(lines(r).some(l => l.startsWith(`changed ${url}: `)), r.stdout);
+
+  const code = indent => `\n\n\`\`\`python\nif hit:\n${indent}stop()\n\`\`\`\n`;
+  const was = `| Fee | **Kids**\n(Ages 5–8) |\n| --- | --- |\n| Fee1 | Yes |\n\n- See the [Standards](https://help.example.com/1).\n- Use Vec<String>.\n${code('    ')}`;
+  const markup = `| Fee | **Kids**<br>(Ages 5–8) |\n|  --- | --- |\n| Fee<sup>1</sup> | Yes |\n\n  - See the [Standards](https://about.example.com/standards).\n  - Use Vec<String>.\n${code('    ')}`;
+  saved(v, 'raw/refs/fee.md', { url: server.url('/fee.md'), fetched: '2026-12-07', sha256: sha256(was) }, was);
+  server.set('/fee.md', { body: markup });
+  r = await refresh(v);
+  assert.ok(lines(r).includes(`unchanged ${server.url('/fee.md')} (same text)`), r.stdout);
+  const typed = markup.replace('Vec<String>', 'Vec<u8>');
+  for (const now of [typed, typed.replace(code('    '), code('  '))]) {
+    server.set('/fee.md', { body: now });
+    r = await refresh(v);
+    assert.ok(lines(r).some(l => l.startsWith(`changed ${server.url('/fee.md')}: `)), r.stdout);
+  }
 });
 
 test('a page served with most of its text gone, such as a challenge page, is a failed check and saves nothing', async t => {
