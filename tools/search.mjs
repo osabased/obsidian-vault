@@ -22,7 +22,7 @@ its summary, topic, TL;DR and Do, Not and Because lines, then in its body, so a 
 give it the words a search for it would use that its text doesn't. The three best pages show their TL;DR bullets in
 place of the summary line, and the three best results print the section that holds the most of the words, up to
 1200 tokens, when it holds two of them or the only one. Case, accents and plural endings don't count, and common words such as "the" and "with"
-match nothing.
+match nothing. Neighbouring words also match as one: "ui blur" finds UIBlur.
 
   --domain <domain>  only notes in that domain
   --kind <kind>      only rules (rule, or taste, practice or knowledge for one kind) or pages

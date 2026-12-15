@@ -38,6 +38,24 @@ export function words(s) {
   return out;
 }
 
+// An API name is one word in the text and several in what people type, so a query also asks for each run of two to
+// four of its words joined: "ui blur" finds UIBlur, "animation clip provider" AnimationClipProvider. Splitting the names
+// in the notes instead found more class docs but led lookups to pages that only use the name in code.
+const JOINED = 4;
+export function queryWords(s) {
+  const out = words(s);
+  // Runs break at stopwords, so "a part" doesn't ask for "apart".
+  const plain = [...fold(s).matchAll(TOKEN)].map(([, run, word]) => (run || STOP.has(word) ? null : word));
+  for (let i = 0; i < plain.length; i++) {
+    for (let n = 2; n <= JOINED && i + n <= plain.length; n++) {
+      const run = plain.slice(i, i + n);
+      if (run.includes(null)) break;
+      out.push(stem(run.join('')));
+    }
+  }
+  return out;
+}
+
 // BM25 with each field's words counted by its weight, so a word in a note's name weighs as three in its body. K1 is
 // above the usual 1.2, so a page that keeps using a word outranks one that names it in passing.
 export const K1 = 2;
@@ -163,7 +181,7 @@ function memoryRanker({ domain, kind, topic, raw } = {}) {
     && (topic === undefined || n.topic === normTopic(topic)) && (kind === undefined || fits(n, kind)));
   const rank = corpus([...notes.map(noteDoc), ...(raw && !filtered ? rawDocs() : [])]);
   return query => {
-    const terms = [...new Set(words(query))];
+    const terms = [...new Set(queryWords(query))];
     const hits = terms.length ? rank(terms) : [];
     return { terms, hits, total: hits.length };
   };
@@ -176,7 +194,7 @@ export const rankNotes = (query, opts) => ranker(opts)(query);
 export function rankerOf(notes, { raw = false } = {}) {
   const rank = corpus([...notes.map(noteDoc), ...(raw ? rawDocs(typeof raw === 'function' ? raw : undefined) : [])]);
   return query => {
-    const terms = [...new Set(words(query))];
+    const terms = [...new Set(queryWords(query))];
     return terms.length ? rank(terms) : [];
   };
 }

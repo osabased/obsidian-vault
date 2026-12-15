@@ -3,7 +3,7 @@ import path from 'node:path';
 import { vaultPath, libStamp, logError, shortHash, PENDING_FILE, stateDir, writeState, removeState } from './vault.mjs';
 import { parse } from './frontmatter.mjs';
 import { noteFrom, isRetired, normTopic, cmp, PAGE_KINDS } from './rules.mjs';
-import { words, docFields, weightedFields, K1, B, rawDoc, rawRels, isRawSource } from './search.mjs';
+import { words, queryWords, docFields, weightedFields, K1, B, rawDoc, rawRels, isRawSource } from './search.mjs';
 import { hashFile, copyStem } from './sources.mjs';
 import { isRacy } from './cache.mjs';
 import { checkBudget, withBudget, remaining } from './deadline.mjs';
@@ -545,20 +545,22 @@ export function indexRanker(opts = {}) {
   const weights = new Map(['name', 'mid', 'body'].map((c, i) => [c, weightedFields.WEIGHTS[i]]));
   const loaded = new Map();
   return query => {
-    const terms = [...new Set(words(query))];
+    const terms = [...new Set(queryWords(query))];
     if (!terms.length || !docs) return { terms, hits: [], total: 0 };
-    const idf = new Map(terms.map(t => {
+    // A term no note holds scores nothing, and most of a long question's joined words are such terms.
+    const idf = new Map(terms.flatMap(t => {
       const df = count(quoted(t));
-      return [t, Math.log(1 + (docs - df + 0.5) / (df + 0.5))];
+      return df ? [[t, Math.log(1 + (docs - df + 0.5) / (df + 0.5))]] : [];
     }));
-    const match = terms.map(quoted).join(' OR ');
+    if (!idf.size) return { terms, hits: [], total: 0 };
+    const match = [...idf.keys()].map(quoted).join(' OR ');
     const total = count(match);
     const tfs = new Map();
     const rows = ask.flatMap(s => {
       const pool = s.pool.all(match, ...f.args, Math.max(opts.pool ?? POOL, Number(opts.limit) || 0));
       const ids = JSON.stringify(pool.map(r => r.id));
       for (const r of pool) tfs.set(r.id, new Map());
-      for (const t of terms) {
+      for (const t of idf.keys()) {
         for (const { doc, col, n } of s.counts.all(t, ids)) {
           const tf = tfs.get(doc);
           tf.set(t, (tf.get(t) ?? 0) + n * weights.get(col));
