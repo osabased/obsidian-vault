@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  config, plural, toPosix, pathKey, guarded, errorsLog, localDay, today, usageRows, appendLog, proposalRows, isVaultOnly, sessionReach, cwdOf, queueRows, isMarkerName, domainsFor, isFileAt, toolCommand,
+  config, vaultPath, plural, toPosix, pathKey, guarded, errorsLog, localDay, today, usageRows, appendLog, proposalRows, isVaultOnly, sessionReach, cwdOf, queueRows, isMarkerName, domainsFor, isFileAt, toolCommand,
 } from './lib/vault.mjs';
 import {
   clip, normTopic, topicNotes, loadNotes, liveRules, evidenceSessions, validDay, byKey, cmp, sharedFiles, resolver, linkedKeys, evidenceSources, isSourcePage, joinList,
@@ -11,6 +11,7 @@ import {
 import { lint, tally } from './lib/lint.mjs';
 import { lintRan, lintDone, lintSince, upkeepDone, errorsSinceLint, tidy, trackedSessions, sessionDomains, sessionName, sessionHits, callerEntry } from './lib/sessions.mjs';
 import { recordFound } from './lib/changes.mjs';
+import { backupBefore, backupTexts } from './lib/git.mjs';
 import { currentSession, shortName } from './lib/agents.mjs';
 import { anyReaders, liveRoots, projectVersions, rootOutside } from './lib/versions.mjs';
 import { retirementsAsked } from './lib/queue.mjs';
@@ -397,17 +398,65 @@ function unusedPages(max = 20) {
     ...(more > 0 ? [`${more} more: ${toolCommand('review.mjs', 'unused')} lists them all.`] : [])];
 }
 
+// The blocks the build and the age tool write into a page, and the updated day, which don't change what the page says.
+const GENERATED = /<!-- (tldr|age):start -->[\s\S]*?<!-- \1:end -->\n?|^updated:.*\n/gm;
+const MAX_LINES = 4;
+
+// The lines of after that before lacks, and the lines of before that after lacks, ignoring the generated blocks, as
+// "+ line" and "- line"; empty when the page differs only in them.
+function changedLines(before, after) {
+  const lines = t => t.replace(GENERATED, '').split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean);
+  const count = ls => ls.reduce((m, l) => m.set(l, (m.get(l) ?? 0) + 1), new Map());
+  const had = count(lines(before));
+  const has = count(lines(after));
+  const left = (ls, other) => ls.filter(l => { const c = other.get(l) ?? 0; if (c) other.set(l, c - 1); return !c; });
+  return [...left(lines(after), had).map(l => `+ ${clip(l, 100)}`), ...left(lines(before), has).map(l => `- ${clip(l, 100)}`)];
+}
+
+// What changed in each of the notes since the snapshot /lint took first: a Map from rel to its changed lines, or to
+// null for a note the snapshot lacks. A note whose only change is in the generated blocks is left out. With no
+// snapshot from before the last run, every note is kept with nothing said of it.
+function sinceSnapshot(list, since) {
+  const dir = vaultPath('.claude', 'backups', 'wiki.git');
+  const wiki = vaultPath('wiki');
+  const out = new Map(list.map(n => [n.rel, undefined]));
+  try {
+    if (!fs.existsSync(path.join(dir, 'HEAD'))) return out;
+    const rev = backupBefore(dir, wiki, since);
+    if (!rev) return out;
+    const then = backupTexts(dir, wiki, rev, list.map(n => n.rel.replace(/^wiki\//, '')));
+    for (const n of list) {
+      const before = then.get(n.rel.replace(/^wiki\//, ''));
+      if (before === null) { out.set(n.rel, null); continue; }
+      const lines = changedLines(before, fs.readFileSync(vaultPath(...n.rel.split('/')), 'utf8'));
+      if (lines.length) out.set(n.rel, lines); else out.delete(n.rel);
+    }
+  } catch { /* an unreadable backup leaves the list as mtimes give it */ }
+  return out;
+}
+
 // /lint's reading step takes these topics whole, since a contradiction or repeat new since the last run has a changed
 // note in it. Read before runStatus stamps this run.
 function changedTopics() {
   const since = lintSince();
   if (!since) return ['- No /lint has run yet: read the whole wiki.'];
+  const changed = notes().filter(n => n.saved > since);
+  const diffs = sinceSnapshot(changed, since);
   const by = new Map();
-  for (const n of notes().filter(n => n.saved > since)) {
+  for (const n of changed.filter(n => diffs.has(n.rel))) {
     const t = `${n.domain}/${n.topic ?? 'general'}`;
-    by.set(t, [...(by.get(t) ?? []), n.slug]);
+    by.set(t, [...(by.get(t) ?? []), n]);
   }
-  return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([t, slugs]) => `- ${t}: ${plural(slugs.length, 'changed note')}: ${clip(slugs.sort().join(', '), 200)}`);
+  const show = n => {
+    const d = diffs.get(n.rel);
+    if (d === undefined) return [];
+    if (d === null) return [`    ${n.slug}: new`];
+    return [`    ${n.slug}:`, ...d.slice(0, MAX_LINES).map(l => `      ${l}`), ...(d.length > MAX_LINES ? [`      ... ${d.length - MAX_LINES} more changed lines`] : [])];
+  };
+  return [...by].sort(([a], [b]) => a.localeCompare(b)).flatMap(([t, ns]) => [
+    `- ${t}: ${plural(ns.length, 'changed note')}: ${clip(ns.map(n => n.slug).sort().join(', '), 200)}`,
+    ...ns.sort((a, b) => cmp(a.slug, b.slug)).flatMap(show),
+  ]);
 }
 
 // A catalog search labels both, and ranks a replaced part below the newer dated ones its search finds.

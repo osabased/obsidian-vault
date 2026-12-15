@@ -109,10 +109,10 @@ export const showAt = (dir, commit, file, { timeout }) => run(['show'], [`${comm
 // tools walk. Its own config pins the identity and line endings, and its hooks folder is empty, so the vault's
 // pre-commit hook never runs on it. Paths are literal, since a page name may hold [ or *, and no ignore file applies,
 // since a .gitignore in wiki/ or the user's global excludes would leave pages out of every snapshot.
-function backupRun(gitDir, workTree, args, { timeout = 120000, cwd = workTree, ok = [0], input } = {}) {
+function backupRun(gitDir, workTree, args, { timeout = 120000, cwd = workTree, ok = [0], input, raw = false } = {}) {
   const hooks = path.join(gitDir, 'no-hooks');
   const argv = ['--literal-pathspecs', '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${hooks}`, '-c', 'core.excludesFile=', '-c', 'commit.gpgsign=false', '-c', 'gc.auto=256', ...args];
-  const r = spawnSync('git', argv, { cwd, env: { ...gitEnv(), GIT_DIR: gitDir, GIT_WORK_TREE: workTree, GIT_TERMINAL_PROMPT: '0' }, timeout, encoding: 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, maxBuffer: 256 << 20 });
+  const r = spawnSync('git', argv, { cwd, env: { ...gitEnv(), GIT_DIR: gitDir, GIT_WORK_TREE: workTree, GIT_TERMINAL_PROMPT: '0' }, timeout, encoding: raw ? undefined : 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, maxBuffer: 256 << 20 });
   if (r.error) throw new Error(r.error.code === 'ENOENT' ? 'git not found' : `git ${args[0]}: ${r.error.message}`);
   if (!ok.includes(r.status)) throw new Error(`git ${args[0]} exited ${r.status}: ${String(r.stderr).split(/\r?\n/).find(l => l.trim()) ?? ''}`.trim());
   return { out: r.stdout, status: r.status };
@@ -141,6 +141,27 @@ export const backupLog = (gitDir, workTree, file, limit) => backupRun(gitDir, wo
 
 // The full hash rev names, or '' when it names no snapshot.
 export const backupCommit = (gitDir, workTree, rev) => backupRun(gitDir, workTree, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`], { ok: [0, 1, 128] }).out.trim();
+
+// The newest snapshot saved at or before ms, as a full hash, or '' when there is none.
+export const backupBefore = (gitDir, workTree, ms) => backupRun(gitDir, workTree, ['rev-list', '--max-count=1', `--before=${Math.floor(ms / 1000)}`, 'HEAD'], { ok: [0, 128] }).out.trim();
+
+// Each path's text in the snapshot at rev, null for a path it doesn't hold. One process reads them all, since a
+// process for each of a hundred pages costs seconds on Windows.
+export function backupTexts(gitDir, workTree, rev, files) {
+  const out = new Map();
+  if (!files.length) return out;
+  const buf = backupRun(gitDir, workTree, ['cat-file', '--batch'], { input: files.map(f => `${rev}:${f}\n`).join(''), raw: true }).out;
+  let at = 0;
+  for (const f of files) {
+    const nl = buf.indexOf(10, at);
+    const head = buf.toString('utf8', at, nl);
+    const size = /^\w+ blob (\d+)$/.exec(head)?.[1];
+    if (size === undefined) { out.set(f, null); at = nl + 1; continue; }
+    out.set(f, buf.toString('utf8', nl + 1, nl + 1 + Number(size)));
+    at = nl + 1 + Number(size) + 1;
+  }
+  return out;
+}
 
 // The paths under file (a page or a folder) in the snapshot at rev; empty when rev has none.
 export const backupFiles = (gitDir, workTree, rev, file) => backupRun(gitDir, workTree, ['ls-tree', '-r', '--name-only', '-z', rev, '--', file], { ok: [0, 128] }).out.split('\0').filter(Boolean);

@@ -77,3 +77,23 @@ test("status lists the topics with a note saved since the last /lint, for step 4
   assert.match(listed, /- glim\/code: 1 changed note: r2/);
   assert.doesNotMatch(listed, /glim\/art/);
 });
+
+test("status leaves out a note changed only in the build's blocks or its updated day, and shows the changed lines of the rest", t => {
+  const v = makeVault(t, { config: { lint: { upkeep: false } } });
+  const topics = out => out.split('\n\n').find(s => s.startsWith('Topics with notes changed since the last /lint')) ?? '';
+  const withBlocks = (body, tldr, age) => `${ruleNote({ doLine: body, because: 'It reads better.' })}\n<!-- tldr:start -->\n> - ${tldr}\n<!-- tldr:end -->\n<!-- age:start -->\nage ${age}\n<!-- age:end -->\n`;
+  v.write('wiki/glim/code/r1.md', withBlocks('Do thing one.', 'on 34 of 54', 'old'));
+  v.write('wiki/glim/code/r2.md', withBlocks('Do thing two.', 'same', 'old'));
+  assert.equal(v.run('backup.mjs').code, 0);
+  stamp(v, new Date(Date.now() + 2000));
+  const later = new Date(Date.now() + 5000);
+  v.write('wiki/glim/code/r1.md', withBlocks('Do thing one.', 'of the whole file', 'new').replace(/^(created: .*)$/m, '$1\nupdated: 2026-12-15'), { saved: later });
+  v.write('wiki/glim/code/r2.md', withBlocks('Do thing two, edited.', 'same', 'old'), { saved: later });
+  v.write('wiki/glim/code/r3.md', withBlocks('Do thing three.', 'same', 'old'), { saved: later });
+
+  const listed = topics(v.run('review.mjs', ['status']).stdout);
+  assert.match(listed, /- glim\/code: 2 changed notes: r2, r3\n/);
+  assert.match(listed, /r2:\n\s+\+ \*\*Do:\*\* Do thing two, edited\.\n\s+- \*\*Do:\*\* Do thing two\./);
+  assert.match(listed, /r3: new/);
+  assert.doesNotMatch(listed, /r1/);
+});
