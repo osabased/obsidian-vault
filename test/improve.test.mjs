@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { makeVault, pageNote } from './fixture.mjs';
+import { makeVault, pageNote, gitIn } from './fixture.mjs';
 
 // The loop's contract, on a fixture vault with a stub fixer: no reason, no spend; changed inputs run the free replay,
 // and a drop in it is red; a fix that lowers the holdout never lands. Revert of a landed change is tested with the land
@@ -57,22 +57,40 @@ test('pages added or edited outside the loop are a reason, and the replay runs o
   assert.equal(d.replay?.metrics.n, 1, JSON.stringify(d));
 });
 
-test('a replay that drops an exam that passed is a red reason, and spends nothing', t => {
+test('a replay that drops an exam that passed is a red reason naming the page that made it fail, and spends nothing', t => {
   const v = makeVault(t);
   page(v, 'ledger', ['The ledger flushes every 30 seconds to slot_7.']);
+  page(v, 'saves', ['A save retries 4 times.']);
   exams(v, [
     { id: 'e1', q: 'How often does the ledger flush, and to which slot?', a: '30 seconds, slot_7' },
     { id: 'e2', q: 'How often does the ledger flush?', a: '30 seconds', must_not: ['slot_7'] },
   ]);
+  assert.equal(v.run('backup.mjs').code, 0);
   const first = improve(v, ['due']).replay;
   assert.deepEqual([first.per.e1.pass, first.per.e2.pass], [true, false], 'a must-not token beside the answer fails its exam');
   page(v, 'ledger', ['The ledger flushes often.']);
+  page(v, 'saves', ['A save retries 5 times.']);
   const r = improve(v, ['due']);
   const drop = r.reasons.find(x => x.name === 'exam-drop');
   assert.ok(drop?.red, JSON.stringify(r.reasons));
-  assert.match(drop.detail, /e1/);
+  assert.match(drop.detail, /by cause: page glim\/code\/ledger: e1$/);
   assert.equal(r.action, 'replayed');
   assert.equal(spent(v), '');
+});
+
+test('a drop that a commit to the tools made names that commit', t => {
+  const v = makeVault(t);
+  page(v, 'ledger', ['The ledger flushes every 30 seconds to slot_7.']);
+  exams(v, [{ id: 'e1', q: 'How often does the ledger flush, and to which slot?', a: '30 seconds, slot_7' }]);
+  v.checkout();
+  improve(v, ['due']);
+  const git = gitIn(v.root);
+  const lookup = 'tools/lib/handlers/lookup-call.mjs';
+  v.write(lookup, v.read(lookup).replace('export async function lookupCall(event) {', 'export async function lookupCall(event) {\n  if (event) return null;'));
+  git('commit', '-q', '-am', 'lookups find nothing');
+  git('commit', '-q', '--allow-empty', '-m', 'a later commit');
+  const drop = improve(v, ['due']).reasons.find(x => x.name === 'exam-drop');
+  assert.match(drop?.detail ?? '', /by cause: commit [0-9a-f]{7} \(lookups find nothing\): e1$/);
 });
 
 test('the grader takes a paraphrase of the answer, but not a sheet row id for a value', async t => {

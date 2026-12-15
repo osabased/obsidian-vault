@@ -105,6 +105,35 @@ export function sizeAt(dir, commit, file, { timeout }) {
 }
 export const showAt = (dir, commit, file, { timeout }) => run(['show'], [`${commit}:${file}`], { dir, timeout });
 
+// The calls improve.mjs makes on the vault's own repository, to find which commit to tools/ made an exam fail. top is the
+// work tree's top and sub a folder below it.
+const here = (top, args, input) => execFileSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: top, env: gitEnv(), input, timeout: 60000, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, maxBuffer: 256 << 20 });
+
+// The commits that change sub on the first-parent line of range, newest first, as { commit, parents, subject }.
+export function commitsTouching(top, sub, { range = 'HEAD', max = 60 } = {}) {
+  return here(top, ['log', '--first-parent', `--max-count=${max}`, '--format=%H%x09%P%x09%s', range, '--', sub]).toString('utf8').split('\n').filter(Boolean).map(line => {
+    const [commit, parents, subject] = line.split('\t');
+    return { commit, parents: parents.split(' ').filter(Boolean), subject };
+  });
+}
+
+// Each file under sub at commit, as [its path below sub, its text], read in one cat-file call.
+export function filesAt(top, commit, sub) {
+  const blobs = here(top, ['ls-tree', '-r', '-z', '--full-tree', commit, '--', sub]).toString('utf8').split('\0').filter(Boolean).flatMap(line => {
+    const tab = line.indexOf('\t');
+    const [, type, sha] = line.slice(0, tab).split(' ');
+    return type === 'blob' ? [{ sha, rel: line.slice(tab + 1).slice(sub.length + 1) }] : [];
+  });
+  const out = here(top, ['cat-file', '--batch'], blobs.map(b => `${b.sha}\n`).join(''));
+  let at = 0;
+  return blobs.map(({ rel }) => {
+    const nl = out.indexOf(10, at);
+    const size = Number(out.subarray(at, nl).toString('utf8').split(' ')[2]);
+    at = nl + 1 + size + 1;
+    return [rel, out.subarray(nl + 1, nl + 1 + size).toString('utf8')];
+  });
+}
+
 // The wiki backup: a repository whose git dir lies outside wiki/, so nothing is added to the folder Obsidian and the
 // tools walk. Its own config pins the identity and line endings, and its hooks folder is empty, so the vault's
 // pre-commit hook never runs on it. Paths are literal, since a page name may hold [ or *, and no ignore file applies,
@@ -141,6 +170,9 @@ export const backupLog = (gitDir, workTree, file, limit) => backupRun(gitDir, wo
 
 // The full hash rev names, or '' when it names no snapshot.
 export const backupCommit = (gitDir, workTree, rev) => backupRun(gitDir, workTree, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`], { ok: [0, 1, 128] }).out.trim();
+
+// The newest snapshot made at or before the ISO time at, or '' when none was.
+export const backupBefore = (gitDir, workTree, at) => backupRun(gitDir, workTree, ['rev-list', '--max-count=1', `--before=${at}`, 'HEAD'], { ok: [0, 128] }).out.trim();
 
 // The paths under file (a page or a folder) in the snapshot at rev; empty when rev has none.
 export const backupFiles = (gitDir, workTree, rev, file) => backupRun(gitDir, workTree, ['ls-tree', '-r', '--name-only', '-z', rev, '--', file], { ok: [0, 128] }).out.split('\0').filter(Boolean);
