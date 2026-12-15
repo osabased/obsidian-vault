@@ -1,5 +1,6 @@
-import { parentPort } from 'node:worker_threads';
-import { runExam } from './replay.mjs';
+import { parentPort, workerData } from 'node:worker_threads';
+
+const { runExam } = await import(workerData?.replay ?? './replay.mjs');
 
 parentPort.on('message', async exam => {
   try {

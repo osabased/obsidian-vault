@@ -147,11 +147,13 @@ export async function runExam(exam) {
 // A lookup is CPU-bound and runs alone in a thread, so a pool of worker threads replays the exams in parallel: 78 exams
 // took 88 s in one thread and 13 s in eight, with the same result for each.
 const POOL = Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 2)));
-function pooled(exams, size) {
+// replay names the replay.mjs whose runExam the workers call, such as a copy of an earlier commit's, and env their
+// environment.
+export function pooled(exams, size = POOL, { replay, env } = {}) {
   return new Promise((resolve, reject) => {
     const out = {};
     let next = 0;
-    const workers = Array.from({ length: Math.min(size, exams.length) }, () => new Worker(new URL('./replay-worker.mjs', import.meta.url)));
+    const workers = Array.from({ length: Math.min(size, exams.length) }, () => new Worker(new URL('./replay-worker.mjs', import.meta.url), { workerData: { replay }, ...(env && { env }) }));
     const end = err => { for (const w of workers) w.terminate(); if (err) reject(err); else resolve(out); };
     for (const w of workers) {
       const feed = () => { if (next < exams.length) w.postMessage(exams[next++]); };
