@@ -455,14 +455,15 @@ test('a page whose only change is a date-time stamp is unchanged, Markdown inclu
   assert.ok(lines(r).some(l => l.startsWith(`changed ${url}: `)), r.stdout);
 
   const code = indent => `\n\n\`\`\`python\nif hit:\n${indent}stop()\n\`\`\`\n`;
-  const was = `| Fee | **Kids**\n(Ages 5–8) |\n| --- | --- |\n| Fee1 | Yes |\n\n- See the [Standards](https://help.example.com/1).\n- Use Vec<String>.\n${code('    ')}`;
-  const markup = `| Fee | **Kids**<br>(Ages 5–8) |\n|  --- | --- |\n| Fee<sup>1</sup> | Yes |\n\n  - See the [Standards](https://about.example.com/standards).\n  - Use Vec<String>.\n${code('    ')}`;
+  const was = `| Fee | **Kids**\n(Ages 5–8) |\n| --- | --- |\n| Fee1 | Yes |\n\n- See the [Standards](https://help.example.com/1).\n- Use Vec<String> and \`<br>\`.\n${code('    ')}`;
+  const markup = `| Fee | **Kids**<br>(Ages 5–8) |\n|  --- | --- |\n| Fee<sup>1</sup> | Yes |\n\n  - See the [Standards](https://about.example.com/standards).\n  - Use Vec<String> and \`<br>\`.\n${code('    ')}`;
   saved(v, 'raw/refs/fee.md', { url: server.url('/fee.md'), fetched: '2026-12-07', sha256: sha256(was) }, was);
   server.set('/fee.md', { body: markup });
   r = await refresh(v);
   assert.ok(lines(r).includes(`unchanged ${server.url('/fee.md')} (same text)`), r.stdout);
   const typed = markup.replace('Vec<String>', 'Vec<u8>');
-  for (const now of [typed, typed.replace(code('    '), code('  '))]) {
+  const indented = typed.replace(code('    '), code('  '));
+  for (const now of [typed, indented, indented.replace('`<br>`', '`<sup>`')]) {
     server.set('/fee.md', { body: now });
     r = await refresh(v);
     assert.ok(lines(r).some(l => l.startsWith(`changed ${server.url('/fee.md')}: `)), r.stdout);

@@ -126,13 +126,14 @@ const maskTimes = text => text.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.
 // Markdown served again with a table's cells kept on one row with <br>, footnote marks in <sup>, lists indented or
 // written as <ul><li>, or a link pointing elsewhere reads the same. Notes quote Markdown as written or as it reads
 // (readings() in lib/quotes.mjs), and a link's target is in neither once the copy they cite stays. Only these few tags
-// go, so Vec<String> to Vec<u8> still counts, and fenced code is compared as written, where indentation is content.
+// go, so Vec<String> to Vec<u8> still counts, and code is compared as written, where indentation and tags are content.
 const isMarkdown = (url, got) => got.typedMarkdown || /\.(?:md|markdown|mdx)$/i.test(URL.parse(url)?.pathname ?? url);
+const MARKUP = /((`+)[\s\S]*?\2)|(<\/?(?:sup|sub)\s*>)|<\/?(?:br|ul|ol|li|p)\s*\/?>/gi;
 function markdownReading(md) {
   const out = [];
   let fence = null, prose = [];
   const flush = () => {
-    const text = markdownText(maskTimes(prose.join('\n')).replace(/<\/?(?:sup|sub)\s*>/gi, '').replace(/<\/?(?:br|ul|ol|li|p)\s*\/?>/gi, '\n'));
+    const text = markdownText(maskTimes(prose.join('\n')).replace(MARKUP, (_, code, _ticks, inline) => code ?? (inline ? '' : '\n')));
     out.push(text.replace(/^[ \t]*[-+][ \t]+/gm, '').replace(/\s+/g, ' ').trim());
     prose = [];
   };
@@ -422,9 +423,7 @@ function checkGit(chain, { data, body }) {
   if (size > maxBytes) throw new Failed(`body over ${maxBytes} bytes`);
   const text = asText(showAt(dir, newest, data.path, { timeout }));
   // A change reverted upstream leaves the text the latest copy holds, and a copy of it would mark its notes for nothing.
-  if (text === body || (/\.(?:md|markdown|mdx)$/i.test(data.path) && markdownReading(text) === markdownReading(body))) {
-    return { result: 'unchanged', note: ` (same text at ${newest.slice(0, 8)})` };
-  }
+  if (text === body) return { result: 'unchanged', note: ` (same text at ${newest.slice(0, 8)})` };
   return {
     result: 'changed',
     copy: { after: latest, hash: newest, ext: '.md', text, fields: { repo, path: data.path, commit: newest, fetched: today(), replaces: latest } },
