@@ -14,6 +14,7 @@ import { sweep } from '../queue.mjs';
 import { failures, failureLine, shown as canaryShown } from '../canary.mjs';
 import { arrivalsDue, arrivalLine, arrivalsShown } from '../arrivals.mjs';
 import { startCheck, foundWaiting, handOff } from '../radar.mjs';
+import { outcomeProblems, records, unshown, markShown as outcomesShown } from '../outcomes.mjs';
 
 function errorsNote() {
   const errors = errorsSinceLint();
@@ -224,6 +225,8 @@ export async function start(event, agent) {
   const lostAt = lead.push(lost.map(arrivalLine).join('\n')) - 1;
   const found = again || unattended || !registered ? [] : guarded('radar', foundWaiting, []);
   const radarAt = lead.push(radarNote(found)) - 1;
+  const failing = again || unattended ? [] : guarded('outcomes', () => unshown(outcomeProblems(records(), { cheapOnly: true })), []);
+  const failingAt = lead.push(failing.map(p => `Vault: ${p.msg}. Tell the user in your first reply.`).join('\n')) - 1;
   // Errors rank first, then the line for a folder no domain reaches, the always rules, the instructions for proposing
   // and recording, and the topics.
   // A build rewrites pages' TL;DRs, so the other notes' times read before it are read again, all at once, since one stat
@@ -257,6 +260,7 @@ export async function start(event, agent) {
   if (told && kept[toldAt]) guarded('default note', markTold);
   if (toldOff && kept[toldOffAt]) guarded('off note', () => markTold(TOLD_OFF()));
   if (broken.length && kept[canaryAt]) guarded('canary shown', () => canaryShown(event.session, broken.map(r => r.key)));
+  if (failing.length && kept[failingAt]) guarded('outcomes shown', () => outcomesShown(failing));
   if (lost.length && kept[lostAt]) guarded('arrivals shown', () => arrivalsShown(event.session, lost.map(f => f.key)));
   if (registered && kept[lead.length]) {
     markShown(event.session, always.keys);

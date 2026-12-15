@@ -35,6 +35,7 @@ import {
   KINDS, LOCATORS, hashFile, lineCount, clockTime, parseLocator, anchorsIn, derivedAnchors, manifestLine, sourceProblems, refSources, cachedHashes, plainFiles,
   sourceChains, noteCitations, knowledgeDays, newerCopies, copyStem, sourceIds, alsoSaved,
 } from './sources.mjs';
+import { outcomeProblems, records } from './outcomes.mjs';
 
 export const tally = found => {
   const errors = found.filter(f => f.level === 'error').length;
@@ -156,6 +157,7 @@ export function lint(notes = loadNotes(), chains = sourceChains()) {
   lintTopics(notes, domains, add);
   lintTopicPages(notes, add);
   lintSourcePages(notes, chains, add);
+  for (const p of outcomeProblems({ ...records(), notes, chains })) add('warn', p.file, p.msg);
   lintFacts(notes, add);
   lintRowCites(notes, add);
   lintOrphans(notes, resolve, add);

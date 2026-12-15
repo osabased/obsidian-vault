@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { vaultPath, vaultRel, withLock, isFileAt, writeText } from './lib/vault.mjs';
+import { vaultPath, vaultRel, withLock, isFileAt, writeText, writeJson } from './lib/vault.mjs';
 import { backupInit, backupSnapshot, backupLog, backupFiles, backupRestore, backupCommit } from './lib/git.mjs';
 
 const USAGE = `usage: node tools/backup.mjs [snapshot]
@@ -40,6 +40,8 @@ try {
       if (!fs.existsSync(path.join(GIT_DIR, 'HEAD'))) writeText(path.join(GIT_DIR, 'README.txt'), README);
       const first = backupInit(GIT_DIR, WIKI);
       const { commit, files } = backupSnapshot(GIT_DIR, WIKI, `snapshot ${new Date().toISOString()}`);
+      // A snapshot with nothing to commit leaves the repository as it was, so the outcome checks read this instead.
+      writeJson(vaultPath('.state', 'backup.json'), { at: new Date().toISOString() });
       console.log(commit ? `${first ? 'created the backup; ' : ''}snapshot ${commit}: ${files} changed file${files === 1 ? '' : 's'}` : 'no changes since the last snapshot');
     });
   } else {
