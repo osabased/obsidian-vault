@@ -1,0 +1,67 @@
+import fs from 'node:fs';
+import { vaultPath, readJsonSafe, writeJson, statePath, today, withLock } from './vault.mjs';
+import { watching } from './radar.mjs';
+import { namelessSources } from './sources.mjs';
+import { isSourcePage } from './rules.mjs';
+
+// What each process the vault runs unasked leaves true when it worked, told from the records it keeps. A process that
+// fails without an error, such as a hand-off a session never acts on, shows only here. A check counts the chances the
+// process had rather than days, since nothing runs on a day without a session. A cheap check reads only small state
+// files and runs at session start too; the rest run in lint alone. Each returns its problems as { key, file, msg }.
+const DAY = 864e5;
+const dayOf = t => (Date.parse(t) ? today(new Date(t)) : '');
+
+export const OUTCOMES = [
+  {
+    name: 'upkeep',
+    cheap: true,
+    // A session offered upkeep is told to start it in a subagent; only that subagent's end, or a /lint, records it ran.
+    check: ({ lint, day }) => {
+      const offered = lint.nudged;
+      if (!offered || offered >= day) return [];
+      const ran = [lint.upkeep, lint.at, lint.done].map(dayOf).filter(d => d >= offered);
+      return ran.length ? [] : [{ key: `upkeep:${offered}`, file: '.state/lint.json', msg: `upkeep was offered to a session on ${offered} and hasn't run since: no session started it. Run /lint in the vault, or start upkeep when a session offers it` }];
+    },
+  },
+  {
+    name: 'radar check',
+    cheap: true,
+    // The check runs as a process of its own, so one that dies or hangs after it starts leaves no error, only no record.
+    check: ({ lint, radar, day, watched }) => {
+      const started = lint.radar;
+      if (!watched || !started || started >= day || dayOf(radar?.at) >= started) return [];
+      return [{ key: `radar:${started}`, file: '.state/radar.json', msg: `the radar's check started on ${started} recorded no result, so new release notes may go unseen. Run \`node tools/refresh.mjs --radar\` in the vault to see why` }];
+    },
+  },
+  {
+    name: 'sources taken in',
+    // A source no source page names is one an /ingest or a radar run stopped short of; a day's grace leaves room for one still running.
+    check: ({ notes, chains, now }) => namelessSources(notes.filter(isSourcePage), chains).flatMap(f => {
+      const days = Math.floor((now - fs.statSync(vaultPath(f)).mtimeMs) / DAY);
+      return days >= 2 ? [{ key: `source:${f}`, file: f, msg: `saved ${days} days ago and no source page names it. Take it in as /ingest does` }] : [];
+    }),
+  },
+];
+
+export const records = () => ({
+  lint: readJsonSafe(vaultPath('.state', 'lint.json')) ?? {},
+  radar: readJsonSafe(vaultPath('.state', 'radar.json')),
+  watched: watching(),
+  day: today(),
+  now: Date.now(),
+});
+
+export const outcomeProblems = (ctx, { cheapOnly = false } = {}) =>
+  OUTCOMES.filter(o => !cheapOnly || o.cheap).flatMap(o => o.check(ctx).map(p => ({ ...p, name: o.name })));
+
+// Session start tells of each problem once a day, so one the user can't fix at once doesn't crowd every session.
+const shownFile = () => statePath('outcomes.json');
+export const unshown = problems => {
+  const shown = readJsonSafe(shownFile())?.shown ?? {};
+  return problems.filter(p => shown[p.key] !== today());
+};
+export const markShown = problems => withLock(`${shownFile()}.lock`, () => {
+  const day = today();
+  const kept = Object.fromEntries(Object.entries(readJsonSafe(shownFile())?.shown ?? {}).filter(([, d]) => d === day));
+  writeJson(shownFile(), { shown: { ...kept, ...Object.fromEntries(problems.map(p => [p.key, day])) } });
+});
