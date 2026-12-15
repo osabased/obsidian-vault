@@ -98,6 +98,7 @@ A. Source-exam headroom experiment (paid, ≤ $3). B. Free gate `due`, the repla
 - Choices the code doesn't show:
   - The code input is the `.live` tree `toolsTree()` names, and a hash of the files when the run is from the working `tools/`, where `toolsTree()` is always `working`.
   - The replay asks from the vault folder, so it reads every domain, and its usage rows are marked as the vault's, which the unused-pages list leaves out.
+  - An exam-drop's causes come from arms run with the index off, since each copy of the tools would build an index of its own. With the index off, 253 of the 270 exams passed on 2026-12-15, against 262 with it, so a drop in an exam only the index passes is named `not reproduced with the index off`. The last replay's tools are found by hashing the first-parent commits to `tools/` the way the code input hashes the working tree, so a run from a `.live` copy, whose input is a tree name, isn't traced to a commit.
   - It builds this version's index first, since saved sources reach a lookup through the index alone.
   - A drop is an exam id that passed in the last recorded replay and fails now. The last recorded replay is the baseline even when it was red, so a drop is reported once.
   - Must-not tokens are judged in the answer's window, since raw/ keeps a source's older copies.

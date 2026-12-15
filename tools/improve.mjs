@@ -11,7 +11,8 @@ import { checkTable, readExams, replay, pooled, examsFile } from './lib/improve/
 const USAGE = `usage: node tools/improve.mjs due [--json]
 due hashes the vault's inputs (each page's text, the tools, the list of saved sources, the exams) and compares them with
 the last run's. When they changed, it replays the exams through the vault's own lookup, for free, and reports a drop
-against the last replay as red. /lint runs it after its refresh. Each run appends a row to .state/improve/rounds.jsonl.
+against the last replay as red, naming for each dropped exam the commit to tools/ or the page that made it fail, found
+by replaying only those exams with the index off. /lint runs it after its refresh. Each run appends a row to .state/improve/rounds.jsonl.
 It runs no model and spends nothing.`;
 
 // The change journal's kind for a page the loop itself lands, which is never a reason to run again.
@@ -151,9 +152,9 @@ const commitLabel = x => `commit ${x.commit.slice(0, 7)} (${x.subject.length > 7
 // and the config, so the tools copied into it take it as their vault and nothing they write reaches this one. Today's
 // tools on today's pages come first: an exam that passes there failed only through the index. Then the last replay's
 // tools on today's pages, narrowed to a commit to tools/, and today's tools on the last replay's pages from the wiki
-// backup, narrowed to a page.
+// backup, narrowed to a page. An exam neither fixes alone gets both at once.
 async function traced(root, ids, c) {
-  if (c.lastInputs !== inputsHash(c.before)) return "not traced: the last replay's inputs weren't kept";
+  if (c.lastInputs !== inputsHash(c.before)) return new Map(ids.map(id => [id, "not traced: the last replay's inputs weren't kept"]));
   writeState(path.join(root, 'vault.config.json'), fs.readFileSync(vaultPath('vault.config.json'), 'utf8'));
   const local = readJsonSafe(vaultPath('vault.local.json'));
   const mine = local && typeof local === 'object' && !Array.isArray(local) ? local : {};
@@ -184,6 +185,7 @@ async function traced(root, ids, c) {
   for (const id of indexOnly) cause.set(id, 'not reproduced with the index off');
   let left = ids.filter(id => !indexOnly.has(id));
 
+  let goodTools = c.before.code === c.now.code ? nowTools : null;
   const top = topOf(toolsPath());
   if (left.length && c.before.code !== c.now.code && !top) unchecked.push('tools/ is in no git repository');
   else if (left.length && c.before.code !== c.now.code) {
@@ -198,7 +200,8 @@ async function traced(root, ids, c) {
       const arms = line.slice(Math.max(newest, 0), good).reverse();
       if (newest < 0) arms.push({ commit: null });
       const run = x => passing(x.commit ? toolsAt(x.commit, filesAt(top, x.commit, sub)) : nowTools, left);
-      const fixed = await run(line[good]);
+      goodTools = toolsAt(line[good].commit, filesAt(top, line[good].commit, sub));
+      const fixed = await passing(goodTools, left);
       const failsAt = async (half, want) => {
         const pass = await run(half.at(-1));
         return new Set(want.filter(id => !pass.has(id)));
@@ -218,12 +221,20 @@ async function traced(root, ids, c) {
   const gitDir = vaultPath('.claude', 'backups', 'wiki.git');
   const snapshot = left.length && changed.length && fs.existsSync(path.join(gitDir, 'HEAD')) ? backupBefore(gitDir, vaultPath('wiki'), c.before.at) : '';
   if (left.length && changed.length && !snapshot) unchecked.push('no wiki backup is from before the last replay');
-  else if (snapshot) {
+  const old = new Map();
+  const putBack = async (pages, want, tools = nowTools) => {
+    for (const rel of old.keys()) {
+      const text = pages.has(rel) ? old.get(rel) : current.get(rel) ?? null;
+      if (text === null) removeState(at(rel));
+      else writeState(at(rel), text);
+    }
+    return passing(tools, want);
+  };
+  if (snapshot) {
     const held = new Set(backupFiles(gitDir, vaultPath('wiki'), snapshot, '.'));
     const wanted = changed.map(rel => rel.slice('wiki/'.length)).filter(f => held.has(f));
     if (wanted.length) backupRestore(gitDir, stateDir('improve', 'trace', 'old'), snapshot, wanted);
     // A page is put back only as the last replay read it: one added since is taken out, and one the backup holds otherwise is left.
-    const old = new Map();
     for (const rel of changed) {
       if (!(rel in c.before.pages)) old.set(rel, null);
       else if (held.has(rel.slice('wiki/'.length))) {
@@ -232,14 +243,6 @@ async function traced(root, ids, c) {
       }
     }
     if (old.size < changed.length) unchecked.push(`${changed.length - old.size} changed pages aren't in the backup as the last replay read them`);
-    const putBack = async (pages, want) => {
-      for (const rel of old.keys()) {
-        const text = pages.has(rel) ? old.get(rel) : current.get(rel) ?? null;
-        if (text === null) removeState(at(rel));
-        else writeState(at(rel), text);
-      }
-      return passing(nowTools, want);
-    };
     const all = [...old.keys()];
     const fixed = all.length ? await putBack(new Set(all), left) : new Set();
     const found = await narrow(all, [...fixed], (half, want) => putBack(new Set(half), want));
@@ -247,9 +250,11 @@ async function traced(root, ids, c) {
     left = left.filter(id => !fixed.has(id));
   }
 
-  for (const id of left) cause.set(id, `no cause found${unchecked.length ? ` (${unchecked.join('; ')})` : ' in the tools or pages'}`);
-  const groups = Map.groupBy(ids, id => cause.get(id));
-  return [...groups].map(([why, list]) => `${why}: ${named(list)}`).join('; ');
+  if (left.length && goodTools && old.size === changed.length) {
+    const both = c.before.code !== c.now.code && old.size ? await putBack(new Set(old.keys()), left, goodTools) : new Set();
+    for (const id of left) cause.set(id, both.has(id) ? "the last replay's tools and pages together" : "fails with the index off on the last replay's tools and pages too");
+  } else for (const id of left) cause.set(id, `no cause found (${unchecked.join('; ')})`);
+  return cause;
 }
 
 async function traceDrops(ids, c) {
@@ -258,7 +263,7 @@ async function traceDrops(ids, c) {
   try {
     return await traced(stateDir('improve', 'trace'), ids, c);
   } catch (e) {
-    return `not traced: ${e?.message ?? e}`;
+    return new Map(ids.map(id => [id, `not traced: ${e?.message ?? e}`]));
   } finally {
     removeDir(root);
   }
@@ -279,7 +284,12 @@ async function due() {
       c.lastInputs = last?.inputs;
       if (c.last) reasons.push(...fired(ALARMS, c, true));
       const drop = reasons.find(r => r.name === 'exam-drop');
-      if (drop) drop.detail += `; by cause: ${await traceDrops(droppedIn(c), c)}`;
+      if (drop) {
+        const ids = droppedIn(c);
+        const cause = await traceDrops(ids, c);
+        drop.detail += `; by cause: ${[...Map.groupBy(ids, id => cause.get(id))].map(([why, list]) => `${why}: ${named(list)}`).join('; ')}`;
+        drop.causes = Object.fromEntries(ids.map(id => [id, cause.get(id)]));
+      }
     }
     writeText(INPUTS(), JSON.stringify({ at: new Date().toISOString(), ...now }));
   }

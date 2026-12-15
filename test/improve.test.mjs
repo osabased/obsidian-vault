@@ -78,19 +78,45 @@ test('a replay that drops an exam that passed is a red reason naming the page th
   assert.equal(spent(v), '');
 });
 
-test('a drop that a commit to the tools made names that commit', t => {
+test('a drop that a commit to the tools made names that commit, inside the merge that brought it', t => {
   const v = makeVault(t);
   page(v, 'ledger', ['The ledger flushes every 30 seconds to slot_7.']);
   exams(v, [{ id: 'e1', q: 'How often does the ledger flush, and to which slot?', a: '30 seconds, slot_7' }]);
   v.checkout();
   improve(v, ['due']);
   const git = gitIn(v.root);
+  const harmless = n => {
+    v.write(`tools/lib/harmless-${n}.mjs`, `export const n = ${n};\n`);
+    git('add', '-A', 'tools');
+    git('commit', '-q', '-m', `harmless ${n}`);
+  };
+  harmless(1);
+  git('checkout', '-q', '-b', 'side');
+  harmless(2);
   const lookup = 'tools/lib/handlers/lookup-call.mjs';
   v.write(lookup, v.read(lookup).replace('export async function lookupCall(event) {', 'export async function lookupCall(event) {\n  if (event) return null;'));
   git('commit', '-q', '-am', 'lookups find nothing');
-  git('commit', '-q', '--allow-empty', '-m', 'a later commit');
+  git('checkout', '-q', '-');
+  git('merge', '-q', '--no-ff', '-m', 'merge side', 'side');
+  harmless(3);
   const drop = improve(v, ['due']).reasons.find(x => x.name === 'exam-drop');
   assert.match(drop?.detail ?? '', /by cause: commit [0-9a-f]{7} \(lookups find nothing\): e1$/);
+  assert.match(drop.causes.e1, /^commit [0-9a-f]{7} \(lookups find nothing\)$/);
+});
+
+test('a drop that needs the old tools and the old pages both says so', t => {
+  const v = makeVault(t);
+  page(v, 'ledger', ['The ledger flushes every 30 seconds to slot_7.']);
+  exams(v, [{ id: 'e1', q: 'How often does the ledger flush, and to which slot?', a: '30 seconds, slot_7' }]);
+  v.checkout();
+  assert.equal(v.run('backup.mjs').code, 0);
+  improve(v, ['due']);
+  const lookup = 'tools/lib/handlers/lookup-call.mjs';
+  v.write(lookup, v.read(lookup).replace('export async function lookupCall(event) {', 'export async function lookupCall(event) {\n  if (event) return null;'));
+  gitIn(v.root)('commit', '-q', '-am', 'lookups find nothing');
+  page(v, 'ledger', ['The ledger flushes often.']);
+  const drop = improve(v, ['due']).reasons.find(x => x.name === 'exam-drop');
+  assert.equal(drop?.causes?.e1, "the last replay's tools and pages together", JSON.stringify(drop));
 });
 
 test('the grader takes a paraphrase of the answer, but not a sheet row id for a value', async t => {
