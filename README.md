@@ -95,7 +95,7 @@ Shared defaults live in `vault.config.json`; your own settings and this machine'
 | `domains.<d>.paths` | This machine's project folders for a domain (the `domain` tool adds them once you agree). |
 | `autonomy` | Capture `auto`/`manual` and what asks first, for the vault or one domain (set it with `/obsidian-vault:vault`). |
 | `rules` | `true` turns rules on. |
-| `refresh.series` | URLs with `{n}` for the radar to watch. This repo's shared config watches Roblox's release notes; set `[]` to watch nothing. |
+| `refresh.series` | URLs with `{n}` for the radar to watch, such as `https://create.roblox.com/docs/release-notes/release-notes-{n}`. None by default, so the radar does nothing until you add one. |
 | `lint.upkeep` | `false` turns off upkeep and the radar. |
 | `delivery.promptExcerpts` | Characters of matching page text to add to a prompt (0, off, by default; 6000 is a working size). |
 | `canary.on` | `true` turns on the canary, which spends your account on a short headless run after each update. |
