@@ -3,6 +3,8 @@ import { config, vaultPath, readJsonSafe, writeJson, statePath, today, withLock 
 import { watching } from './radar.mjs';
 import { namelessSources } from './sources.mjs';
 import { isSourcePage } from './rules.mjs';
+import { buildTimes } from './cache.mjs';
+import { unswept } from './queue.mjs';
 
 // What each process the vault runs unasked leaves true when it worked, told from the records it keeps. A process that
 // fails without an error, such as a hand-off a session never acts on, shows only here. A process that runs only when a
@@ -10,7 +12,9 @@ import { isSourcePage } from './rules.mjs';
 // reads its records through ctx.state, so a new process is one entry here. A cheap check reads only small state files
 // and runs at session start too; the rest run in lint alone. Each returns its problems as { key, file, msg }.
 const DAY = 864e5;
+const HOUR = 36e5;
 const dayOf = t => (Date.parse(t) ? today(new Date(t)) : '');
+const ago = (now, t) => `${Math.floor((now - t) / DAY)} days ago`;
 
 export const OUTCOMES = [
   {
@@ -38,6 +42,62 @@ export const OUTCOMES = [
     },
   },
   {
+    name: 'radar hand-off',
+    cheap: true,
+    // A find stays until it is taken in and is handed on each day, so one handed on an earlier day is one no session took in.
+    check: ({ state, day }) => {
+      const radar = state('radar.json');
+      const found = Array.isArray(radar?.found) ? radar.found.length : 0;
+      if (!found || !radar.handed || radar.handed >= day) return [];
+      return [{ key: `hand-off:${radar.handed}`, file: '.state/radar.json', msg: `${found} radar find${found === 1 ? '' : 's'} handed to a session on ${radar.handed} ${found === 1 ? 'is' : 'are'} still not taken in: no session started the radar agent. Start it when a session offers it, or take them in as /ingest does` }];
+    },
+  },
+  {
+    name: 'tidy',
+    cheap: true,
+    // Each day's first session start tidies before this check runs, and records only a tidy that finished.
+    check: ({ state, now }) => {
+      const at = Date.parse(state('tidy.json')?.at);
+      if (!at || now - at < 2 * DAY) return [];
+      return [{ key: `tidy:${dayOf(state('tidy.json').at)}`, file: '.state/tidy.json', msg: `tidy last finished ${ago(now, at)}: session start clears at most delivery.tidyMaxMarkers old session files a day, or it failed (see .state/errors.log). /lint clears them all` }];
+    },
+  },
+  {
+    name: 'build',
+    cheap: true,
+    // A build session start stops at its budget is left to the index watcher, build.mjs or a start an hour on.
+    check: ({ build, now }) => {
+      const { built, stopped } = build();
+      if (!built || stopped <= built || stopped - built < DAY || now - stopped < HOUR) return [];
+      return [{ key: `build:${dayOf(built)}`, file: '.state/cache/.built.json', msg: `the generated files were last built in full ${ago(now, built)}; each build since stopped at session start's budget, so index.md, active.md and the TL;DRs lag the notes. Run \`node tools/build.mjs\` in the vault` }];
+    },
+  },
+  {
+    name: 'sweep',
+    cheap: true,
+    // Session start sweeps an offer its session left once that session is quiet, and skips the sweep when the locks are busy.
+    check: ({ unswept: left }) => {
+      const offers = left();
+      if (!offers.length) return [];
+      const oldest = offers.reduce((a, o) => (Date.parse(o.at) < Date.parse(a.at) ? o : a));
+      return [{ key: `sweep:${oldest.id}`, file: '.state/offers', msg: `${offers.length} offer${offers.length === 1 ? '' : 's'} left by quiet sessions, the oldest from ${dayOf(oldest.at)}, ${offers.length === 1 ? 'has' : 'have'} gone a day past queue.sweepAfterHours without reaching the review queue. Session start's sweep is failing or skipped; see .state/errors.log` }];
+    },
+  },
+  {
+    name: 'backup',
+    cheap: true,
+    // /lint and upkeep snapshot wiki/ as their first step, so one that ran with no snapshot near it skipped or lost it.
+    check: ({ state, now }) => {
+      const lint = state('lint.json') ?? {};
+      const ran = Math.max(...[lint.at, lint.upkeep].map(t => Date.parse(t) || 0));
+      if (!ran) return [];
+      const repo = vaultPath('.claude', 'backups', 'wiki.git', 'logs', 'HEAD');
+      const last = Math.max(Date.parse(state('backup.json')?.at) || 0, fs.statSync(repo, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+      if (ran - last < 6 * HOUR) return [];
+      return [{ key: `backup:${dayOf(new Date(ran))}`, file: '.claude/backups/wiki.git', msg: last ? `wiki/ was last backed up ${ago(now, last)}, before the /lint or upkeep of ${dayOf(new Date(ran))}, whose first step backs it up. Run \`node tools/backup.mjs\` in the vault` : `wiki/ has no backup though /lint or upkeep ran on ${dayOf(new Date(ran))}. Run \`node tools/backup.mjs\` in the vault` }];
+    },
+  },
+  {
     name: 'sources taken in',
     // A source no source page names is one an /ingest or a radar run stopped short of; a day's grace leaves room for one still running.
     check: ({ notes, chains, now }) => namelessSources(notes.filter(isSourcePage), chains).flatMap(f => {
@@ -50,7 +110,7 @@ export const OUTCOMES = [
 export const records = () => {
   const read = new Map();
   const state = file => (read.has(file) ? read.get(file) : read.set(file, readJsonSafe(vaultPath('.state', file))).get(file));
-  return { state, config: config(), day: today(), now: Date.now() };
+  return { state, config: config(), day: today(), now: Date.now(), build: buildTimes, unswept };
 };
 
 export const outcomeProblems = (ctx, { cheapOnly = false } = {}) =>

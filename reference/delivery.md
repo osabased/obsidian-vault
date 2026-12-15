@@ -51,9 +51,14 @@ A free self-check (`tools/lib/arrivals.mjs`) runs when an attended session ends 
 A process that fails without an error, such as a hand-off no session acts on, shows only in what it didn't leave behind. `tools/lib/outcomes.mjs` lists what each process the vault runs unasked leaves true when it worked, and how to tell from its records. A check of a process that runs only when a session starts counts the chances it had, not days, so a week away flags nothing. Lint warns of each problem. Session start names the problems found from small state files in one line each, once a day, to a session someone attends. The checks are:
 - upkeep offered on an earlier day that neither upkeep nor `/lint` has run since, unless `lint.upkeep` is `false`;
 - a radar check started on an earlier day that recorded no result (a series that failed goes to `.state/errors.log` instead);
+- radar finds handed to a session on an earlier day that no session has taken in;
+- a tidy that last finished 2 or more days ago;
+- builds that kept stopping at session start's budget for a day past the last full one;
+- offers that quiet sessions left a day past `queue.sweepAfterHours` without reaching the review queue;
+- a `/lint` or upkeep with no backup of `wiki/` within 6 hours before it (`node tools/backup.mjs` records each snapshot in `.state/backup.json`);
 - a source saved in `raw/refs/` 2 or more days ago that no source page names, which is lint's alone.
 
-A new process gets one entry there.
+The rest report on their own: the hook-error line covers a hook that throws, the arrivals self-check and the canary cover hook output that never reaches a session, `/lint`'s status names the source checks that failed, and lint compares `recheck.model` with the models in use. Search reads a note changed since the index was built from its file, so a dead index watcher costs speed, not results. A new process gets one entry there.
 
 ## Vault tools
 

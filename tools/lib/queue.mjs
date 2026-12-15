@@ -102,8 +102,7 @@ function why(o, entry) {
 // entry can't be read. waitMs caps the wait for both locks together, so a session start can leave the sweep to the next
 // one. Most starts find nothing to sweep, so the locks and the queue's rows are taken only once a read without them finds
 // an offer; a caller that read the offers a moment before passes them as offers for that read.
-export function sweep(self, { waitMs = 5000, offers } = {}) {
-  const hours = config().queue.sweepAfterHours;
+function sweeping(self, hours) {
   const registries = new Map();
   const registered = sid => {
     if (!registries.has(sid)) {
@@ -114,7 +113,14 @@ export function sweep(self, { waitMs = 5000, offers } = {}) {
     return registries.get(sid);
   };
   const quiet = sid => { const read = registered(sid); return read !== null && quietSince(read.entry, hours); };
-  const due = o => o.session !== String(self) && o.kind !== 'mode' && ['held', 'pending'].includes(o.state) && quiet(o.session);
+  return { registered, due: o => o.session !== String(self) && o.kind !== 'mode' && ['held', 'pending'].includes(o.state) && quiet(o.session) };
+}
+
+// The offers a sweep has had a day past its time to take and hasn't.
+export const unswept = () => allOffers().filter(sweeping(null, config().queue.sweepAfterHours + 24).due);
+
+export function sweep(self, { waitMs = 5000, offers } = {}) {
+  const { registered, due } = sweeping(self, config().queue.sweepAfterHours);
   const unlocked = offers ?? allOffers();
   if (!unlocked.some(due)) return 0;
   // An offer on a rule that has since ended can't be kept, so it isn't queued. The notes are every domain's, since the

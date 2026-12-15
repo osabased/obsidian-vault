@@ -448,6 +448,8 @@ export function cleanFromGit(notes, stamp) {
 // A dot name, so no folder of wiki/ shares the file.
 const BUILT = () => vaultPath(...CACHE, '.built.json');
 const STOPPED = () => vaultPath(...CACHE, '.stopped.json');
+// When a build last finished and last stopped at its budget, or 0 for never.
+export const buildTimes = () => Object.fromEntries([['built', BUILT()], ['stopped', STOPPED()]].map(([k, f]) => [k, fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0]));
 const CONFIG = '.config';
 const CODE = '.derive';
 
