@@ -33,7 +33,7 @@ import { loadExtractor } from './extractors.mjs';
 import { CLOSING, kindsThat } from './queue.mjs';
 import {
   KINDS, LOCATORS, hashFile, lineCount, clockTime, parseLocator, anchorsIn, derivedAnchors, manifestLine, sourceProblems, refSources, cachedHashes, plainFiles,
-  sourceChains, noteCitations, knowledgeDays, newerCopies, copyStem, sourceIds, alsoSaved,
+  sourceChains, noteCitations, knowledgeDays, newerCopies, copyStem, sourceIds, alsoSaved, namelessSources,
 } from './sources.mjs';
 
 export const tally = found => {
@@ -533,6 +533,12 @@ function lintSourcePages(notes, chains, add) {
   for (const pages of by.values()) {
     if (pages.length < 2) continue;
     for (const p of pages) add('warn', p.rel, `another source page is on this source: ${pages.filter(x => x !== p).map(x => x.key).join(', ')}. Merge them into one`);
+  }
+  // A save no page took in fails silently: the radar's hand-off or an /ingest can stop before the source page, and the
+  // vault then holds a source no lookup finds. A day's grace leaves room for an ingest still running.
+  for (const f of namelessSources(notes.filter(isSourcePage), chains)) {
+    const days = Math.floor((Date.now() - fs.statSync(vaultPath(f)).mtimeMs) / 864e5);
+    if (days >= 2) add('warn', f, `saved ${days} days ago and no source page names it, so no lookup finds what it says. Take it in as /ingest does`);
   }
 }
 

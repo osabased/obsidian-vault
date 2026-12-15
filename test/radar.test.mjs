@@ -1,4 +1,5 @@
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { makeVault, serve, sha256, withFields, sessionId, sourcePage } from './fixture.mjs';
 
@@ -102,4 +103,14 @@ test('a radar check that finds nothing starts no agent', async t => {
   await checked(v);
   const next = v.startSession(sessionId())?.hookSpecificOutput.additionalContext ?? '';
   assert.doesNotMatch(next, /radar/, next);
+});
+
+test('lint warns of a source saved days ago that no source page takes in', async t => {
+  const v = makeVault(t);
+  const old = new Date(Date.now() - 3 * DAY);
+  for (const name of ['left', 'paged', 'fresh']) v.write(`raw/refs/${name}.md`, `The ${name} source.`);
+  for (const name of ['left', 'paged']) fs.utimesSync(v.at('raw', 'refs', `${name}.md`), old, old);
+  v.write('wiki/glim/code/paged.md', sourcePage({ source: 'raw/refs/paged.md' }));
+  const found = (await v.import('lib/lint.mjs')).lint().filter(f => f.file.startsWith('raw/refs/')).map(f => f.file);
+  assert.deepEqual(found, ['raw/refs/left.md']);
 });
