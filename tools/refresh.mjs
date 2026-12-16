@@ -553,7 +553,7 @@ async function refresh(all) {
           writeText(vaultPath(...r.copy.rel.split('/')), `${frontmatter(r.copy.fields)}${r.copy.text}`);
         }
         sources[id] = r.result === 'failed'
-          ? { ...w, tried: day, fails: nextFails(w, r.result), result: 'failed', why: r.why }
+          ? { ...w, tried: day, fails: nextFails(w), result: 'failed', why: r.why }
           : { ...w, checked: day, every: nextEvery(w, r.result, isDue(w, day)), fails: null, result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
       }
       // A page of a series another run saved since is that run's to report.

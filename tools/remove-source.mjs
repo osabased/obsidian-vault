@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { vaultPath, inside, filesIn, today, appendLog, moveAside, plural } from './lib/vault.mjs';
+import { vaultPath, vaultRel, inside, filesIn, today, appendLog, moveAside, plural } from './lib/vault.mjs';
 import { loadNotes, isSourcePage } from './lib/rules.mjs';
 import { sourceChains, sourceIds, noteCitations, alsoSaved, refSources, hashFile, copyStem } from './lib/sources.mjs';
 import { build } from './lib/build.mjs';
@@ -10,13 +10,15 @@ Sets a saved source aside: every copy of it in raw/refs/ and the text extract.mj
 under raw/removed/, which --undo puts back. It refuses a source a note cites, and a file in a bundle folder.`;
 
 const fail = (msg, code = 1) => { console.error(msg); process.exit(code); };
-const REMOVED = vaultPath('raw', 'removed');
-const exists = rel => fs.existsSync(vaultPath(...rel.split('/')));
-// The vault-relative path of a file or folder named on the command line, absolute or from the vault, or null when it is
-// outside the vault.
-const relOf = arg => inside(vaultPath(), arg, vaultPath());
+const abs = rel => vaultPath(...rel.split('/'));
+const REMOVED = abs('raw/removed');
+const exists = rel => fs.existsSync(abs(rel));
+// A path on the command line is taken from the vault, wherever the shell is.
+const relOf = arg => vaultRel(arg, vaultPath());
 // A move takes away the folders it left empty, down to raw/refs/ or derived/.
-const topOf = rel => vaultPath(...rel.split('/').slice(0, rel.startsWith('raw/') ? 2 : 1));
+const topOf = rel => abs(rel.split('/').slice(0, rel.startsWith('raw/') ? 2 : 1).join('/'));
+// Under build.lock, as refresh saves copies, so a build can't read raw/refs/ halfway through.
+const moveAll = (pairs, stop) => build({ apply: derived => { for (const [from, to] of pairs) moveAside(abs(from), abs(to), stop(from)); return derived; } });
 
 function remove(arg) {
   const rel = relOf(arg);
@@ -28,34 +30,36 @@ function remove(arg) {
   const copies = (chains.chains.get(id) ?? [rel]).filter(exists);
   const notes = loadNotes();
   const cites = noteCitations(notes, chains);
+  const citesId = n => cites(n).ids.has(id);
+  const pageOf = n => isSourcePage(n) && [ids.ofPage(n), ...alsoSaved(n).map(ids.of)].includes(id);
   // A copy no chain tracks, such as a PDF or a file saved with no URL, is cited only by its path, which the text names.
-  const named = n => copies.some(c => fs.readFileSync(vaultPath(...n.rel.split('/')), 'utf8').includes(c));
-  const citing = notes.filter(n => cites(n).ids.has(id) || (isSourcePage(n) && [ids.ofPage(n), ...alsoSaved(n).map(ids.of)].includes(id)) || named(n));
+  const named = n => { const text = fs.readFileSync(abs(n.rel), 'utf8'); return copies.some(c => text.includes(c)); };
+  const citing = notes.filter(n => citesId(n) || pageOf(n) || named(n));
   if (citing.length) fail(`${id} is cited by ${plural(citing.length, 'note')}, such as ${citing.slice(0, 3).map(n => n.key).join(', ')}; remove the citations first`);
   const texts = copies.map(c => `derived/${hashFile(c)}.md`).filter(exists);
   // A page a browser saved whole keeps what it shows in <name>_files/ beside it.
   const shown = copies.filter(c => /\.html?$/i.test(c)).flatMap(c => {
     const dir = c.replace(/\.html?$/i, '_files');
-    return filesIn(vaultPath(...dir.split('/'))).map(x => `${dir}/${x}`);
+    return filesIn(abs(dir)).map(x => `${dir}/${x}`);
   });
   const files = [...new Set([...copies, ...shown, ...texts])];
-  let dest = `raw/removed/${today()}/${copyStem(copies[0])}`;
-  for (let i = 2; exists(dest); i++) dest = `raw/removed/${today()}/${copyStem(copies[0])}-${i}`;
-  // Under build.lock, as refresh saves copies, so a build can't read raw/refs/ halfway through.
-  build({ apply: derived => { for (const f of files) moveAside(vaultPath(...f.split('/')), vaultPath(...`${dest}/${f}`.split('/')), topOf(f)); return derived; } });
+  const base = `raw/removed/${today()}/${copyStem(copies[0])}`;
+  let dest = base;
+  for (let i = 2; exists(dest); i++) dest = `${base}-${i}`;
+  moveAll(files.map(f => [f, `${dest}/${f}`]), topOf);
   appendLog([`removed source ${id}: ${plural(files.length, 'file')} set aside in ${dest}`]);
   console.log([...files.map(f => `moved ${f}`), `${plural(files.length, 'file')} set aside in ${dest}; undo with node tools/remove-source.mjs --undo ${dest}`].join('\n'));
 }
 
 function undo(arg) {
   const dir = relOf(arg);
-  if (!dir || !inside(REMOVED, vaultPath(...dir.split('/'))) || !exists(dir)) fail(`${arg} is not a folder under raw/removed/`, 2);
-  const files = filesIn(vaultPath(...dir.split('/')));
+  if (!dir || !inside(REMOVED, abs(dir)) || !exists(dir)) fail(`${arg} is not a folder under raw/removed/`, 2);
+  const files = filesIn(abs(dir));
   if (!files.length) fail(`${dir} holds no files`, 1);
   if (!files.every(f => /^(?:raw\/refs|derived)\//.test(f))) fail(`${dir} isn't the folder of one removal, which holds raw/refs/ and derived/; name a folder remove-source printed`, 2);
   const taken = files.filter(exists);
   if (taken.length) fail(`${plural(taken.length, 'file')} already exist, such as ${taken[0]}; nothing was put back`);
-  build({ apply: derived => { for (const f of files) moveAside(vaultPath(...`${dir}/${f}`.split('/')), vaultPath(...f.split('/')), REMOVED); return derived; } });
+  moveAll(files.map(f => [`${dir}/${f}`, f]), () => REMOVED);
   appendLog([`put back ${plural(files.length, 'file')} from ${dir}`]);
   console.log([...files.map(f => `restored ${f}`), `${plural(files.length, 'file')} put back from ${dir}`].join('\n'));
 }

@@ -12,8 +12,8 @@ export const [MIN_DAYS, START_DAYS, MAX_DAYS] = [1, 7, 60];
 export const REFUSED_AFTER = 3;
 const fails = w => (w?.result === 'failed' ? w.fails ?? 1 : 0);
 export const refuses = w => fails(w) >= REFUSED_AFTER;
-// The fails a source has after a check with result.
-export const nextFails = (w, result) => (result === 'failed' ? fails(w) + 1 : null);
+export const nextFails = w => fails(w) + 1;
+const retryWait = w => Math.min(MAX_DAYS, MIN_DAYS * 2 ** Math.max(0, fails(w) - 1));
 // refresh tells a site's chrome from a page's change by finding the change on another page of the site checked in the
 // same run (onlySiteWideChanges), so a site with a page due has this many of its pages checked, the soonest due first.
 const PER_SITE = 3;
@@ -21,7 +21,7 @@ const PER_SITE = 3;
 const every = w => w?.every ?? START_DAYS;
 // Days until the source is due, 0 or less when it is; a source never checked or tried is due now.
 const dueIn = (w, day) =>
-  w?.tried && !(w.checked >= w.tried) ? Math.min(MAX_DAYS, MIN_DAYS * 2 ** Math.max(0, fails(w) - 1)) - daysBetween(w.tried, day)
+  w?.tried && !(w.checked >= w.tried) ? retryWait(w) - daysBetween(w.tried, day)
     : w?.checked ? every(w) - daysBetween(w.checked, day)
       : -Infinity;
 export const isDue = (w, day) => dueIn(w, day) <= 0;
