@@ -9,7 +9,7 @@ import { clone, hasOrigin, fetchOrigin, hasCommit, remoteHead, lastChange, sizeA
 import { build } from './lib/build.mjs';
 import { htmlText, isHtml, markdownText } from './lib/quotes.mjs';
 import { commonEnds, lineOps } from './lib/diff.mjs';
-import { dueIds, nextEvery, isDue } from './lib/refresh-schedule.mjs';
+import { dueIds, nextEvery, nextFails, isDue } from './lib/refresh-schedule.mjs';
 import { recordFound } from './lib/radar.mjs';
 
 const USAGE = 'usage: node tools/refresh.mjs [--all | --radar]: checks the sources due, or with --all every source; --radar, as the radar\'s check runs it, also records the sources it found new or changed in .state/radar.json';
@@ -545,7 +545,8 @@ async function refresh(all) {
           const same = latest && [now.files.get(latest).data.sha256, now.files.get(latest).data.commit].includes(r.copy.hash);
           r = same
             ? { result: 'unchanged', ...('etag' in r ? { etag: r.etag, lastModified: r.lastModified } : {}) }
-            : { result: 'failed', why: `${latest ?? r.copy.after} changed while this check ran` };
+            // The site answered, so this failure doesn't count toward the ones that set a source aside.
+            : { result: 'failed', raced: true, why: `${latest ?? r.copy.after} changed while this check ran` };
           results.set(id, r);
         }
         if (r.copy) {
@@ -553,8 +554,8 @@ async function refresh(all) {
           writeText(vaultPath(...r.copy.rel.split('/')), `${frontmatter(r.copy.fields)}${r.copy.text}`);
         }
         sources[id] = r.result === 'failed'
-          ? { ...w, tried: day, result: 'failed', why: r.why }
-          : { ...w, checked: day, every: nextEvery(w, r.result, isDue(w, day)), result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
+          ? { ...w, tried: day, fails: nextFails(w, r.raced), result: 'failed', why: r.why }
+          : { ...w, checked: day, every: nextEvery(w, r.result, isDue(w, day)), fails: null, result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
       }
       // A page of a series another run saved since is that run's to report.
       for (const f of series.found) {

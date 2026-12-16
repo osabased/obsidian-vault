@@ -493,6 +493,27 @@ export function moveFile(from, to) {
   markWrote(to);
 }
 
+// For a file that isn't a note, such as a saved source remove-source.mjs sets aside, so no change row journals it. Refuses a
+// file already at to, and takes away the folders the move left empty, up to and not including stop.
+export function moveAside(from, to, stop) {
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  if (fs.existsSync(to)) throw Object.assign(new Error(`${to} already exists`), { code: 'EEXIST' });
+  retry(() => fs.renameSync(from, to));
+  pruneEmpty(path.dirname(from), stop);
+}
+
+// moveAside's companion for a file of its own that the move back leaves, such as remove-source.mjs's schedule.json.
+export function removeAside(file, stop) {
+  retry(() => fs.rmSync(file, { force: true }));
+  pruneEmpty(path.dirname(file), stop);
+}
+
+function pruneEmpty(dir, stop) {
+  for (let d = dir; inside(stop, d); d = path.dirname(d)) {
+    try { fs.rmdirSync(d); } catch { break; }
+  }
+}
+
 // Only for a note undo takes back, one a tool wrote.
 export function removeFile(file) {
   noteBefore(file);
