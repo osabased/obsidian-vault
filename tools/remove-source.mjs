@@ -7,7 +7,8 @@ import { build } from './lib/build.mjs';
 const USAGE = `usage: node tools/remove-source.mjs <file under raw/refs/>
        node tools/remove-source.mjs --undo <folder under raw/removed/>
 Sets a saved source aside: every copy of it in raw/refs/ and the text extract.mjs pulled from each go to a new folder
-under raw/removed/, which --undo puts back. It refuses a source a note cites, and a file in a bundle folder.`;
+under raw/removed/, which --undo puts back, due for refresh at once. It refuses a source a note cites, and a file in a
+bundle folder.`;
 
 const fail = (msg, code = 1) => { console.error(msg); process.exit(code); };
 const abs = rel => vaultPath(...rel.split('/'));
@@ -17,8 +18,29 @@ const exists = rel => fs.existsSync(abs(rel));
 const relOf = arg => vaultRel(arg, vaultPath());
 // A move takes away the folders it left empty, down to raw/refs/ or derived/.
 const topOf = rel => abs(rel.split('/').slice(0, rel.startsWith('raw/') ? 2 : 1).join('/'));
-// Under build.lock, as refresh saves copies, so a build can't read raw/refs/ halfway through.
-const moveAll = (pairs, stop) => build({ apply: derived => { for (const [from, to] of pairs) moveAside(abs(from), abs(to), stop(from)); return derived; } });
+// Under build.lock, as refresh saves copies, so a build can't read raw/refs/ halfway through. A move that fails partway
+// puts back the files already moved, so a source is never left half gone.
+function moveAll(pairs, stop) {
+  const apply = derived => {
+    const done = [];
+    try {
+      for (const [from, to] of pairs) { moveAside(abs(from), abs(to), stop(from)); done.push([from, to]); }
+    } catch (e) {
+      for (const [from, to] of done.reverse()) moveAside(abs(to), abs(from), stop(to));
+      throw new Error(`nothing was moved: ${e.message}`);
+    }
+    return derived;
+  };
+  try { build({ apply }); } catch (e) { fail(e.message); }
+}
+// Copies with the same bytes share one derived text, so a text another file of raw/refs/ still has stays. Only files of
+// a copy's size are hashed, which keeps this from reading all of raw/refs/.
+function textsOf(copies) {
+  const sizeOf = rel => fs.statSync(abs(rel)).size;
+  const sizes = new Set(copies.map(sizeOf));
+  const kept = new Set(filesIn(abs('raw/refs'), '', 'raw/refs').filter(f => !copies.includes(f) && sizes.has(sizeOf(f))).map(hashFile));
+  return copies.map(hashFile).filter(h => !kept.has(h)).map(h => `derived/${h}.md`).filter(exists);
+}
 
 function remove(arg) {
   const rel = relOf(arg);
@@ -36,7 +58,7 @@ function remove(arg) {
   const named = n => { const text = fs.readFileSync(abs(n.rel), 'utf8'); return copies.some(c => text.includes(c)); };
   const citing = notes.filter(n => citesId(n) || pageOf(n) || named(n));
   if (citing.length) fail(`${id} is cited by ${plural(citing.length, 'note')}, such as ${citing.slice(0, 3).map(n => n.key).join(', ')}; remove the citations first`);
-  const texts = copies.map(c => `derived/${hashFile(c)}.md`).filter(exists);
+  const texts = textsOf(copies);
   // A page a browser saved whole keeps what it shows in <name>_files/ beside it.
   const shown = copies.filter(c => /\.html?$/i.test(c)).flatMap(c => {
     const dir = c.replace(/\.html?$/i, '_files');

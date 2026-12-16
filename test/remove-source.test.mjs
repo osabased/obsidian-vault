@@ -4,7 +4,7 @@ import { makeVault, sourcePage, pageNote, filesUnder, sha256 } from './fixture.m
 
 const copy = (url, text) => ['---', `url: ${url}`, 'fetched: 2026-01-01', '---', '', text, ''].join('\n');
 
-test('remove-source sets every copy of an uncited source and its text aside, refuses a cited one, and --undo puts it back', t => {
+test('remove-source sets every copy of an uncited source and its text aside, refuses a cited one, keeps a text another file shares, and --undo puts it back', t => {
   const v = makeVault(t);
   v.write('raw/refs/gone.md', copy('https://example.com/gone', 'Old text.'));
   v.write('raw/refs/gone.0a1b2c3d.md', copy('https://example.com/gone', 'Newer text.'));
@@ -32,4 +32,8 @@ test('remove-source sets every copy of an uncited source and its text aside, ref
   assert.equal(back.code, 0, back.stderr);
   assert.deepEqual({ ...filesUnder(v, 'raw/refs'), ...filesUnder(v, 'derived') }, refs, 'the same bytes come back');
   assert.equal(v.exists(dir), false);
+
+  v.write('raw/refs/twin.txt', copy('https://example.com/gone', 'Old text.'));
+  assert.equal(v.run('remove-source.mjs', ['raw/refs/gone.md']).code, 0);
+  assert.equal(v.exists(`derived/${sha256(copy('https://example.com/gone', 'Old text.'))}.md`), true, 'a text another file has the bytes of stays');
 });
