@@ -28,10 +28,17 @@ function remove(arg) {
   const copies = (chains.chains.get(id) ?? [rel]).filter(exists);
   const notes = loadNotes();
   const cites = noteCitations(notes, chains);
-  const citing = notes.filter(n => cites(n).ids.has(id) || (isSourcePage(n) && [ids.ofPage(n), ...alsoSaved(n).map(ids.of)].includes(id)));
+  // A copy no chain tracks, such as a PDF or a file saved with no URL, is cited only by its path, which the text names.
+  const named = n => copies.some(c => fs.readFileSync(vaultPath(...n.rel.split('/')), 'utf8').includes(c));
+  const citing = notes.filter(n => cites(n).ids.has(id) || (isSourcePage(n) && [ids.ofPage(n), ...alsoSaved(n).map(ids.of)].includes(id)) || named(n));
   if (citing.length) fail(`${id} is cited by ${plural(citing.length, 'note')}, such as ${citing.slice(0, 3).map(n => n.key).join(', ')}; remove the citations first`);
   const texts = copies.map(c => `derived/${hashFile(c)}.md`).filter(exists);
-  const files = [...new Set([...copies, ...texts])];
+  // A page a browser saved whole keeps what it shows in <name>_files/ beside it.
+  const shown = copies.filter(c => /\.html?$/i.test(c)).flatMap(c => {
+    const dir = c.replace(/\.html?$/i, '_files');
+    return filesIn(vaultPath(...dir.split('/'))).map(x => `${dir}/${x}`);
+  });
+  const files = [...new Set([...copies, ...shown, ...texts])];
   let dest = `raw/removed/${today()}/${copyStem(copies[0])}`;
   for (let i = 2; exists(dest); i++) dest = `raw/removed/${today()}/${copyStem(copies[0])}-${i}`;
   // Under build.lock, as refresh saves copies, so a build can't read raw/refs/ halfway through.
