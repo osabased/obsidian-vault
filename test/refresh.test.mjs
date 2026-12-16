@@ -808,6 +808,9 @@ test('a source that keeps failing is tried less often, stops being overdue, and 
   assert.deepEqual([due(third, '2026-01-13'), due(third, '2026-01-14')], [false, true], 'the third failure in a row waits 4 days');
   assert.deepEqual([due({ ...third, fails: 20 }, '2026-03-10'), due({ ...third, fails: 20 }, '2026-03-11')], [false, true], 'the wait stops at MAX_DAYS');
   assert.deepEqual([nextFails({ result: 'failed' }), nextFails({ result: 'unchanged', fails: 5 }), nextFails(third, true)], [2, 1, 3], 'an older failed record counts as one, a check that went through starts again, and a copy saved during the check counts as no failure');
+  const { derive } = await import('../tools/lib/sources.mjs');
+  const chains = { chains: new Map([['u', ['raw/refs/u.md']]]), files: new Map([['raw/refs/u.md', { data: { fetched: '2026-01-01' } }]]) };
+  assert.equal(derive([], { sources: { u: { result: 'failed', fails: 0 } } }, chains).sources.u.fails, 0, 'a first check that met a copy saved mid-check stays at no failures');
   assert.deepEqual([refuses({ ...third, fails: 2 }), refuses(third), overdue(third, '2026-06-01'), overdue({ ...third, fails: 2 }, '2026-06-01')], [false, true, false, true]);
 
   const server = await serve(t, {});

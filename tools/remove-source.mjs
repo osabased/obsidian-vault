@@ -57,8 +57,10 @@ function remove(arg) {
   const citesId = n => cites(n).ids.has(id);
   const pageOf = n => isSourcePage(n) && [ids.ofPage(n), ...alsoSaved(n).map(ids.of)].includes(id);
   // A copy no chain tracks, such as a PDF or a file saved with no URL, is cited only by its path, which the text names,
-  // or by an Obsidian link, which may give the file's name alone and leave out a .md.
-  const names = copies.flatMap(c => [c, c.split('/').at(-1)].flatMap(x => [x, x.replace(/\.md$/i, '')]));
+  // or by an Obsidian link, which may give the file's name alone and leave out a .md. A name alone that a note also has
+  // links that note, which Obsidian picks first.
+  const slugs = new Set(notes.map(n => n.key.split('/').at(-1).toLowerCase()));
+  const names = copies.flatMap(c => [c, c.split('/').at(-1)].flatMap(x => [x, x.replace(/\.md$/i, '')])).filter(x => x.includes('/') || !slugs.has(x.toLowerCase()));
   const link = new RegExp(`\\[\\[(?:${[...new Set(names)].map(escapeRegExp).join('|')})(?:[\\]|#^]|$)`, 'im');
   const named = n => { const text = fs.readFileSync(abs(n.rel), 'utf8'); return copies.some(c => text.includes(c)) || link.test(text); };
   const citing = notes.filter(n => citesId(n) || pageOf(n) || named(n));

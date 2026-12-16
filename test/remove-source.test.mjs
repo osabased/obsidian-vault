@@ -17,6 +17,8 @@ test('remove-source sets every copy of an uncited source and its text aside, ref
   v.write('wiki/glim/code/linked.md', pageNote({ kind: 'concept', body: ['See [[gone|the old guide]].'] }));
   assert.match(v.run('remove-source.mjs', ['raw/refs/gone.md']).stderr, /cited by 1 note, such as glim\/linked/, 'an Obsidian link by the file\'s name alone');
   fs.rmSync(v.at('wiki', 'glim', 'code', 'linked.md'));
+  v.write('wiki/glim/code/gone.md', pageNote({ kind: 'concept', body: ['A page of its own.'] }));
+  v.write('wiki/glim/code/other.md', pageNote({ kind: 'concept', body: ['See [[gone]].'] }));
   const refs = { ...filesUnder(v, 'raw/refs'), ...filesUnder(v, 'derived') };
   assert.equal(v.run('build.mjs').code, 0);
   const schedule = () => JSON.parse(v.read('.state/derived.json')).sources['https://example.com/gone'];
