@@ -499,7 +499,17 @@ export function moveAside(from, to, stop) {
   fs.mkdirSync(path.dirname(to), { recursive: true });
   if (fs.existsSync(to)) throw Object.assign(new Error(`${to} already exists`), { code: 'EEXIST' });
   retry(() => fs.renameSync(from, to));
-  for (let d = path.dirname(from); inside(stop, d); d = path.dirname(d)) {
+  pruneEmpty(path.dirname(from), stop);
+}
+
+// moveAside's companion for a file of its own that the move back leaves, such as remove-source.mjs's schedule.json.
+export function removeAside(file, stop) {
+  retry(() => fs.rmSync(file, { force: true }));
+  pruneEmpty(path.dirname(file), stop);
+}
+
+function pruneEmpty(dir, stop) {
+  for (let d = dir; inside(stop, d); d = path.dirname(d)) {
     try { fs.rmdirSync(d); } catch { break; }
   }
 }

@@ -459,7 +459,7 @@ export function derive(notes, old = {}, chains = sourceChains()) {
       // how many checks in a row have failed.
       every: Number.isInteger(w.every) && w.every > 0 ? w.every : null,
       tried: validDay(w.tried) ? w.tried : null,
-      fails: Number.isInteger(w.fails) && w.fails > 0 ? w.fails : null,
+      fails: Number.isInteger(w.fails) && w.fails >= 0 ? w.fails : null,
     };
   }
   const cites = noteCitations(notes, chains);
