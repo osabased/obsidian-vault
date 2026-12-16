@@ -436,7 +436,7 @@ export function sourceIds(chains) {
 }
 
 // The other files under raw/refs/ a source page says hold its source: a second save of it, or one that saved an error
-// page. raw/ is append-only, so this is how a page covers a save that can't be removed.
+// page. raw/ is append-only, so this is how a page covers a save it keeps.
 export const alsoSaved = n => (Array.isArray(n.data.also) ? n.data.also.filter(a => typeof a === 'string' && a) : []);
 
 // The copies later in a source's chain than place i that aren't a baseline, so a note citing copy i hasn't seen them.
@@ -455,9 +455,11 @@ export function derive(notes, old = {}, chains = sourceChains()) {
       chain,
       checked: [w.checked, fetched].filter(validDay).sort().at(-1) ?? null,
       result: w.result ?? null, why: w.why ?? null, etag: w.etag ?? null, lastModified: w.lastModified ?? null,
-      // refresh's schedule for the source (refresh-schedule.mjs): its interval in days and the day a check last failed.
+      // refresh's schedule for the source (refresh-schedule.mjs): its interval in days, the day a check last failed and
+      // how many checks in a row have failed.
       every: Number.isInteger(w.every) && w.every > 0 ? w.every : null,
       tried: validDay(w.tried) ? w.tried : null,
+      fails: Number.isInteger(w.fails) && w.fails > 0 ? w.fails : null,
     };
   }
   const cites = noteCitations(notes, chains);

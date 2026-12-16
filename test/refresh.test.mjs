@@ -800,3 +800,22 @@ test('a source\'s interval stays within its bounds, a failed check is retried th
   const recovered = { checked: '2026-01-10', tried: '2026-01-05', every: 7 };
   assert.deepEqual([due(recovered, '2026-01-16'), due(recovered, '2026-01-17')], [false, true], 'a check that went through after a failure counts from itself');
 });
+
+test('a source that keeps failing is tried less often, stops being overdue, and status counts it instead of listing it', async t => {
+  const { nextFails, refuses, overdue, dueIds, MAX_DAYS } = await import('../tools/lib/refresh-schedule.mjs');
+  const due = (w, day) => dueIds(['x'], { x: w }, day, () => null).length === 1;
+  const third = { checked: '2025-11-01', tried: '2026-01-10', result: 'failed', fails: 3, every: 7 };
+  assert.deepEqual([due(third, '2026-01-13'), due(third, '2026-01-14')], [false, true], 'the third failure in a row waits 4 days');
+  assert.equal(due({ ...third, fails: 20 }, '2026-03-10'), false, 'the wait stops at MAX_DAYS');
+  assert.equal(due({ ...third, fails: 20 }, '2026-03-11'), MAX_DAYS === 60);
+  assert.deepEqual([nextFails({ result: 'failed' }, 'failed'), nextFails({ result: 'unchanged', fails: 5 }, 'failed'), nextFails(third, 'unchanged')], [2, 1, null], 'an older failed record counts as one, and a check that goes through resets it');
+  assert.deepEqual([refuses({ ...third, fails: 2 }), refuses(third), overdue(third, '2026-06-01'), overdue({ ...third, fails: 2 }, '2026-06-01')], [false, true, false, true]);
+
+  const server = await serve(t, {});
+  const v = makeVault(t);
+  for (const name of ['a', 'b']) saved(v, `raw/refs/${name}.md`, { url: server.url(`/${name}`), fetched: '2026-10-01', sha256: sha256('Old text.\n') }, 'Old text.\n');
+  for (let i = 0; i < 3; i++) await refresh(v);
+  assert.equal(derived(v).sources[server.url('/a')].fails, 3, 'three failed checks in a row');
+  const failed = sectionOf(v.run('review.mjs', ['status']).stdout, 'Source checks that failed') ?? [];
+  assert.deepEqual(failed, ['- 2 sources that failed 3 or more checks in a row are left out: refresh tries them less often, and .state/derived.json holds why.']);
+});

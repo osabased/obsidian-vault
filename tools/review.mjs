@@ -16,6 +16,7 @@ import { currentSession, shortName } from './lib/agents.mjs';
 import { anyReaders, liveRoots, projectVersions, rootOutside } from './lib/versions.mjs';
 import { retirementsAsked } from './lib/queue.mjs';
 import { catalogAges, age } from './lib/catalog.mjs';
+import { refuses, REFUSED_AFTER } from './lib/refresh-schedule.mjs';
 import { subjectRows, liveRows, newestFirst, projectName } from './lib/picks.mjs';
 import { UsageError, readInput, refuse, line, lines } from './lib/input.mjs';
 import { sourceIds, sourceChains, noteCitations, newerCopies, webTextOf, namelessSources } from './lib/sources.mjs';
@@ -201,8 +202,12 @@ function unverifiedNotes() {
 
 function failedChecks() {
   const sources = derived().sources ?? {};
-  return Object.keys(sources).sort(cmp).filter(id => sources[id]?.result === 'failed')
-    .map(id => `- ${id}: last checked ${sources[id].checked ?? 'never'} · ${sources[id].why}`);
+  const failed = Object.keys(sources).sort(cmp).filter(id => sources[id]?.result === 'failed');
+  const refused = failed.filter(id => refuses(sources[id]));
+  return [
+    ...failed.filter(id => !refuses(sources[id])).map(id => `- ${id}: last checked ${sources[id].checked ?? 'never'} · ${sources[id].why}`),
+    ...(refused.length ? [`- ${plural(refused.length, 'source')} that failed ${REFUSED_AFTER} or more checks in a row ${refused.length === 1 ? 'is' : 'are'} left out: refresh tries them less often, and .state/derived.json holds why.`] : []),
+  ];
 }
 
 const unnamedSources = () => namelessSources(sourcePages(), chains());
