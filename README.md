@@ -100,6 +100,7 @@ Shared defaults live in `vault.config.json`; your own settings and this machine'
 | `delivery.promptExcerpts` | Characters of matching page text to add to a prompt (0, off, by default; 6000 is a working size). |
 | `canary.on` | `true` turns on the canary, which spends your account on a short headless run after each update. |
 | `privacy.allow` | Ids of values `scan.mjs` may let through. |
+| `privacy.secrets` | `false` turns off the key and token check in `scan.mjs` and `extract.mjs`; the check for lines aimed at an agent stays on. |
 | `quiet` | Globs of folders where the vault offers no domain. |
 
 ## Tools you can run

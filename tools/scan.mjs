@@ -4,12 +4,12 @@ import { vaultPath, plural, fromRoot, config, toolCommand } from './lib/vault.mj
 import { vaultFile, bundleOf, diskRel } from './lib/rules.mjs';
 import { hashPath, fileText } from './lib/sources.mjs';
 import { loadExtractor } from './lib/extractors.mjs';
-import { unallowedSecrets, secretLine, unallowedInstructions, instructionLine } from './lib/secrets.mjs';
+import { unallowedSecrets, secretLine, unallowedInstructions, instructionLine, secretsOff } from './lib/secrets.mjs';
 
 const USAGE = `usage: node tools/scan.mjs <file, bundle or doc set folder>...
 Lists the key- and token-shaped values in each file in the vault, or in every file of a bundle or doc set, reading a
 binary through its derived text, and the lines shaped as instructions to an agent that reads them. Exits 1 when it
-finds one that privacy.allow in vault.local.json doesn't allow.`;
+finds one that privacy.allow in vault.local.json doesn't allow. privacy.secrets false turns off the key and token check.`;
 
 // The extensions a catalog extractor reads. Such a file may be text, as base64 is, whose run of letters reads as a
 // token, so it is scanned through the rows extract.mjs pulls out of it.
@@ -95,7 +95,9 @@ function main(args) {
       orders++;
     }
   }
-  lines.push(count
+  lines.push(secretsOff()
+    ? 'The key and token check is off: privacy.secrets is false in the config.'
+    : count
     ? `${plural(count, 'key- or token-shaped value')} in ${plural(hit.size, 'file')}. Remove them, or add an allow id to privacy.allow in vault.local.json if it isn't a secret.`
     : `No key- or token-shaped values in ${plural(texts.filter(([, { text }]) => text !== null).length, 'file')}.`);
   if (orders) lines.push(`${plural(orders, 'line')} in ${plural(told.size, 'file')} read as instructions to an agent. Remove them, or add an allow id to privacy.allow in vault.local.json if the text only talks about such instructions.`);

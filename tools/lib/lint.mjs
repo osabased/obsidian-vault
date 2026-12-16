@@ -854,6 +854,7 @@ function lintPrivacy(add) {
   const bad = msg => add('error', fileOf('privacy', 'allow'), msg);
   if (privacy === undefined) return;
   if (!isMap(privacy)) return bad('privacy must be an object, such as { "allow": [] }');
+  if (privacy.secrets !== undefined && typeof privacy.secrets !== 'boolean') add('error', fileOf('privacy', 'secrets'), 'privacy.secrets must be true or false');
   if (privacy.allow === undefined) return;
   if (!Array.isArray(privacy.allow)) return bad('privacy.allow must be a list of the allow ids scan.mjs prints');
   for (const id of privacy.allow) {

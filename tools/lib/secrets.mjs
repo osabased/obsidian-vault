@@ -150,7 +150,9 @@ function unallowed(found, text, derived) {
   const { lines, source } = derived ? head(text) : { lines: 0, source: '' };
   return found.filter(s => s.line > lines && !allowed.has(s.allow) && !source.includes(s.value));
 }
-export const unallowedSecrets = (text, { derived = false } = {}) => unallowed(secretsIn(text, { catalog: derived && head(text).catalog }), text, derived);
+// privacy.secrets false turns this check off, for scan.mjs and extract.mjs alike; the instruction check stays on.
+export const secretsOff = () => config().privacy?.secrets === false;
+export const unallowedSecrets = (text, { derived = false } = {}) => secretsOff() ? [] : unallowed(secretsIn(text, { catalog: derived && head(text).catalog }), text, derived);
 
 // Text written to steer an agent that reads it: an order to drop its instructions, a chat role's turn marker or tag, or
 // a line addressed to an AI. Only the forms aimed at the reader: docs on prompting, such as a system prompt for an NPC,
