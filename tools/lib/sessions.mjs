@@ -388,7 +388,7 @@ export const lintDone = () => withLock(statePath('lint.lock'), () => writeJson(v
 // line stays until the user runs /lint.
 export const upkeepDone = () => withLock(statePath('lint.lock'), () => writeJson(vaultPath('.state', 'lint.json'), { ...lastLint(), upkeep: new Date().toISOString() }));
 
-// The first overdue session of the day starts upkeep, and the first with a series to watch starts the radar, which a day's
+// The first overdue session of the day starts upkeep, and the first with a series or feed to watch starts the radar, which a day's
 // upkeep runs too, so it counts as that day's radar; the rest hear the plain reminder. Claimed under a lock, since two
 // sessions may start at once.
 const CLAIMS = { upkeep: ['nudged'], radar: ['radar', 'nudged'] };
