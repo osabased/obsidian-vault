@@ -3,13 +3,13 @@ import { loadNotes, isSourcePage, readDerived } from './rules.mjs';
 import { namelessSources, sourceChains } from './sources.mjs';
 import { claimUpkeep, upkeepClaimed } from './sessions.mjs';
 
-// The radar keeps the vault current with the series refresh.series watches. The day's first session starts its check,
+// The radar keeps the vault current with the series refresh.series and the forum categories refresh.feeds watch. The day's first session starts its check,
 // refresh as a process of its own, which runs no model and doesn't hold up the session; the check records the sources it
 // found new or changed, and a later session hands those to an agent. A day the check finds nothing costs no model.
 const record = () => vaultPath('.state', 'radar.json');
 const lock = () => statePath('radar.lock');
 
-export const watching = (c = config()) => c.lint.upkeep !== false && [].concat(c.refresh.series ?? []).length > 0;
+export const watching = (c = config()) => c.lint.upkeep !== false && [].concat(c.refresh.series ?? [], c.refresh.feeds ?? []).length > 0;
 
 // Starts the day's check through the agent's adapter unless another session has, or upkeep, which refreshes too, was
 // started today.
