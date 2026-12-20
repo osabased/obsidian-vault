@@ -44,6 +44,21 @@ A knowledge base your coding agents keep for you, after Andrej Karpathy's [LLM w
 - **Privacy.** `node tools/scan.mjs` finds key- and token-shaped values and lines shaped as instructions to an agent in a source before it is shared.
 - **Git hooks** refuse a commit that rewrites `raw/`, fails the tests or fails lint, and sessions run the tools from a snapshot of the last commit, so a half-made change never runs.
 
+## Automatic updates
+
+Use Git, Node.js 22.12 or later and npm. This runs code from GitHub and schedules future code from `main` under your account. Review the source first. For a new vault run:
+
+```sh
+npx --yes github:osabased/obsidian-vault#main install
+```
+
+The default vault is `~/vaults/vault`. For an existing checkout, first update it to a version containing the managed launcher. Then pass `--vault "<existing vault folder>"`. The installer leaves notes, settings, local commits and the working tree alone. It uses `.live/installed/<commit>` for the runtime and a `.live/managed` pointer to select it. Use an unmanaged checkout for development.
+
+- Add `--antigravity` to register the installed skill folders and `--claude` to install or update the native Claude marketplaces. Set the Claude plugin's vault option to the same folder. For Codex, skill lookup works immediately in a fresh session. [Configure and trust the native capture hooks](reference/advanced.md#codex) separately. No hook trust is granted by the installer.
+- Collaborators with noninteractive Git access to the private osaskills repository can add `--only both` or use `--only skills` without a vault. To migrate links previously created from an osaskills checkout, add `--from "<osaskills checkout>"`. Unrelated skill folders block installation.
+- Add `--manual` on first install to omit scheduling. Otherwise the installer registers Windows Task Scheduler, a macOS LaunchAgent or a Linux systemd user timer. It checks every five minutes while your account is active. If it cannot reach GitHub or validate an update, the installed skills stay active. The first failure produces a desktop notice where available and a log in `~/.osa/failure.txt`.
+- Run `node "$HOME/.osa/runner.mjs" status` to inspect versions. Replace `status` with `update` to check now, `stop` to remove scheduling, `rollback` to select the previous managed versions and pause, or `resume` to follow main again. Reinstall to refresh the updater itself. Older downloads remain under `~/.osa/releases` and `.live/installed`. Claude manages its plugin cache separately, so rollback does not revert that cache. Start a new session to load changes.
+
 ## Set up
 
 You need git, Node.js 22.12 or later and Claude Code 2.1.295 or later for the full hook and skill workflow. Obsidian is optional, for reading and editing the notes. Codex has a separate opt-in adapter. For Gemini and Antigravity, the [vault-search skill](.claude/skills/vault-search/SKILL.md) reads notes without session hooks. In T3, capture support depends on the selected provider.
@@ -151,7 +166,3 @@ Parts of the vault are adapted from [LihFolk Vault V2](https://github.com/lihfol
 - [reference/delivery.md](reference/delivery.md): how rules and pages reach each session, and what each vault tool checks.
 - [reference/notes.md](reference/notes.md): the note, page, source and row formats.
 - [docs/decisions.md](docs/decisions.md): the settled design choices and why.
-
-## Managed updates
-
-The [osaskills installer](https://github.com/osabased/osaskills#automatic-updates) can keep the runtime under `.live/installed/<commit>`. When `.live/managed` names a release, the launchers and MCP server prefer that copy even when the checkout changes. The vault folder remains the home of notes and configuration. Use a separate checkout without this pointer to develop vault tools. A missing or invalid selected release fails explicitly.

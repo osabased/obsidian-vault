@@ -1,0 +1,8 @@
+{
+  "name": "osa-vault-installer",
+  "version": "1.0.0",
+  "private": true,
+  "bin": { "osa-vault": "installer/runner.mjs" },
+  "files": ["installer/*.mjs"],
+  "engines": { "node": ">=22.12" }
+}
