@@ -6,7 +6,7 @@ import { agent, hasAgent, listedAgents } from '../lib/agents.mjs';
 import { readCall, allowCall, pruneCalls } from '../lib/calls.mjs';
 import { listen, notify, RpcError } from './rpc.mjs';
 import { pathToFileURL } from 'node:url';
-import { currentCopy, TREE } from '../lib/current.mjs';
+import { currentCopy, installedCopy, TREE } from '../lib/current.mjs';
 import * as ownTools from './tools.mjs';
 
 // Newest first. Each has every feature the server uses: tools, their annotations and _meta, and list_changed.
@@ -159,7 +159,7 @@ export function serve({ input, output, run }) {
     const thread = a.mcp.thread(params._meta);
     if (rec.tool !== listed.name || (thread != null && rec.subagent == null && rec.session !== thread)) return refuse(MISMATCH, 'its record is for another tool or session');
     const entry = readJsonSafe(registry(safeId(rec.session)));
-    const dir = inVaultFolder(entry?.cwd) ? vaultPath('tools') : currentTools();
+    const dir = inVaultFolder(entry?.cwd) ? installedCopy(vaultPath()) ?? vaultPath('tools') : currentTools();
     // The list is the committed one, which has no session to tell, but a call runs its script with that script's own row.
     const row = dir === currentTools() ? listed : (await rowsOf(dir)).toolNamed(params.name) ?? listed;
     // The client ran a marked call only once the user allowed it at its prompt.
