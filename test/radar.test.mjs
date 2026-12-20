@@ -48,6 +48,40 @@ test('refresh saves the next pages of a numbered series as new sources, once', a
   assert.ok(!again.stdout.split('\n').some(l => l.startsWith('new ')), `a second run took a page in again:\n${again.stdout}`);
 });
 
+test('refresh saves the first posts of a forum category\'s new topics as new sources, once', async t => {
+  const topic = (id, slug, extra = {}) => ({ id, slug, title: `Topic ${id}`, created_at: '2026-12-16T23:59:34.000Z', pinned: false, ...extra });
+  const listing = JSON.stringify({ topic_list: { topics: [
+    topic(5, 'about-the-category', { pinned: true }), topic(103, 'third-news'), topic(102, 'second-news'), topic(101, 'first-news'), topic(100, 'old-news'), topic(99, 'older-news'),
+  ] } });
+  const server = await serve(t, {
+    '/c/news/7.json': { body: listing },
+    '/raw/102/1': { body: 'Second news post.' },
+    '/raw/103/1': { body: 'Third news post.' },
+  });
+  const feed = server.url('/c/news/7.json');
+  const v = makeVault(t, { config: { refresh: { feeds: [{ url: feed, prefix: 'forum-' }] } } });
+  // 101 was saved, so the posts before it are history.
+  for (const [id, slug] of [[99, 'older-news'], [101, 'first-news']]) {
+    v.write(`raw/refs/forum-${slug}.md`, withFields({ url: server.url(`/raw/${id}/1`), fetched: '2026-10-01', sha256: sha256(`Post ${id}.`) }, `Post ${id}.`));
+  }
+  const r = await v.runAsync('refresh.mjs', []);
+  assert.equal(r.code, 0, r.stderr);
+  const found = r.stdout.split('\n').filter(l => l.startsWith('new '));
+  assert.deepEqual(found.map(l => l.split(',')[0]), [
+    `new ${server.url('/raw/102/1')}: raw/refs/forum-second-news.md`,
+    `new ${server.url('/raw/103/1')}: raw/refs/forum-third-news.md`,
+  ], r.stdout);
+  const saved = v.read('raw/refs/forum-second-news.md');
+  assert.match(saved, /^title: '?Topic 102'?$/m);
+  assert.match(saved, /^published: '?2026-12-16'?$/m);
+  assert.ok(saved.endsWith('Second news post.'), saved);
+
+  const again = await v.runAsync('refresh.mjs', []);
+  assert.equal(again.code, 0, again.stderr);
+  assert.ok(!again.stdout.split('\n').some(l => l.startsWith('new ')), `a second run took a post in again:\n${again.stdout}`);
+  assert.match(v.read('raw/refs/forum-second-news.md'), /^title: '?Topic 102'?$/m);
+});
+
 // The check runs as a process of its own; this waits for a record newer than the one before.
 async function checked(v, before = null) {
   const at = () => (v.exists('.state/radar.json') ? JSON.parse(v.read('.state/radar.json')).at : null);

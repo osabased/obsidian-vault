@@ -9,7 +9,7 @@ import { clone, hasOrigin, fetchOrigin, hasCommit, remoteHead, lastChange, sizeA
 import { build } from './lib/build.mjs';
 import { htmlText, isHtml, markdownText } from './lib/quotes.mjs';
 import { commonEnds, lineOps } from './lib/diff.mjs';
-import { dueIds, nextEvery, isDue } from './lib/refresh-schedule.mjs';
+import { dueIds, nextEvery, nextFails, isDue } from './lib/refresh-schedule.mjs';
 import { recordFound } from './lib/radar.mjs';
 
 const USAGE = 'usage: node tools/refresh.mjs [--all | --radar]: checks the sources due, or with --all every source; --radar, as the radar\'s check runs it, also records the sources it found new or changed in .state/radar.json';
@@ -499,6 +499,55 @@ async function probeSeries(chains, copies) {
   return { found, failed };
 }
 
+// A Discourse category in refresh.feeds, given as { url, prefix } with url its JSON listing such as
+// https://devforum.roblox.com/c/updates/announcements/36.json, brings in its topics the day they're posted, which a
+// series can't: a forum numbers its topics across every category. Each run lists the category and saves the first post
+// of each listed topic newer than the newest first post saved from that forum, as its raw text at <origin>/raw/<id>/1,
+// in raw/refs/ as <prefix><slug>.md. The raw text carries no title or date, so the listing's go in the frontmatter. A
+// forum no saved first post comes from has nothing to count from, so a whole category's history isn't pulled in at once.
+async function probeFeeds(copies) {
+  const found = [];
+  const failed = [];
+  for (const feed of [].concat(config().refresh.feeds ?? [])) {
+    const listing = feed?.url;
+    const origin = isUrl(listing) ? URL.parse(listing)?.origin : null;
+    const prefix = feed?.prefix;
+    if (!origin || typeof prefix !== 'string' || !/^[\w-]+$/.test(prefix)) {
+      failed.push(`failed feed ${listing ?? JSON.stringify(feed)}: each refresh.feeds entry is { "url": a Discourse category listing such as https://forum.example/c/news/12.json, "prefix": the start of the saved files' names such as "forum-news-" }`);
+      continue;
+    }
+    const firstPost = new RegExp(`^${origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/raw/(\\d+)/1$`);
+    const newest = Math.max(...[...copies.values()].map(c => Number(firstPost.exec(String(c?.data.url ?? ''))?.[1] ?? -1)));
+    if (newest < 0) {
+      failed.push(`failed feed ${listing}: no saved source is a first post from ${origin}; save one as ${origin}/raw/<topic>/1 in raw/refs/ to count from`);
+      continue;
+    }
+    const got = await guarded(() => fetchText(listing, {}));
+    let topics;
+    try { topics = JSON.parse(got.text).topic_list.topics; } catch { topics = null; }
+    if (got.result === 'failed' || !Array.isArray(topics)) {
+      failed.push(`failed feed ${listing}: ${got.why ?? 'not a Discourse category listing'}`);
+      continue;
+    }
+    for (const t of topics.filter(t => Number.isInteger(t?.id) && t.id > newest && !t.pinned).sort((a, b) => a.id - b.id)) {
+      const url = `${origin}/raw/${t.id}/1`;
+      const post = await guarded(() => fetchText(url, {}));
+      if (post.result === 'failed' || post.text === undefined) {
+        failed.push(`failed feed ${listing}: ${url}: ${post.why}`);
+        continue;
+      }
+      const slug = String(t.slug ?? '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || String(t.id);
+      const name = fs.existsSync(vaultPath('raw', 'refs', `${prefix}${slug}.md`)) ? `${prefix}${slug}-${t.id}` : `${prefix}${slug}`;
+      const posted = /^\d{4}-\d{2}-\d{2}/.exec(String(t.created_at ?? ''))?.[0];
+      found.push({
+        url, rel: `raw/refs/${name}.md`, text: post.text,
+        fields: { ...fetchedFields(url, post, sha256(post.text)), title: String(t.title ?? ''), ...(posted ? { published: posted } : {}) },
+      });
+    }
+  }
+  return { found, failed };
+}
+
 // Checks the sources due, or with all every source, and returns the lines refresh prints, the tally last.
 async function refresh(all) {
   ({ timeoutSeconds, maxBytes } = config().refresh);
@@ -520,7 +569,10 @@ async function refresh(all) {
   for (const id of ids.filter(isGit)) results.set(id, await guarded(() => checkGit(chains.chains.get(id), copies.get(id))));
   const urls = ids.filter(id => !isGit(id));
   // Started now to run beside the checks, so it must not reject unawaited.
-  const probing = probeSeries(chains, copies).catch(e => ({ found: [], failed: [`failed series: ${e.message}`] }));
+  const probing = Promise.all([
+    probeSeries(chains, copies).catch(e => ({ found: [], failed: [`failed series: ${e.message}`] })),
+    probeFeeds(copies).catch(e => ({ found: [], failed: [`failed feed: ${e.message}`] })),
+  ]).then(all => ({ found: all.flatMap(p => p.found), failed: all.flatMap(p => p.failed) }));
   const fetched = await inPool(urls, 8, id => guarded(() => fetchUrl(chains.chains.get(id), before.sources?.[id], copies.get(id))));
   const sameOnSite = onlySiteWideChanges(urls.flatMap((id, i) => fetched[i].got?.text
     ? [{ url: copies.get(id).data.url, before: copies.get(id).body, after: fetched[i].got.text, html: fetched[i].html }]
@@ -545,7 +597,8 @@ async function refresh(all) {
           const same = latest && [now.files.get(latest).data.sha256, now.files.get(latest).data.commit].includes(r.copy.hash);
           r = same
             ? { result: 'unchanged', ...('etag' in r ? { etag: r.etag, lastModified: r.lastModified } : {}) }
-            : { result: 'failed', why: `${latest ?? r.copy.after} changed while this check ran` };
+            // The site answered, so this failure doesn't count toward the ones that set a source aside.
+            : { result: 'failed', raced: true, why: `${latest ?? r.copy.after} changed while this check ran` };
           results.set(id, r);
         }
         if (r.copy) {
@@ -553,8 +606,8 @@ async function refresh(all) {
           writeText(vaultPath(...r.copy.rel.split('/')), `${frontmatter(r.copy.fields)}${r.copy.text}`);
         }
         sources[id] = r.result === 'failed'
-          ? { ...w, tried: day, result: 'failed', why: r.why }
-          : { ...w, checked: day, every: nextEvery(w, r.result, isDue(w, day)), result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
+          ? { ...w, tried: day, fails: nextFails(w, r.raced), result: 'failed', why: r.why }
+          : { ...w, checked: day, every: nextEvery(w, r.result, isDue(w, day)), fails: null, result: r.result, why: null, ...('etag' in r ? { etag: r.etag ?? null, lastModified: r.lastModified ?? null } : {}) };
       }
       // A page of a series another run saved since is that run's to report.
       for (const f of series.found) {
@@ -605,8 +658,8 @@ if (args.length > 1 || (args.length && !['--all', '--radar'].includes(args[0])))
     const lines = await refresh(args[0] === '--all');
     if (args[0] === '--radar') {
       recordFound(lines.filter(l => /^(?:new|changed) /.test(l)));
-      // A series that stopped answering would otherwise go quiet, as no one reads this output; the error log reaches /lint.
-      for (const l of lines.filter(l => l.startsWith('failed series'))) logError('radar check', l);
+      // A series or feed that stopped answering would otherwise go quiet, as no one reads this output; the error log reaches /lint.
+      for (const l of lines.filter(l => /^failed (?:series|feed)/.test(l))) logError('radar check', l);
     }
     console.log(lines.join('\n'));
   } catch (e) {
