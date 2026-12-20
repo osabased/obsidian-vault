@@ -46,7 +46,7 @@ A knowledge base your coding agents keep for you, after Andrej Karpathy's [LLM w
 
 ## Set up
 
-You need git, Node.js 22.12 or later and Claude Code 2.1.295 or later. Obsidian is optional, for reading and editing the notes.
+You need git, Node.js 22.12 or later and Claude Code 2.1.295 or later for the full hook and skill workflow. Obsidian is optional, for reading and editing the notes. Codex has a separate opt-in adapter. For Gemini and Antigravity, the [vault-search skill](.claude/skills/vault-search/SKILL.md) reads notes without session hooks. In T3, capture support depends on the selected provider.
 
 1. **Clone the vault** to a folder of your own, and go into it:
 
@@ -66,6 +66,8 @@ You need git, Node.js 22.12 or later and Claude Code 2.1.295 or later. Obsidian 
 3. **Make it yours** in `vault.local.json`, which is untracked and wins over the shared `vault.config.json` key by key (see [Settings](#settings)).
 
 To update, run `node setup.mjs --update` in the vault folder, then restart Claude Code. It pulls the vault and updates the plugin, so the hooks and the tools they run stay in step.
+
+For Codex, see [Codex setup](reference/advanced.md#codex). For Gemini CLI, start from [GEMINI.md](GEMINI.md). For T3, use [T3 setup](reference/advanced.md#t3) for provider setup and lookup without hooks.
 
 ## Working with the vault
 
