@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { currentCopy } from '../tools/lib/current.mjs';
+import { currentCopy, installedCopy } from '../tools/lib/current.mjs';
 
 // Both launchers and .githooks/post-commit find or make the vault's copy of tools/ in .live/ here. Of tools/ beside this
 // file, only lib/current.mjs is imported, which the server shares to read the pointer: the rest of the vault's code for
@@ -243,6 +243,8 @@ export function liveTools(root, { fix, refresh = false, wait = LOCK_WAIT_MS, fal
   if (!fs.existsSync(path.join(root, 'vault.config.json')) || !fs.existsSync(path.join(root, 'tools'))) {
     throw new Error(`${root} is not a vault: it needs vault.config.json and tools/; ${fix}`);
   }
+  const installed = installedCopy(root);
+  if (installed) return installed;
   const have = currentCopy(root) ?? legacy(root);
   const clone = fs.existsSync(path.join(root, '.git'));
   if (have && !(refresh && clone)) return have;

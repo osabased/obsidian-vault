@@ -151,3 +151,7 @@ Parts of the vault are adapted from [LihFolk Vault V2](https://github.com/lihfol
 - [reference/delivery.md](reference/delivery.md): how rules and pages reach each session, and what each vault tool checks.
 - [reference/notes.md](reference/notes.md): the note, page, source and row formats.
 - [docs/decisions.md](docs/decisions.md): the settled design choices and why.
+
+## Managed updates
+
+The [osaskills installer](https://github.com/osabased/osaskills#automatic-updates) can keep the runtime under `.live/installed/<commit>`. When `.live/managed` names a release, the launchers and MCP server prefer that copy even when the checkout changes. The vault folder remains the home of notes and configuration. Use a separate checkout without this pointer to develop vault tools. A missing or invalid selected release fails explicitly.

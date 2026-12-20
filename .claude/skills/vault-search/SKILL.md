@@ -13,7 +13,9 @@ Pass this skill's directory as the last argument. Node resolves directory links 
 node -e "const fs=require('node:fs'),p=require('node:path');console.log(p.resolve(fs.realpathSync(process.argv[1]),'../../..'))" "<skill-directory>"
 ```
 
-Check for `vault.config.json` and `tools/search.mjs` there. If a plugin copied this skill outside the vault, use its configured vault folder instead. If neither is available, say what you could not verify. Run the following commands from the vault folder.
+If that folder contains `.tree` and `search.mjs`, it is an installed runtime. Run the commands below there using `node search.mjs` instead of `node tools/search.mjs`. The vault folder holding `vault.config.json` is three levels above the installed runtime.
+
+Otherwise check for `vault.config.json` and `tools/search.mjs`. If a plugin copied the skill, use its configured vault folder. If `.live/managed` exists, read the hex commit ID there and use `.live/installed/<id>/search.mjs` instead of the checkout script. If the indicated version is unavailable, report the failure.
 
 ## Find and read notes
 
