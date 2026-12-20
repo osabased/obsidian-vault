@@ -79,6 +79,12 @@ What Codex doesn't give the vault, and the vault doesn't work around:
 - **Untrusted hooks** don't run, and the vault can't tell.
 - **The status line** isn't shown, since the vault doesn't know whether Codex shows a hook's `systemMessage`. Ask the agent for the vault's `status` tool, which prints it.
 
+## T3
+
+Use the instructions for the provider running the session. For Codex, see [Codex](#codex) and check whether the vault hooks and tools are active in that session. The vault ships no separate T3 adapter.
+
+Without hooks, use the [vault-search skill](../.claude/skills/vault-search/SKILL.md) and follow the vault's `AGENTS.md`. The [osaskills installer](https://github.com/osabased/osaskills#native-skills-in-codex-antigravity-and-t3) links the vault skills directly to their source and can register both skill directories with Antigravity. From the vault folder, run `node tools/search.mjs "<words>"` and read the matching notes under `wiki/`. Do not assume that automatic rule delivery or session capture is active.
+
 ## Projects without the hooks
 
 For a project where the vault's hooks don't run, such as a machine without them or a repo other people's agents read, add `"compile": ["codex"]` to its domain in `vault.local.json`, or in `vault.config.json` for a domain the repo ships, and run:
