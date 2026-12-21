@@ -1,23 +1,23 @@
 {
-  "description": "Delivers the vault's rules and pages to sessions, from the vault set in the plugin's vault option.",
+  "description": "Delivers the vault's rules and pages to sessions, using the configured vault folder.",
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs", "session-start", "10"], "timeout": 10 }] }
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs", "claude-code", "session-start", "10"], "timeout": 10 }] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs", "prompt", "10"], "timeout": 10 }] }
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs", "claude-code", "prompt", "10"], "timeout": 10 }] }
     ],
     "PreToolUse": [
-      { "matcher": "^(?:Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*)$", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs", "edit", "10"], "timeout": 10 }] },
-      { "matcher": "^mcp__(?:plugin_obsidian-vault_vault|vault)__[a-z]+$", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs", "vault-call", "10"], "timeout": 10, "onFailure": "block" }] },
-      { "matcher": "^(?:Agent|Task)$", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs", "lookup-call", "10"], "timeout": 10 }] },
-      { "matcher": "^Read$", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs", "read-call", "5"], "timeout": 5 }] }
+      { "matcher": "^(?:Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*)$", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs", "claude-code", "edit", "10"], "timeout": 10 }] },
+      { "matcher": "^mcp__(?:plugin_obsidian-vault_vault|vault)__[a-z]+$", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs", "claude-code", "vault-call", "10"], "timeout": 10, "onFailure": "block" }] },
+      { "matcher": "^(?:Agent|Task)$", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs", "claude-code", "lookup-call", "10"], "timeout": 10 }] },
+      { "matcher": "^Read$", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs", "claude-code", "read-call", "5"], "timeout": 5 }] }
     ],
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs", "stop", "10"], "timeout": 10 }] }
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs", "claude-code", "stop", "10"], "timeout": 10 }] }
     ],
     "SubagentStart": [
-      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs", "subagent-start", "10"], "timeout": 10 }] }
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs", "claude-code", "subagent-start", "10"], "timeout": 10 }] }
     ]
   }
 }

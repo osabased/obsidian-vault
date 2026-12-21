@@ -509,7 +509,7 @@ test('the server exits when its input ends', async t => {
 
 test('plugin.json starts the vault server through the launcher with the vault option', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  assert.deepEqual(manifest.mcpServers, { vault: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/mcp/launch.mjs', '${user_config.vault}'] } });
+  assert.deepEqual(manifest.mcpServers, { vault: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs', 'claude-code', 'mcp', '${user_config.vault}'] } });
 });
 
 // A commit mid-session rebuilds .live while the server's scripts run: a schema run for the list and a bound call, each held

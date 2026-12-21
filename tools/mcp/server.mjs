@@ -110,7 +110,7 @@ async function rowsOf(dir) {
   }
 }
 
-export function serve({ input, output, run }) {
+export function serve({ input, output, run, provider }) {
   let info = null;
   let initialized = false;
   // The marked tools the latest list sent with the marker. The marker and the config are read again for each request, so
@@ -159,7 +159,7 @@ export function serve({ input, output, run }) {
     const thread = a.mcp.thread(params._meta);
     if (rec.tool !== listed.name || (thread != null && rec.subagent == null && rec.session !== thread)) return refuse(MISMATCH, 'its record is for another tool or session');
     const entry = readJsonSafe(registry(safeId(rec.session)));
-    const dir = inVaultFolder(entry?.cwd) ? installedCopy(vaultPath()) ?? vaultPath('tools') : currentTools();
+    const dir = !provider && inVaultFolder(entry?.cwd) ? installedCopy(vaultPath()) ?? vaultPath('tools') : currentTools();
     // The list is the committed one, which has no session to tell, but a call runs its script with that script's own row.
     const row = dir === currentTools() ? listed : (await rowsOf(dir)).toolNamed(params.name) ?? listed;
     // The client ran a marked call only once the user allowed it at its prompt.

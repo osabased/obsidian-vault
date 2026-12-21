@@ -189,7 +189,7 @@ function toolHooks() {
   const root = process.env.CLAUDE_PLUGIN_ROOT;
   const entries = root ? readJsonSafe(path.join(root, 'hooks', 'hooks.json'))?.hooks?.PreToolUse : null;
   registered = !Array.isArray(entries) ? TOOL_HOOKS : entries.flatMap(e => {
-    const hook = e?.hooks?.[0]?.args?.[1];
+    const hook = e?.hooks?.[0]?.args?.at(-2);
     try { return typeof hook === 'string' && typeof e.matcher === 'string' ? [[hook, new RegExp(e.matcher)]] : []; } catch { return []; }
   });
   return registered;
