@@ -12,7 +12,7 @@ import { refuse, line, lines } from './input.mjs';
 import { useCall } from './calls.mjs';
 import { makeOffer, offerText, consentOf } from './offers.mjs';
 
-const FIELD_NAMES = new Set(['mode', 'capture', 'askFirst', 'domain', 'rules']);
+const FIELD_NAMES = new Set(['mode', 'capture', 'askFirst', 'domain', 'rules', 'paused']);
 
 function fields(p) {
   const unknown = Object.keys(p).find(k => !FIELD_NAMES.has(k));
@@ -22,6 +22,12 @@ function fields(p) {
     const rules = line(p, 'rules');
     if (!['on', 'off'].includes(rules)) refuse('rules must be on or off.');
     return { rules };
+  }
+  if (Object.hasOwn(p, 'paused')) {
+    if (Object.keys(p).length > 1) refuse('paused goes alone: it pauses or resumes automatic vault hooks for the whole vault.');
+    const paused = line(p, 'paused');
+    if (!['on', 'off'].includes(paused)) refuse('paused must be on or off.');
+    return { paused };
   }
   const f = {};
   if (Object.hasOwn(p, 'mode')) {
@@ -70,9 +76,9 @@ function write(f) {
   reloadConfig();
   if (f.domain && !Object.hasOwn(config().domains, f.domain)) refuse(`the vault has no domain ${f.domain} to set.`);
   const level = f.domain ? ['domains', f.domain] : [];
-  const [keys, value] = f.rules ? [['rules'], f.rules === 'on'] : [[...level, 'autonomy'], levelValue(f)];
+  const [keys, value] = f.rules ? [['rules'], f.rules === 'on'] : f.paused ? [['paused'], f.paused === 'on'] : [[...level, 'autonomy'], levelValue(f)];
   let text = setIn(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '{}\n', keys, value);
-  if (text !== null && !f.rules) text = deleteIn(text, [...level, 'proposals']) ?? text;
+  if (text !== null && !f.rules && !f.paused) text = deleteIn(text, [...level, 'proposals']) ?? text;
   if (text === null) refuse("vault.local.json holds no JSON object, or a key on the way to the setting isn't one. /lint names the problem; it is the user's to fix.");
   writeText(file, text);
 }
@@ -95,6 +101,20 @@ const RULES_MEANS = {
   on: 'agents deliver and propose rules, as the autonomy setting says',
   off: 'no rule reaches a session or is proposed, and agents write pages only',
 };
+
+const PAUSED_MEANS = {
+  on: 'automatic pulls and pushes are off across sessions; the vault runs only when you explicitly ask for it',
+  off: 'automatic pulls and pushes are back on',
+};
+
+function pausedReply({ paused }) {
+  return [
+    `Set paused to ${paused} in vault.local.json. Hooks follow it from now on.`,
+    'End your reply with this line as it is:',
+    '',
+    `**Vault** ${paused === 'on' ? 'paused' : 'resumed'}: ${PAUSED_MEANS[paused]}. To change it, run /vault ${paused === 'on' ? 'resume' : 'pause'} or edit ${toPosix(vaultPath(LOCAL_CONFIG))}.`,
+  ].join('\n');
+}
 
 function rulesReply({ rules }) {
   return [
@@ -132,18 +152,22 @@ export function setMode(sid, p, { call = null, kept = null } = {}) {
     refuse("autonomy changes the setting only from the vault's `autonomy` tool, once the user allows it at the prompt.");
   }
   const f = fields(p);
-  const what = f.rules ?? `${label(f)}${f.domain ? ` for ${f.domain}` : ''}`;
-  const offer = [f.rules ? `**Set rules?** ${f.rules}: ${RULES_MEANS[f.rules]}.` : `**Set autonomy?** ${what}: ${means(f)}.`];
+  const what = f.rules ?? f.paused ?? `${label(f)}${f.domain ? ` for ${f.domain}` : ''}`;
+  const offer = [
+    f.rules ? `**Set rules?** ${f.rules}: ${RULES_MEANS[f.rules]}.`
+      : f.paused ? `**${f.paused === 'on' ? 'Pause' : 'Resume'} vault?** ${PAUSED_MEANS[f.paused]}.`
+        : `**Set autonomy?** ${what}: ${means(f)}.`,
+  ];
   if (kept) {
     if (offerText(offer, kept.code) !== kept.text) refuse("the vault changed since the offer, so it isn't what the user agreed to. Propose it again.");
   } else if (!prompted) {
     if (!typedFor(entry)) refuse("the vault has no transcript for this session, so it can't check the user agreed. Ask the user to set autonomy in vault.local.json.");
-    return makeOffer({ kind: 'mode', sid, entry, key: f.rules ? 'rules' : `mode:${f.domain || 'global'}`, fields: p, lines: offer }).reply;
+    return makeOffer({ kind: 'mode', sid, entry, key: f.rules ? 'rules' : f.paused ? 'paused' : `mode:${f.domain || 'global'}`, fields: p, lines: offer }).reply;
   }
   withLock(statePath('config.lock'), () => {
     write(f);
-    appendLog([`set ${f.rules ? 'rules' : 'autonomy'} to ${what} · session ${shortName(sid, entry.agent)}`]);
+    appendLog([`set ${f.rules ? 'rules' : f.paused ? 'paused' : 'autonomy'} to ${what} · session ${shortName(sid, entry.agent)}`]);
   });
   reloadConfig();
-  return f.rules ? rulesReply(f) : reply(f, entry);
+  return f.rules ? rulesReply(f) : f.paused ? pausedReply(f) : reply(f, entry);
 }

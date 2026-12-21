@@ -1,7 +1,7 @@
 ---
 name: vault
-description: "Set the vault's rules on or off and its autonomy (what agents write unasked, what asks the user first; all projects or one domain), or show what the vault has shown this session. Use on /vault, 'rules on/off', or 'stop, start or ask before writing to the vault'."
-argument-hint: "[status|rules on|rules off|auto|manual|ask [capability]|corrections|off] [domain]"
+description: "Set the vault's rules on or off, pause or resume automatic hooks, and set autonomy (what agents write unasked, what asks the user first; all projects or one domain), or show what the vault has shown this session. Use on /vault, 'pause/disable/resume the vault', 'rules on/off', or 'stop, start or ask before writing to the vault'."
+argument-hint: "[status|pause|resume|rules on|rules off|auto|manual|ask [capability]|corrections|off] [domain]"
 ---
 
 # Vault
@@ -19,6 +19,8 @@ The `autonomy` setting in the vault's untracked `vault.local.json`, over the def
 The older words still set it: `corrections` is capture auto; `ask` also asks first for rules, rule-changes and domains; `off` is capture manual. A domain may set its own, which wins for that domain; `global` takes the top level. Sessions in the vault folder follow the setting, but under capture manual they offer each change. Every write made without asking is listed in `changes.md`, and the vault's `undo` tool takes one back.
 
 Rules are opt-in per vault, and off until the user turns them on. While off, no rule reaches a session or is proposed. For `/vault rules on` or `/vault rules off`, or when the user asks to turn rules on or off, call the vault's `autonomy` tool with `rules` set to `on` or `off` and nothing else, then do what it returns and end your reply with the line it prints.
+
+To disable automatic vault pulls and pushes until turned back on (so the vault only runs when explicitly asked), `/vault pause` (or "pause/disable the vault") calls the `autonomy` tool with `paused` set to `on` and nothing else; `/vault resume` (or "resume/re-enable the vault") calls it with `paused` set to `off` and nothing else. Then do what it returns and end your reply with the line it prints.
 
 For `/vault status`, or when the user asks what the vault does in this session, call the vault's `status` tool. Show the user the lines it returns and stop there.
 

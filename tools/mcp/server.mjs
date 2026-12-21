@@ -3,7 +3,7 @@ import path from 'node:path';
 import { vaultPath, toolsPath, readJsonSafe, safeId, inVaultFolder, logError, guarded, reloadConfig, statePath, withLock, writeJson, today } from '../lib/vault.mjs';
 import { registry } from '../lib/sessions.mjs';
 import { agent, hasAgent, listedAgents } from '../lib/agents.mjs';
-import { readCall, allowCall, pruneCalls } from '../lib/calls.mjs';
+import { readCall, findCall, allowCall, pruneCalls } from '../lib/calls.mjs';
 import { listen, notify, RpcError } from './rpc.mjs';
 import { pathToFileURL } from 'node:url';
 import { currentCopy, installedCopy, TREE } from '../lib/current.mjs';
@@ -36,7 +36,7 @@ function atLeast(version, min) {
 // meanwhile.
 function clientOf(info) {
   reloadConfig();
-  return (info?.name && listedAgents().find(a => a.mcp?.client === info.name)) || null;
+  return (info?.name && listedAgents().find(a => a.mcp?.client === info.name || (Array.isArray(a.mcp?.clients) && a.mcp.clients.includes(info.name)))) || null;
 }
 
 const markerFor = (a, version) => (a?.consent === 'prompt' && a.mcp.marker && a.mcp.markerSince && atLeast(version, a.mcp.markerSince) ? a.mcp.marker : null);
@@ -151,12 +151,19 @@ export function serve({ input, output, run, provider }) {
     const a = clientOf(info);
     if (!a) return refuse(UNLISTED, 'its client is not listed in vault.config.json');
     if (!atLeast(info.version, a.mcp.minVersion)) return refuse(tooOld(info, a.mcp.minVersion), `its client is older than ${a.mcp.minVersion}`);
-    const call = a.mcp.call(params._meta);
-    if (typeof call !== 'string' || !call) return refuse(NO_ID, 'no call id');
-    const rec = readCall(call);
-    if (!rec) return refuse(NO_RECORD, 'no record of the call from the vault-call hook');
-    // A subagent's thread isn't the session's, so only a call from the session's own thread is checked against it.
     const thread = a.mcp.thread(params._meta);
+    let call = a.mcp.call(params._meta);
+    let rec = typeof call === 'string' && call ? readCall(call) : null;
+    if (!call && a.mcp.matchBySession) {
+      if (typeof thread !== 'string' || !thread) return refuse(NO_ID, 'no session id');
+      rec = findCall({ session: thread, tool: listed.name, input: params.arguments });
+      if (!rec) return refuse(NO_RECORD, 'no record of the call from the vault-call hook');
+      call = rec.call;
+    } else {
+      if (typeof call !== 'string' || !call) return refuse(NO_ID, 'no call id');
+      if (!rec) return refuse(NO_RECORD, 'no record of the call from the vault-call hook');
+    }
+    // A subagent's thread isn't the session's, so only a call from the session's own thread is checked against it.
     if (rec.tool !== listed.name || (thread != null && rec.subagent == null && rec.session !== thread)) return refuse(MISMATCH, 'its record is for another tool or session');
     const entry = readJsonSafe(registry(safeId(rec.session)));
     const dir = !provider && inVaultFolder(entry?.cwd) ? installedCopy(vaultPath()) ?? vaultPath('tools') : currentTools();

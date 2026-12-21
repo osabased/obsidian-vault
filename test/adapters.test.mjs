@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { makeVault, ruleNote, sessionId, cleanEnv } from './fixture.mjs';
 import * as claudeCode from './drivers/claude-code.mjs';
 import * as codex from './drivers/codex.mjs';
+import * as antigravity from './drivers/antigravity.mjs';
 
 // The contract every adapter keeps (design §8 item 6, Tests): the same vault behaves the same through each agent's hooks.
 const ALWAYS = /glim\/always-rule: Do: Open each glim file with a purpose line\./;
@@ -27,7 +28,7 @@ const shellWrite = (v, rel, text) => {
   fs.writeFileSync(file, text);
 };
 
-for (const d of [claudeCode, codex]) {
+for (const d of [claudeCode, codex, antigravity]) {
   const vault = t => makeVault(t, { presets: ['glim'], config: d.config });
   const started = (t, opts) => {
     const v = vault(t);
@@ -42,8 +43,10 @@ for (const d of [claudeCode, codex]) {
     assert.match(d.context(d.start(v, sid)) ?? '', ALWAYS);
     assert.match(d.deny(d.editFile(v, sid, 'src/a.zq')) ?? '', ZQ);
     assert.equal(d.editFile(v, sid, 'src/a.zq'), null);
-    d.start(v, sid, { source: 'compact' });
-    assert.match(d.deny(d.editFile(v, sid, 'src/a.zq')) ?? '', ZQ);
+    if (d.name !== 'antigravity') {
+      d.start(v, sid, { source: 'compact' });
+      assert.match(d.deny(d.editFile(v, sid, 'src/a.zq')) ?? '', ZQ);
+    }
   });
 
   test(`${d.name}: the session start's propose note names the project's own agent instructions, no one agent's files`, t => {
@@ -79,7 +82,7 @@ for (const d of [claudeCode, codex]) {
     assert.equal(d.editFile(v, sid, 'docs/readme.txt'), null);
   });
 
-  test(`${d.name}: a subagent hears the always rules, and its edit is gated apart from the parent's`, t => {
+  if (d.subagent) test(`${d.name}: a subagent hears the always rules, and its edit is gated apart from the parent's`, t => {
     const { v, sid } = started(t);
     assert.match(d.context(d.subagent(v, sid, 'agent-1')) ?? '', ALWAYS);
     assert.ok(d.deny(d.editFile(v, sid, 'src/a.zq')));
@@ -115,7 +118,7 @@ for (const d of [claudeCode, codex]) {
       'session-start': d.payload.start(v, sid),
       prompt: d.payload.prompt(v, sid, 'shimmer'),
       edit: d.payload.editFile(v, sid, 'src/b.zq'),
-      'subagent-start': d.payload.subagent(v, sid, 'agent-1'),
+      ...(d.subagent ? { 'subagent-start': d.payload.subagent(v, sid, 'agent-1') } : {}),
     };
     for (const [hook, input] of Object.entries(inputs)) {
       const r = v.run(`adapters/${d.name}/hooks/${hook}.mjs`, [], { input, cwd: v.project });
@@ -127,17 +130,26 @@ for (const d of [claudeCode, codex]) {
 
   test(`${d.name}: an editTools MCP tool is gated in its namespace`, t => {
     const { v, sid } = started(t);
+    const mcpTool = d.name === 'antigravity' ? 'mcp_fixture_set_property' : 'mcp__fixture__set_property';
+    if (d.name === 'antigravity') {
+      v.write('vault.config.json', JSON.stringify({
+        ...JSON.parse(v.read('vault.config.json')),
+        editTools: { [mcpTool]: { namespace: 'glim-tree', path: 'path', after: 'value' } },
+      }));
+    }
     v.write('wiki/glim/code/tree-rule.md', ruleNote({ applies_to: ['glim-tree:A.**'], doLine: 'Name nodes plainly.' }));
-    const call = () => d.toolCall(v, sid, 'mcp__fixture__set_property', { path: 'A.B.C', value: 'x' });
+    const call = () => d.toolCall(v, sid, mcpTool, { path: 'A.B.C', value: 'x' });
     assert.match(d.deny(call()) ?? '', /^Rules apply to glim-tree:A\.B\.C:\n- glim\/tree-rule: Do: Name nodes plainly\./);
     assert.equal(call(), null);
   });
 
   test(`${d.name}: a call of the vault's own tool is not gated by the edit hook, whatever a rule names`, t => {
     const { v, sid } = started(t);
-    v.write('wiki/glim/code/vault-rule.md', ruleNote({ extra: ['tools:', "  - 'mcp__vault__propose'", "  - 'mcp__other__propose'"], doLine: 'Gate the call.' }));
-    assert.equal(d.toolCall(v, sid, 'mcp__vault__propose', { domain: 'glim' }), null);
-    assert.match(d.deny(d.toolCall(v, sid, 'mcp__other__propose', { domain: 'glim' })) ?? '', /glim\/vault-rule: Do: Gate the call\./);
+    const vaultPropose = d.name === 'antigravity' ? 'mcp_vault_propose' : 'mcp__vault__propose';
+    const otherPropose = d.name === 'antigravity' ? 'mcp_other_propose' : 'mcp__other__propose';
+    v.write('wiki/glim/code/vault-rule.md', ruleNote({ extra: ['tools:', `  - '${vaultPropose}'`, `  - '${otherPropose}'`], doLine: 'Gate the call.' }));
+    assert.equal(d.toolCall(v, sid, vaultPropose, { domain: 'glim' }), null);
+    assert.match(d.deny(d.toolCall(v, sid, otherPropose, { domain: 'glim' })) ?? '', /glim\/vault-rule: Do: Gate the call\./);
   });
 
   test(`${d.name}: propose with no session argument uses the session from the agent's session variable`, async t => {

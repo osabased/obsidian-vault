@@ -1,0 +1,12 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "obsidian-vault",
+  "displayName": "Obsidian Vault",
+  "version": "1.0.0",
+  "description": "A knowledge base agents keep and look up across sessions, with /ingest, /distill, /lint, and /vault.",
+  "skills": "./.claude/skills",
+  "author": {
+    "name": "osabased"
+  },
+  "repository": "https://github.com/osabased/obsidian-vault"
+}

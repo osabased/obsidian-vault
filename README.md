@@ -49,10 +49,10 @@ A knowledge base your coding agents keep for you, after Andrej Karpathy's [LLM w
 Install Codex and Claude Code plugins together with Git, Node.js 22.12 or later, npm and both CLIs on PATH. Review the repositories first. The harnesses run code from the installed plugins and can refresh it from GitHub.
 
 ```sh
-npx --yes github:osabased/obsidian-vault#main native --claude --vault "<absolute vault folder>"
+npx --yes github:osabased/obsidian-vault#main native --claude --antigravity --vault "<absolute vault folder>"
 ```
 
-Omit `--claude` for Codex alone. Add `--only both` if you also have access to osaskills. Without a folder the installer uses `~/vaults/vault` and clones the vault if missing. Codex reads the folder from `~/.config/obsidian-vault/config.json`. Claude uses its vault plugin option. Check that both point to the same folder and that the vault lists the clients in `agents`.
+Omit `--claude` or `--antigravity` to install only the harnesses you use. Add `--only both` if you also have access to osaskills. Without a folder the installer uses `~/vaults/vault` and clones the vault if missing. Codex and Antigravity read the folder from `~/.config/obsidian-vault/config.json`. Claude uses its vault plugin option. Check that they point to the same folder and that the vault lists the clients in `agents`.
 
 Review the capture hooks in Codex with `/hooks`. In Claude, check auto-update for each marketplace under `/plugin`. Codex checks Git marketplaces on app-server startup. To refresh immediately use `codex plugin marketplace upgrade`. Open a new session after updating. The plugins ship their own tools and share your vault data. Native installation creates no updater job.
 
@@ -105,7 +105,7 @@ For Codex, see [Codex setup](reference/advanced.md#codex). For Gemini CLI, start
 3. **Feed it sources.** Open Claude Code in the vault folder and `/ingest` a URL or file, or drop files in `raw/refs/` and run `/ingest batch`.
 4. **Read and edit in Obsidian.** Open this folder, not the one above it, as the Obsidian vault. Edit or delete any note; a saved note applies after a minute. Nothing commits your notes: the vault reads them from this folder.
 5. **Review what it did.** `changes.md` lists every unasked write; mark it seen, or take one back with the `undo` tool. Run `/lint` in the vault folder when the session start reminds you: it walks you through the queue.
-6. **Ask about it.** `/obsidian-vault:vault status` shows what the vault showed this session; `/obsidian-vault:vault` sets autonomy and rules in words, such as `/obsidian-vault:vault manual` or `/obsidian-vault:vault ask pages roblox-dev`.
+6. **Ask about it or pause it.** `/obsidian-vault:vault status` shows what the vault showed this session; `/obsidian-vault:vault` sets autonomy and rules in words, such as `/obsidian-vault:vault manual` or `/obsidian-vault:vault ask pages roblox-dev`; `/obsidian-vault:vault pause` disables all automatic pulls and pushes (leaving explicit searches and commands working) until `/obsidian-vault:vault resume`.
 
 In a session opened in the vault folder, the skills also answer to `/ingest`, `/distill`, `/lint` and `/vault`.
 

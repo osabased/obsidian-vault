@@ -1,4 +1,4 @@
-import { domainsByMode, inVaultFolder, plural, guarded, queueRows, rulesOn } from './vault.mjs';
+import { domainsByMode, inVaultFolder, plural, guarded, queueRows, rulesOn, isPaused } from './vault.mjs';
 import { proposeDomains } from './sessions.mjs';
 import { joinList, namesPackage, hasRequires, pastVersions } from './rules.mjs';
 import { openEntries, retirementsAsked } from './queue.mjs';
@@ -49,5 +49,6 @@ export function statusLine({ reach, reached, rules, pages, ctx }, entry) {
   const rows = guarded('queue rows', queueRows, []);
   const waiting = [guarded('change count', changeCount), guarded('queue count', () => queueCount(rows)), guarded('version count', () => versionCount(reached, ctx, rows))];
   const ruled = rulesOn() ? [counted, paged, `proposals: ${proposals}`] : [paged, 'rules off'];
-  return [`vault: ${where}`, ...ruled, ...waiting].filter(Boolean).join(' · ');
+  const paused = isPaused() ? ['paused (manual only — /vault resume to re-enable)'] : [];
+  return [`vault: ${where}`, ...paused, ...ruled, ...waiting].filter(Boolean).join(' · ');
 }

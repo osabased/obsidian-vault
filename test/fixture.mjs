@@ -311,6 +311,8 @@ export function cleanEnv(extra) {
   delete env.CLAUDE_CODE_SESSION_ID;
   delete env.CLAUDE_CODE_SAFE_MODE;
   delete env.CODEX_THREAD_ID;
+  delete env.ANTIGRAVITY_CONVERSATION_ID;
+  delete env.ANTIGRAVITY_VAULT_SAFE_MODE;
   // The search index is on by default; a test that wants it asks for it.
   return { ...env, VAULT_INDEX: '0', ...extra };
 }

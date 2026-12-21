@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "vault": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/hooks/native.mjs", "antigravity", "mcp"],
+      "tools": {
+        "search": {
+          "eager": true
+        }
+      }
+    }
+  }
+}

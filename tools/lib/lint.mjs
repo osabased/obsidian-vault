@@ -402,6 +402,7 @@ function lintRecheckModel(add) {
 export function lintConfig(add) {
   const { merged: c, fileOf } = configView();
   const bad = (keys, msg) => add('error', fileOf(...keys), msg);
+  if (c.paused !== undefined && typeof c.paused !== 'boolean') bad(['paused'], 'paused must be true or false');
   if (c.agents !== undefined && !Array.isArray(c.agents)) bad(['agents'], 'agents must be a list of adapter names');
   for (const name of Array.isArray(c.agents) ? c.agents : []) {
     if (typeof name !== 'string' || !AGENT_NAME.test(name)) bad(['agents'], `agents names ${name}, which isn't an adapter name: lowercase letters, digits, - or _`);

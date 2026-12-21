@@ -118,7 +118,7 @@ export function events(hook, input) {
     case 'edit': return preTool(input, { ...base, model: modelOf(input) });
     case 'vault-call': {
       const tool = vaultTool(input.tool_name);
-      return tool ? [{ session: base.session, subagent: base.agent ?? null, cwd: base.cwd, tool, call: input.tool_use_id, args: input.tool_input }] : [];
+      return tool ? [{ session: base.session, subagent: base.agent ?? null, cwd: base.cwd, transcript: input.transcript_path, tool, call: input.tool_use_id, args: input.tool_input }] : [];
     }
     case 'subagent-start': return [{ ...base, agentType: input.agent_type }];
     case 'lookup-call': {
