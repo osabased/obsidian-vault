@@ -21,7 +21,7 @@ function dataRoot() {
 }
 
 async function launch() {
-  if (!['claude-code', 'codex'].includes(provider)) throw new Error('Unknown vault provider');
+  if (!['claude-code', 'codex', 'antigravity'].includes(provider)) throw new Error('Unknown vault provider');
   if (provider === 'claude-code' && process.env.CLAUDE_CODE_SAFE_MODE === '1') return;
   const root = dataRoot();
   process.env.OBSIDIAN_VAULT_ROOT = root;

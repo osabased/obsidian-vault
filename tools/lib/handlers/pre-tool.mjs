@@ -47,7 +47,7 @@ function addsTopicsOnly(event, file, cwd, inVault) {
 // folder may change the rest of the file, such as privacy allow ids or a domain's paths, as the user asks. A subagent
 // may not, since nobody watches it add an allow id that lets its own scan pass.
 const consentOf = json => ({
-  top: [json.rules, json.autonomy, json.proposals],
+  top: [json.rules, json.paused, json.autonomy, json.proposals],
   domains: Object.entries(isMap(json.domains) ? json.domains : {}).map(([d, v]) => [d, isMap(v) ? [v.autonomy, v.proposals] : []])
     .filter(([, keys]) => keys.some(k => k !== undefined)).sort(([a], [b]) => a.localeCompare(b)),
 });

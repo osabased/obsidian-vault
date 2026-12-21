@@ -12,6 +12,7 @@ const FIELDS = [
   { name: 'mode', type: 'string', enum: ['corrections', 'ask', 'off'], help: ['instead of capture and askFirst: corrections is capture auto; ask also asks first for rules, rule-changes', 'and domains; off is capture manual'], describe: 'instead of capture and askFirst: corrections, ask (askFirst rules, rule-changes, domains) or off' },
   { name: 'domain', type: 'string', help: ['optional, a domain to give a setting of its own; without it, or with global, the setting for global', 'and every domain without one of its own'], describe: 'optional, a domain to give a setting of its own' },
   { name: 'rules', type: 'string', enum: ['on', 'off'], help: ['alone: on or off for the whole vault; off (default) keeps pages only'] },
+  { name: 'paused', type: 'string', enum: ['on', 'off'], help: ['alone: on pauses all automatic vault hooks (pulls and pushes) until turned back off'] },
 ];
 
 const help = () => renderHelp([RUN, '', 'Sets what agents capture on their own and what asks the user first, in vault.local.json. autonomy.json is an', 'object with these fields:'], FIELDS, [

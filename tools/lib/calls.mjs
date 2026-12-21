@@ -44,6 +44,27 @@ export function recordCall({ call, session, subagent, tool, offer = null, input 
 
 export const readCall = stored;
 
+// Clients that tie MCP calls by session id rather than a per-call id match the newest unconsumed PreToolUse record for
+// that session, tool and exact input hash.
+export function findCall({ session, tool, input, maxAgeMs = 300_000 }) {
+  if (!session || !tool) return null;
+  const hash = inputHash(input);
+  const cutoff = Date.now() - maxAgeMs;
+  return locked(() => {
+    const dir = stateDir('calls');
+    let best = null;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isFile() || !e.name.endsWith('.json')) continue;
+      const rec = readJsonSafe(`${dir}/${e.name}`);
+      if (!rec || rec.used || rec.session !== session || rec.tool !== tool || rec.input !== hash) continue;
+      const at = Date.parse(rec.at);
+      if (Number.isFinite(at) && at < cutoff) continue;
+      if (!best || (Number.isFinite(at) && at >= (Date.parse(best.at) || 0))) best = rec;
+    }
+    return best;
+  });
+}
+
 // A subagent's user is its caller, who can't answer the prompt, so what would be offered waits in the review queue for
 // the user, and what the setting writes at once is written.
 export const subagentQueue = call => (stored(call)?.subagent

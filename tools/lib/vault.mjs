@@ -105,7 +105,7 @@ export function config() {
     const agents = Array.isArray(c.agents) ? c.agents : ['claude-code'];
     const autonomy = resolveAutonomy(view, Object.keys(domains));
     for (const d of Object.keys(domains)) domains[d].autonomy = autonomy.domains[d];
-    loaded = { domains, extractors, agents, rules: c.rules === true, autonomy: autonomy.top, quiet: strings(mine.quiet).filter(g => validGlob(g)), ...Object.fromEntries(Object.entries(DEFAULTS).map(([k, d]) => [k, { ...d, ...c[k] }])) };
+    loaded = { domains, extractors, agents, rules: c.rules === true, paused: c.paused === true, autonomy: autonomy.top, quiet: strings(mine.quiet).filter(g => validGlob(g)), ...Object.fromEntries(Object.entries(DEFAULTS).map(([k, d]) => [k, { ...d, ...c[k] }])) };
     // Lint reports these; until the user fixes one, its default keeps the sweep off live sessions and the page cap on.
     for (const [k, f, whole] of POSITIVE) if (!aboveZero(loaded[k][f], whole)) loaded[k][f] = DEFAULTS[k][f];
     if (loaded.knowledge.movedOn !== 'major') loaded.knowledge.movedOn = DEFAULTS.knowledge.movedOn;
@@ -283,6 +283,7 @@ export const everywhereDomains = () => Object.keys(config().domains).filter(d =>
 
 // Rules are opt-in per vault: until "rules": true, no rule is delivered or proposed and the vault holds pages only.
 export const rulesOn = () => config().rules;
+export const isPaused = () => config().paused;
 export const RULES_OFF = 'Rules are off in this vault, so write what is worth keeping on a page instead. The user turns rules on with /vault rules on.';
 
 export const PROPOSAL_MODES = ['corrections', 'ask', 'off'];
@@ -813,6 +814,7 @@ export async function runHook(name, agent, handler) {
   let input = null;
   let out = null;
   try {
+    if (name !== 'vault-call' && isPaused()) return;
     input = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
     markPhase('input');
     const results = [];

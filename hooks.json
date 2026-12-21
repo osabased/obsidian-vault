@@ -1,0 +1,57 @@
+{
+  "obsidian-vault": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/native.mjs antigravity session-start 10",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/native.mjs antigravity prompt 10",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|notebook_edit|call_mcp_tool|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/native.mjs antigravity edit 10",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^(?:call_mcp_tool|mcp_(?:obsidian[-_]vault_vault|vault)_[a-z]+)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/native.mjs antigravity vault-call 10",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^(?:read_file|view_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/native.mjs antigravity read-call 5",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/native.mjs antigravity stop 10",
+        "timeout": 10
+      }
+    ]
+  }
+}
