@@ -104,6 +104,13 @@ function main() {
   fs.rmSync(failure, { force: true });
 }
 
+if (command === 'native') {
+  const { installNative } = await import('./native.mjs');
+  installNative(args, run);
+  console.log('Review plugin hooks in Codex /hooks. Enable marketplace auto-update in Claude /plugin if installed.');
+  process.exit(0);
+}
+
 fs.mkdirSync(root, { recursive: true });
 if (fs.existsSync(lock) && Date.now() - fs.statSync(lock).mtimeMs > 1800000) fs.unlinkSync(lock);
 try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); }

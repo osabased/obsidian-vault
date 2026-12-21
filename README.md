@@ -44,6 +44,20 @@ A knowledge base your coding agents keep for you, after Andrej Karpathy's [LLM w
 - **Privacy.** `node tools/scan.mjs` finds key- and token-shaped values and lines shaped as instructions to an agent in a source before it is shared.
 - **Git hooks** refuse a commit that rewrites `raw/`, fails the tests or fails lint, and sessions run the tools from a snapshot of the last commit, so a half-made change never runs.
 
+## Native plugins
+
+Install Codex and Claude Code plugins together with Git, Node.js 22.12 or later, npm and both CLIs on PATH. Review the repositories first. The harnesses run code from the installed plugins and can refresh it from GitHub.
+
+```sh
+npx --yes github:osabased/obsidian-vault#main native --claude --vault "<absolute vault folder>"
+```
+
+Omit `--claude` for Codex alone. Add `--only both` if you also have access to osaskills. Without a folder the installer uses `~/vaults/vault` and clones the vault if missing. Codex reads the folder from `~/.config/obsidian-vault/config.json`. Claude uses its vault plugin option. Check that both point to the same folder and that the vault lists the clients in `agents`.
+
+Review the capture hooks in Codex with `/hooks`. In Claude, check auto-update for each marketplace under `/plugin`. Codex checks Git marketplaces on app-server startup. To refresh immediately use `codex plugin marketplace upgrade`. Open a new session after updating. The plugins ship their own tools and share your vault data. Native installation creates no updater job.
+
+Use only one installation per harness. Before migrating, back up your settings, retire the old updater for that harness, and remove its managed skill links, standalone vault hooks and standalone vault MCP registration. Preserve unrelated entries. The native command leaves these existing registrations alone.
+
 ## Automatic updates
 
 Use Git, Node.js 22.12 or later and npm. This runs code from GitHub and schedules future code from `main` under your account. Review the source first. For a new vault run:

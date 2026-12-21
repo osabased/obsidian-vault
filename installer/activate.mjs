@@ -49,7 +49,7 @@ function inventory(roots) {
 export function activate(home, stateFile, previous, next, migrate = []) {
   const target = path.join(home, '.agents', 'skills');
   const old = inventory(previous?.roots ?? []);
-  const desired = inventory(next.roots);
+  const desired = inventory(next.config.nativeCodex ? [] : next.roots);
   const changes = [];
   for (const name of new Set([...old.keys(), ...desired.keys()])) {
     const file = path.join(target, name);

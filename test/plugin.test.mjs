@@ -18,27 +18,28 @@ test('hooks.json starts each hook through the launcher in exec form, with its ti
   for (const c of commands) {
     assert.equal(c.type, 'command');
     assert.equal(c.command, 'node', `${c.event} runs node with no shell`);
-    assert.equal(c.args.length, 3, c.event);
-    assert.equal(c.args[0], '${CLAUDE_PLUGIN_ROOT}/hooks/launch.mjs');
+    assert.equal(c.args.length, 4, c.event);
+    assert.equal(c.args[1], 'claude-code');
+    assert.equal(c.args[0], '${CLAUDE_PLUGIN_ROOT}/hooks/native.mjs');
     assert.ok(Number.isFinite(c.timeout) && c.timeout > 0, `${c.event} has a timeout`);
-    assert.equal(c.args[2], String(c.timeout), `${c.event}: the arg and the timeout agree`);
+    assert.equal(c.args[3], String(c.timeout), `${c.event}: the arg and the timeout agree`);
   }
-  assert.deepEqual(commands.map(c => c.args[1]).sort(), ['edit', 'lookup-call', 'prompt', 'read-call', 'session-start', 'stop', 'subagent-start', 'vault-call']);
+  assert.deepEqual(commands.map(c => c.args[2]).sort(), ['edit', 'lookup-call', 'prompt', 'read-call', 'session-start', 'stop', 'subagent-start', 'vault-call']);
   const tools = fs.readdirSync(path.join(ROOT, 'tools', 'adapters', 'claude-code', 'hooks')).map(f => f.replace(/\.mjs$/, ''));
-  for (const name of tools) assert.ok(commands.some(c => c.args[1] === name), `tools/adapters/claude-code/hooks/${name}.mjs has an event`);
+  for (const name of tools) assert.ok(commands.some(c => c.args[2] === name), `tools/adapters/claude-code/hooks/${name}.mjs has an event`);
 });
 
 test('hooks.json gives only the edit, vault-call, lookup-call and read-call hooks a matcher, the ones their adapter ships with', () => {
-  const edit = commands.filter(c => c.args[1] === 'edit');
+  const edit = commands.filter(c => c.args[2] === 'edit');
   assert.deepEqual(edit.map(c => [c.event, c.matcher]), [['PreToolUse', EDIT_HOOK_MATCHER]]);
-  const vaultCall = commands.filter(c => c.args[1] === 'vault-call');
+  const vaultCall = commands.filter(c => c.args[2] === 'vault-call');
   assert.deepEqual(vaultCall.map(c => [c.event, c.matcher, c.onFailure]), [['PreToolUse', VAULT_HOOK_MATCHER, 'block']]);
-  const lookupCall = commands.filter(c => c.args[1] === 'lookup-call');
+  const lookupCall = commands.filter(c => c.args[2] === 'lookup-call');
   assert.deepEqual(lookupCall.map(c => [c.event, c.matcher]), [['PreToolUse', LOOKUP_HOOK_MATCHER]]);
-  const readCall = commands.filter(c => c.args[1] === 'read-call');
+  const readCall = commands.filter(c => c.args[2] === 'read-call');
   assert.deepEqual(readCall.map(c => [c.event, c.matcher]), [['PreToolUse', READ_HOOK_MATCHER]]);
   assert.deepEqual(commands.filter(c => c.matcher !== undefined).map(c => c.event), ['PreToolUse', 'PreToolUse', 'PreToolUse', 'PreToolUse']);
-  assert.deepEqual(commands.filter(c => c.onFailure !== undefined).map(c => c.args[1]), ['vault-call']);
+  assert.deepEqual(commands.filter(c => c.onFailure !== undefined).map(c => c.args[2]), ['vault-call']);
   assert.equal(EDIT_HOOK_MATCHER, '^(?:Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion|mcp__.*)$');
 });
 

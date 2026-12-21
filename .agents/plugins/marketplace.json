@@ -1,0 +1,17 @@
+{
+  "name": "obsidian-vault",
+  "description": "Vault knowledge and workflows for Codex.",
+  "owner": {
+    "name": "osabased"
+  },
+  "plugins": [
+    {
+      "name": "obsidian-vault",
+      "source": {
+        "path": "./",
+        "source": "local"
+      },
+      "description": "Vault skills for ingesting, distilling, linting, and managing a knowledge vault."
+    }
+  ]
+}

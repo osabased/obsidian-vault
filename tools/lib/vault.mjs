@@ -4,8 +4,13 @@ import crypto from 'node:crypto';
 import { armDeadline, markPhase, phases } from './deadline.mjs';
 import { globToRegExp, validGlob } from './glob.mjs';
 
-// The plugin's hooks run a copy of tools/ inside the vault's .live/, made from the last commit, so the vault is the nearest folder above the code that holds vault.config.json.
 function findRoot() {
+  const configured = process.env.OBSIDIAN_VAULT_ROOT;
+  if (configured !== undefined) {
+    if (!path.isAbsolute(configured) || !fs.statSync(path.join(configured, 'vault.config.json'), { throwIfNoEntry: false })?.isFile())
+      throw new Error('Invalid OBSIDIAN_VAULT_ROOT');
+    return path.resolve(configured);
+  }
   const home = path.resolve(import.meta.dirname, '..', '..');
   for (let dir = home; ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, 'vault.config.json'))) return dir;
